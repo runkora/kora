@@ -12,7 +12,8 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
-import { ScopeChipList, ScopePicker, type ScopeOption } from '@runkora/components';
+import { ScopeReview } from '@runkora/components/scope-review';
+import { ScopePicker, type ScopeOption } from '@runkora/components';
 import { plural } from '@runkora/utils';
 
 export interface AccessWizardProps {
@@ -235,30 +236,7 @@ export function AccessWizard({
                   onEdit={() => steps.goTo(scopeStep)}
                   rows={[{ label: 'Selected', value: count }]}
                 >
-                  <Stack paddingBlock="snug" gap="snug">
-                    {editing && added.length > 0 && (
-                      <>
-                        <Text size="caption" weight="emphasis">
-                          Added
-                        </Text>
-                        <ScopeChipList scopes={added} max={8} />
-                      </>
-                    )}
-                    {removed.length > 0 && (
-                      <>
-                        <Text size="caption" weight="emphasis">
-                          Removed
-                        </Text>
-                        <ScopeChipList scopes={removed} max={8} />
-                      </>
-                    )}
-                    {editing && (
-                      <Text size="caption" weight="emphasis">
-                        After saving
-                      </Text>
-                    )}
-                    <ScopeChipList scopes={scopes} max={8} />
-                  </Stack>
+                  <ScopeReview scopes={scopes} editing={editing} added={added} removed={removed} />
                 </Wizard.ReviewCard>
               </Wizard.ReviewStep>
             </SectionHeading>

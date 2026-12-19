@@ -202,9 +202,22 @@ describe('DashboardSidebar', () => {
       expect(screen.getByRole('link', { name: /environments/i })).toBeInTheDocument();
     });
 
+    it('highlights personal API keys in settings', () => {
+      vi.mocked(usePathname).mockReturnValueOnce(APP_ROUTES.apiKeys);
+      renderSidebar();
+      expect(screen.getByRole('link', { name: 'API keys' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    });
+
     it('shows only personal settings to a member', () => {
       vi.mocked(usePathname).mockReturnValueOnce(APP_ROUTES.profile);
       renderSidebar();
+      expect(screen.getByRole('link', { name: 'API keys' })).toHaveAttribute(
+        'href',
+        APP_ROUTES.apiKeys,
+      );
       expect(screen.getByRole('navigation', { name: 'Settings' })).toBeVisible();
       expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page');
       expect(screen.getByRole('link', { name: 'Back to console' })).toHaveAttribute(
@@ -305,10 +318,7 @@ describe('DashboardSidebar', () => {
         'href',
         APP_ROUTES.modelGateway.logs,
       );
-      expect(screen.getByRole('link', { name: /api keys/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.modelGateway.keys,
-      );
+      expect(screen.queryByRole('link', { name: /api keys/i })).toBeNull();
       expect(screen.getByRole('link', { name: /setup/i })).toHaveAttribute(
         'href',
         APP_ROUTES.modelGateway.setup,

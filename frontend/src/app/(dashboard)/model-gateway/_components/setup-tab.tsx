@@ -11,6 +11,8 @@
 
 import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import { useSidebarState } from '../../_components/sidebar-state';
 import {
   Anchor,
   Card,
@@ -315,6 +317,7 @@ const subscribeNoop = () => () => {};
 const getServerBaseUrl = () => GATEWAY_BASE_URL_FALLBACK;
 
 export function SetupTab() {
+  const { rememberLocation } = useSidebarState();
   const { productName } = useBrand();
   const baseUrl = useSyncExternalStore(subscribeNoop, gatewayBaseUrlFromWindow, getServerBaseUrl);
 
@@ -323,31 +326,32 @@ export function SetupTab() {
       {/* ── Shared: provision an API key ─────────────────────────────────── */}
       <Card column toggleable defaultOpen={false}>
         <CardHeader>
-          <CardTitle>Provision an API key</CardTitle>
+          <CardTitle>Set up a personal API key</CardTitle>
           <CardDescription>
-            All agents authenticate to the {productName} Model Gateway using a personal API key.
-            Create one now and export it to your environment before continuing.
+            Connect your local client to the {productName} Model Gateway with a key from{' '}
+            <Anchor asChild>
+              <Link href={APP_ROUTES.apiKeys} onNavigate={rememberLocation}>
+                Settings → Personal → API keys
+              </Link>
+            </Anchor>
+            .
           </CardDescription>
         </CardHeader>
         <CardContent>
           <Stack>
-            <Step number={1} title="Open the API Keys tab">
+            <Step number={1} title="Create a personal API key">
               <Text size="supporting" color="muted">
-                Open the{' '}
-                <Anchor asChild>
-                  <Link href="/model-gateway/keys">API Keys</Link>
-                </Anchor>{' '}
-                tab and click{' '}
+                Select{' '}
                 <Text as="span" size="supporting" color="foreground" weight="emphasis">
                   Create key
                 </Text>
-                . Give it a descriptive name, for example the machine or agent it will be used on.
+                . Name it after your client or device and choose an expiry.
               </Text>
             </Step>
 
             <Step number={2} title="Select scopes">
               <Text size="supporting" color="muted">
-                Scopes control what the key is permitted to do. Select the scopes your agent needs:
+                Select only the permissions your client needs.
               </Text>
               <Stack gap="snug">
                 <Stack direction="horizontal" gap="snug" align="center">
@@ -377,7 +381,8 @@ export function SetupTab() {
 
             <Step number={3} title="Copy your key">
               <Text size="supporting" color="muted">
-                After creation, copy the key immediately. It will only be shown once.
+                Review the permissions and create the key. Copy it now, then use Back to console to
+                return here. You can only see the key once.
               </Text>
             </Step>
 

@@ -23,13 +23,14 @@ function agentSlug(principalId: string): string | null {
 
 /**
  * The screen that owns a grant the grants page cannot change: the agent builder for an agent, the
- * triggers list for a trigger, the token screen for a PAT. Null for a person, whose grants are
+ * triggers list for a trigger, the personal keys screen for the caller's own PAT. Null for a person, whose grants are
  * managed here, and for an agent or trigger id that cannot be read (a hand-made grant keyed by a
  * UUID), which stays read-only with nowhere to link.
  */
 export function grantOwnerLink(
   grant: Pick<Grant, 'principal_type' | 'principal_id'>,
   source?: GrantSource,
+  ownsKey = false,
 ): GrantOwnerLink | null {
   // A source an Integration owns is managed there; any other source by its triggers.
   if (grant.principal_type === 'SERVICE' && source) {
@@ -49,7 +50,7 @@ export function grantOwnerLink(
         ? { href: APP_ROUTES.triggers, label: 'Open triggers' }
         : null;
     case 'PAT':
-      return { href: APP_ROUTES.modelGateway.keys, label: 'Open API keys' };
+      return ownsKey ? { href: APP_ROUTES.apiKeys, label: 'Your API keys' } : null;
     default:
       return null;
   }

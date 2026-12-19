@@ -2,13 +2,15 @@
 
 **Status:** Draft
 **Created:** 2026-05-11
-**Last Updated:** 2026-12-01
+**Last Updated:** 2026-12-19
 **Owner:** Frontend Team
 **Stakeholders:** Frontend Engineering, Platform Engineering
 
 ---
 
 ## Executive Summary
+
+> **December 2026 update.** The [console settings review](console-settings.md) replaces the API keys section with a dedicated page under Personal. The original requirements below describe the earlier layout.
 
 kora has no centralised view where users can inspect their identity, permissions, or API tokens. The profile page gives every authenticated user a single screen answering "who am I, what can I do, and what tokens have I issued?" — accessible from a popover menu in the sidebar footer.
 

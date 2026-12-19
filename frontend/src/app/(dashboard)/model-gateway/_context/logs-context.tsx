@@ -10,6 +10,7 @@ import { createContext, useContext } from 'react';
 import { useLogs } from '../_hooks/use-logs';
 import type { LogsStateShape } from '../_hooks/use-logs';
 import type { InferenceUsageRecord } from '../_types';
+import type { TokenUsageStat } from '../_services/usage-server';
 import type { PAT } from '@runkora/shared/api';
 
 // ── Context ───────────────────────────────────────────────────────────────────
@@ -23,7 +24,9 @@ interface LogsProviderProps {
   initialHasNextPage: boolean;
   initialNextCursor: string | null;
   initialPats: PAT[];
+  initialKeyUsage?: TokenUsageStat | null;
   initialError: string | null;
+  selectedKeyId?: string;
   children: React.ReactNode;
 }
 
@@ -32,7 +35,9 @@ export function LogsProvider({
   initialHasNextPage,
   initialNextCursor,
   initialPats,
+  initialKeyUsage,
   initialError,
+  selectedKeyId,
   children,
 }: LogsProviderProps) {
   const state = useLogs(
@@ -41,6 +46,8 @@ export function LogsProvider({
     initialNextCursor,
     initialPats,
     initialError,
+    selectedKeyId,
+    initialKeyUsage,
   );
   return <LogsContext.Provider value={state}>{children}</LogsContext.Provider>;
 }

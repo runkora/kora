@@ -9,7 +9,7 @@ import type {
 import type {
   PATAttributionEntry,
   PATGrantAttribution,
-} from '../../model-gateway/_services/tokens-server';
+} from '@runkora/server/services/tokens-server';
 import { SOURCE_PRINCIPAL_PREFIX } from '../_utils/grant-identity';
 import type { GrantSource } from '../_utils/grant-identity';
 

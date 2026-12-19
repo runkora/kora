@@ -12,9 +12,6 @@ import {
   LINKS_MATCHED_BY_EMAIL,
   LINKS_NONE,
   PERSON,
-  TOKENS_EMPTY,
-  TOKENS_FAILED,
-  TOKENS_OK,
 } from './profile-mock-data';
 
 /** The linked accounts routes of the BFF, answering the list with `links`. */
@@ -35,7 +32,7 @@ const withLinks = (links: IntegrationLink[], routes: MockRoutes = {}) => ({
   decorators: [dashboardPage({ ...linkRoutes(links), ...routes })],
 });
 
-/** The signed-in person, their linked accounts, their permissions and their API keys. */
+/** The signed-in person, their linked accounts and their permissions. */
 const meta: Meta<typeof ProfilePage> = {
   title: 'Pages/Profile',
   component: ProfilePage,
@@ -43,7 +40,7 @@ const meta: Meta<typeof ProfilePage> = {
     layout: 'fullscreen',
     nextjs: { appDirectory: true, navigation: { pathname: '/profile' } },
   },
-  args: { ...PERSON, explain: { ok: true, data: EXPLAIN }, tokens: TOKENS_OK },
+  args: { ...PERSON, explain: { ok: true, data: EXPLAIN } },
 };
 
 export default meta;
@@ -65,10 +62,10 @@ export const Linking: Story = {
 /** Slack matches the person by email until they link. */
 export const MatchedByEmail: Story = withLinks(LINKS_MATCHED_BY_EMAIL);
 
-/** A new person: nothing linked, no permissions, no API keys. */
+/** A new person: nothing linked, no permissions. */
 export const Empty: Story = {
   ...withLinks(LINKS_NONE),
-  args: { explain: { ok: true, data: EXPLAIN_EMPTY }, tokens: TOKENS_EMPTY },
+  args: { explain: { ok: true, data: EXPLAIN_EMPTY } },
 };
 
 /** No integration in the tenant supports linking. */
@@ -111,10 +108,4 @@ export const IdentityUnavailable: Story = {
 export const PermissionsUnavailable: Story = {
   ...withLinks(LINKS),
   args: { explain: EXPLAIN_FAILED },
-};
-
-/** The API keys could not be read: the table shows the failure. */
-export const ApiKeysUnavailable: Story = {
-  ...withLinks(LINKS),
-  args: { tokens: TOKENS_FAILED },
 };

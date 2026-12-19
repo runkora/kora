@@ -87,3 +87,36 @@ test('Model Gateway retains role limits and reaches later pages of grant budgets
   await expect(page.getByText('release-engineer', { exact: true })).toBeVisible();
   await expect(page.getByText(/\$300/).first()).toBeVisible();
 });
+
+test('members manage personal keys outside Profile and can still use a gateway bookmark', async ({
+  page,
+}) => {
+  await session(page, ['skills:read']);
+  await page.goto('/profile');
+  await expect(page.getByRole('main').getByText('API keys')).toHaveCount(0);
+  await page.getByRole('link', { name: 'API keys' }).click();
+  await expect(page).toHaveURL('/settings/api-keys');
+  await expect(page.getByRole('link', { name: 'API keys' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByText('Access control')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await page.getByLabel(/^Name/).fill('skills-reader');
+  await page.getByRole('button', { name: /continue/i }).click();
+  await page.getByRole('button', { name: 'skills scopes', exact: true }).click();
+  await expect(page.getByText('List available skills')).toBeVisible();
+  await expect(page.getByRole('button', { name: /continue/i })).toBeDisabled();
+  await page.goto('/model-gateway/keys');
+  await expect(page).toHaveURL('/settings/api-keys');
+  await expect(page.getByRole('button', { name: 'Create key' })).toBeEnabled();
+});
+
+test('a setup link keeps the console return location', async ({ page }) => {
+  await session(page, ['inference:invoke']);
+  await page.goto('/model-gateway/setup?client=cli');
+  await page.getByRole('link', { name: /Personal → API keys/ }).click();
+  await expect(page).toHaveURL('/settings/api-keys');
+  await page.getByRole('link', { name: 'Back to console' }).click();
+  await expect(page).toHaveURL('/model-gateway/setup?client=cli');
+});

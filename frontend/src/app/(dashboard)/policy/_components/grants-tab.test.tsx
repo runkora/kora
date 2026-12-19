@@ -58,7 +58,7 @@ describe('GrantsTab', () => {
     expect(screen.getAllByRole('button', { name: 'Delete grant' })).toHaveLength(1);
   });
 
-  it('links agent, trigger and token grants to their owner', () => {
+  it('links agent and trigger grants and keeps unattributed tokens read-only', () => {
     renderTab();
     expect(screen.getByRole('link', { name: 'Open agent' })).toHaveAttribute(
       'href',
@@ -68,10 +68,7 @@ describe('GrantsTab', () => {
       'href',
       '/triggers',
     );
-    expect(screen.getByRole('link', { name: 'Open API keys' })).toHaveAttribute(
-      'href',
-      '/model-gateway/keys',
-    );
+    expect(screen.queryByRole('link', { name: 'Your API keys' })).toBeNull();
   });
 
   it('labels the SERVICE type "Trigger" and finds it by that word', () => {
@@ -98,12 +95,9 @@ describe('GrantsTab', () => {
       'href',
       '/triggers',
     );
-    expect(screen.getByRole('link', { name: 'Open API keys' })).toHaveAttribute(
-      'href',
-      '/model-gateway/keys',
-    );
-    // The UUID-keyed agent grant and the unparseable trigger grant stay read-only without a link.
-    expect(screen.getAllByText('Read-only').length).toBe(2);
+    expect(screen.queryByRole('link', { name: 'Your API keys' })).toBeNull();
+    // The unattributed token, UUID agent and unparseable trigger have no owner link.
+    expect(screen.getAllByText('Read-only').length).toBe(3);
   });
 
   it('names a source grant and opens the Integration that owns its source', () => {

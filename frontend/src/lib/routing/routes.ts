@@ -139,6 +139,7 @@ export const APP_ROUTES = {
 
   // ── Account ─────────────────────────────────────────────────────────────
   profile: '/profile',
+  apiKeys: '/settings/api-keys',
 
   // ── System ───────────────────────────────────────────────────────────────
   storage: '/storage',
@@ -155,7 +156,6 @@ export const APP_ROUTES = {
       `/model-gateway/analytics/principals/${encodeURIComponent(id)}` as const,
     budgets: '/model-gateway/budgets',
     logs: '/model-gateway/logs',
-    keys: '/model-gateway/keys',
     setup: '/model-gateway/setup',
   },
 } as const;

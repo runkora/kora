@@ -78,7 +78,12 @@ export function DashboardHeader() {
             <Text
               as="span"
               mono
-              style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-foreground)' }}
+              style={{
+                whiteSpace: pathname === APP_ROUTES.apiKeys ? 'nowrap' : undefined,
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'var(--color-foreground)',
+              }}
             >
               {detailLabel}
             </Text>

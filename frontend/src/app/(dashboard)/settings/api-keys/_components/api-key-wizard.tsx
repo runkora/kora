@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — model-gateway-scoped. Creates an API key (a personal access token): name and expiry,
+/** @tier 3 — settings-scoped. Creates a personal API key or edits its permissions. Creation includes name and expiry,
  * scopes, then review. The success step shows the key once; it cannot be read back afterwards. */
 
 import { useCallback, useState } from 'react';
@@ -17,20 +17,23 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
+import { ScopeReview } from '@runkora/components/scope-review';
 import { ScopeChipList, ScopePicker } from '@runkora/components';
 import type { ScopeOption } from '@runkora/components';
-import type { CreatePATResponse } from '@runkora/shared/api';
+import { hasScopeCovering } from '@runkora/lib/permissions';
+import type { CreatePATResponse, PAT } from '@runkora/shared/api';
 import { plural } from '@runkora/utils';
-import { createToken } from '../_actions/tokens';
+import { createToken, updateTokenScopes } from '../_actions/tokens';
 
-interface CreateApiKeyWizardProps {
+interface ApiKeyWizardProps {
+  editing?: PAT;
   /** Every scope the key can carry; a key cannot exceed the creator's own access. */
   availableScopes: string[];
   /** The vocabulary entries behind `availableScopes`; the picker groups by them and shows descriptions. */
   scopeOptions?: ScopeOption[];
   onClose: () => void;
-  /** Called once the key exists, so the list can refresh behind the success screen. */
-  onCreated: () => void;
+  /** Refresh the list after either mutation. */
+  onSaved: () => void;
 }
 
 const STEPS = [
@@ -39,9 +42,7 @@ const STEPS = [
   { id: 'review', title: 'Review', sub: 'Check and create the key' },
 ];
 
-const DETAILS = 0;
-const SCOPES = 1;
-const REVIEW = 2;
+const EDIT_STEPS = [STEPS[1], { id: 'review', title: 'Review', sub: 'Check permission changes' }];
 
 const MAX_NAME = 128;
 const MAX_EXPIRY_DAYS = 365;
@@ -60,19 +61,29 @@ function expiryProblem(expiresInDays: string): string | null {
   return null;
 }
 
-export function CreateApiKeyWizard({
+export function ApiKeyWizard({
+  editing,
   availableScopes,
   scopeOptions,
   onClose,
-  onCreated,
-}: CreateApiKeyWizardProps) {
+  onSaved,
+}: ApiKeyWizardProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatePATResponse | null>(null);
 
-  const [name, setName] = useState('');
+  const flow = editing ? EDIT_STEPS : STEPS;
+  const title = editing ? 'Edit API key permissions' : 'Create API key';
+  const original = editing?.scopes ?? [];
+  // A narrower scope can still be valid when the account now holds a broader one.
+  const retained = original.filter((scope) => hasScopeCovering(availableScopes, scope));
+  const additional = retained.filter((scope) => !availableScopes.includes(scope));
+  const unavailable = original.filter((scope) => !retained.includes(scope));
+  const [name, setName] = useState(editing?.name ?? '');
   const [expiresInDays, setExpiresInDays] = useState(DEFAULT_EXPIRY_DAYS);
-  const [scopes, setScopes] = useState<string[]>([]);
+  const [scopes, setScopes] = useState<string[]>(retained);
+  const removed = original.filter((scope) => !scopes.includes(scope));
+  const added = scopes.filter((scope) => !original.includes(scope));
 
   const trimmedName = name.trim();
   const detailsProblem = !trimmedName
@@ -80,15 +91,19 @@ export function CreateApiKeyWizard({
     : (expiryProblem(expiresInDays) ?? undefined);
 
   const hints: (string | undefined)[] = [
-    detailsProblem,
-    scopes.length === 0 ? 'Choose at least one permission before you continue.' : undefined,
+    ...(editing ? [] : [detailsProblem]),
+    scopes.length === 0
+      ? 'Choose at least one permission before you continue.'
+      : editing && !removed.length && !added.length
+        ? 'Change at least one permission to continue.'
+        : undefined,
     undefined,
   ];
   const steps = useWizardSteps({
-    stepCount: STEPS.length,
+    stepCount: flow.length,
     hints,
     locked: submitting,
-    reviewStep: REVIEW,
+    reviewStep: flow.length - 1,
     onNavigate: () => setSubmitError(null),
   });
 
@@ -96,6 +111,16 @@ export function CreateApiKeyWizard({
     setSubmitting(true);
     setSubmitError(null);
     try {
+      if (editing) {
+        const result = await updateTokenScopes(editing.id, scopes);
+        if (!result.ok) {
+          setSubmitError(result.message);
+          return;
+        }
+        onSaved();
+        onClose();
+        return;
+      }
       const result = await createToken({
         name: trimmedName,
         expires_in_days: expiresInDays.trim() === '' ? undefined : Number(expiresInDays),
@@ -106,14 +131,18 @@ export function CreateApiKeyWizard({
         return;
       }
       setCreated(result.pat);
-      onCreated();
+      onSaved();
     } catch {
       // A transport failure reaches here instead of a result; the wizard stays open to retry.
-      setSubmitError('Could not create the key. Check your connection and try again.');
+      setSubmitError(
+        editing
+          ? 'Could not update permissions. Check your connection and try again.'
+          : 'Could not create the key. Check your connection and try again.',
+      );
     } finally {
       setSubmitting(false);
     }
-  }, [trimmedName, expiresInDays, scopes, onCreated]);
+  }, [trimmedName, expiresInDays, scopes, onSaved, editing, onClose]);
 
   const createAnother = () => {
     steps.reset();
@@ -128,13 +157,13 @@ export function CreateApiKeyWizard({
     expiresInDays.trim() === '' ? 'Server default' : plural(Number(expiresInDays), 'day', 'days');
 
   const body = (() => {
-    switch (steps.step) {
-      case DETAILS:
+    switch (flow[steps.step].id) {
+      case 'details':
         return (
           <SectionHeading
             icon="key"
             title="Details"
-            description="Keys are scoped to your account and usable at inference endpoints."
+            description="Name the tool or device that will use this key and choose when access ends."
           >
             <FormField
               id="api-key-name"
@@ -146,7 +175,7 @@ export function CreateApiKeyWizard({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Production Agent Fleet"
+                placeholder="e.g. Laptop CLI"
                 maxLength={MAX_NAME}
                 autoFocus
               />
@@ -167,21 +196,39 @@ export function CreateApiKeyWizard({
             </FormField>
           </SectionHeading>
         );
-      case SCOPES:
+      case 'scopes':
         return (
           <SectionHeading
             icon="shield-check"
             title="Permissions"
-            description="Choose which permissions this key carries. Keys cannot exceed your own access."
+            description={
+              editing
+                ? 'Choose what ' +
+                  editing.name +
+                  ' can do. Changes apply to every tool using this key.'
+                : 'Select only the permissions this tool needs. You can grant permissions you have yourself.'
+            }
           >
+            {unavailable.length > 0 && (
+              <Alert variant="warning">
+                <Stack gap="snug">
+                  You can no longer grant these permissions. Saving will remove them from this key.
+                  <ScopeChipList scopes={unavailable} />
+                </Stack>
+              </Alert>
+            )}
             {availableScopes.length === 0 ? (
               <Text size="supporting" color="muted">
                 No scopes available. Your account has no granted permissions.
               </Text>
             ) : (
               <ScopePicker
-                options={scopeOptions}
-                scopes={availableScopes}
+                options={
+                  additional.length && scopeOptions
+                    ? [...scopeOptions, ...additional.map((scope) => ({ scope }))]
+                    : scopeOptions
+                }
+                scopes={[...availableScopes, ...additional]}
                 selected={scopes}
                 onChange={setScopes}
               />
@@ -193,28 +240,32 @@ export function CreateApiKeyWizard({
           <SectionHeading
             icon="rocket"
             title="Review"
-            description="Check the details below, then create the key."
+            description={
+              editing
+                ? 'Review the changes to ' + editing.name + '. The key and expiry stay the same.'
+                : 'Check the details below, then create the key.'
+            }
           >
             {submitError && <Alert variant="error">{submitError}</Alert>}
             <Wizard.ReviewStep>
               <Wizard.ReviewCard
                 icon="key"
                 title="Details"
-                onEdit={() => steps.goTo(DETAILS)}
+                onEdit={editing ? undefined : () => steps.goTo(0)}
                 rows={[
                   { label: 'Name', value: trimmedName || 'Not set' },
-                  { label: 'Expires in', value: expiryLabel },
+                  editing
+                    ? { label: 'Expires', value: fmtLongDate(editing.expires_at) }
+                    : { label: 'Expires in', value: expiryLabel },
                 ]}
               />
               <Wizard.ReviewCard
                 icon="shield-check"
                 title="Permissions"
-                onEdit={() => steps.goTo(SCOPES)}
+                onEdit={() => steps.goTo(flow.length - 2)}
                 rows={[{ label: 'Selected', value: plural(scopes.length, 'scope', 'scopes') }]}
               >
-                <Stack paddingBlock="snug">
-                  <ScopeChipList scopes={scopes} max={8} />
-                </Stack>
+                <ScopeReview scopes={scopes} editing={!!editing} added={added} removed={removed} />
               </Wizard.ReviewCard>
             </Wizard.ReviewStep>
           </SectionHeading>
@@ -229,12 +280,12 @@ export function CreateApiKeyWizard({
       // outside click cannot discard a key the user has not copied.
       onClose={submitting || created ? () => undefined : onClose}
       icon="key"
-      title="Create API key"
+      title={title}
       hint={created ? undefined : steps.hint}
       rail={
         <Wizard.Rail
-          label="Create API key"
-          steps={STEPS}
+          label={title}
+          steps={flow}
           current={steps.step}
           maxVisited={steps.maxVisited}
           onGoTo={steps.goTo}
@@ -243,12 +294,12 @@ export function CreateApiKeyWizard({
       footer={
         <Wizard.Footer
           step={steps.step}
-          totalSteps={STEPS.length}
+          totalSteps={flow.length}
           onBack={steps.isFirst ? undefined : steps.back}
           onNext={steps.next}
           nextDisabled={steps.nextDisabled}
           onSubmit={steps.isLast ? () => void handleSubmit() : undefined}
-          submitLabel="Create key"
+          submitLabel={editing ? 'Save permissions' : 'Create key'}
           pending={submitting}
         />
       }
@@ -301,7 +352,13 @@ export function CreateApiKeyWizard({
           </Stack>
         </Wizard.Success>
       ) : (
-        <Stack grow overflowY="auto" padding="loose" gap="relaxed">
+        <Stack
+          grow
+          overflowY="auto"
+          padding="comfortable"
+          gap="relaxed"
+          style={{ overflowWrap: 'anywhere' }}
+        >
           {body}
         </Stack>
       )}

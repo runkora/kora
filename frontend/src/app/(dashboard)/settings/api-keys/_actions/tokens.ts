@@ -5,12 +5,12 @@ import {
   createPATInIdentity,
   revokePATInIdentity,
   updatePATScopesInIdentity,
-} from '../_services/tokens-server';
+} from '@runkora/server/services/tokens-server';
 import type {
   CreatePATResult,
   RevokePATResult,
   UpdatePATScopesResult,
-} from '../_services/tokens-server';
+} from '@runkora/server/services/tokens-server';
 import type { CreatePATRequest } from '@runkora/shared/api';
 
 export async function createToken(req: CreatePATRequest): Promise<CreatePATResult> {
