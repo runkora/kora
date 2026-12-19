@@ -139,6 +139,9 @@ export const APP_ROUTES = {
 
   // ── Account ─────────────────────────────────────────────────────────────
   profile: '/profile',
+  preferences: '/settings/preferences',
+  connectedAccounts: '/settings/connected-accounts',
+  myAccess: '/settings/my-access',
   apiKeys: '/settings/api-keys',
 
   // ── System ───────────────────────────────────────────────────────────────

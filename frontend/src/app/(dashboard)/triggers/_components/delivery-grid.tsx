@@ -10,6 +10,7 @@
  * The delivery list: one row per arrival, and what the platform did with it.
  */
 
+import { useListSize } from '../../_preferences/preferences-context';
 import { useMemo } from 'react';
 import { Badge, DataTable, Stack, StatusDot, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
@@ -233,6 +234,7 @@ export function DeliveryGrid({
   resetKey = '',
   paging,
 }: DeliveryGridProps) {
+  const pageSizes = useListSize(PAGE_SIZES, DEFAULT_PAGE_SIZE);
   // Pre-compute per-row derived values once. Multiple cells reference the same
   // computed fields — the view model ensures one computation, not one per cell.
   const rows = useMemo<DeliveryDisplayRow[]>(
@@ -264,8 +266,7 @@ export function DeliveryGrid({
         searchPlaceholder="Search deliveries…"
         quickFilters={quickFilters}
         pagination={{
-          pageSizeOptions: PAGE_SIZES,
-          defaultPageSize: DEFAULT_PAGE_SIZE,
+          ...pageSizes,
           hasMore: paging?.hasMore,
           loadingMore: paging?.loadingMore,
           onLoadMore: paging?.loadOlder,

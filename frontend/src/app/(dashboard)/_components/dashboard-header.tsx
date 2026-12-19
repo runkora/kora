@@ -71,15 +71,27 @@ export function DashboardHeader() {
         {isDetail && header ? (
           // Detail: breadcrumb trail (section › item).
           <Stack direction="horizontal" align="center" style={{ gap: 10 }}>
-            <Text asChild={!!header.href} as="span" size="caption" color="subtle">
-              {header.href ? <Link href={header.href}>{header.title}</Link> : header.title}
-            </Text>
-            <Icon name="chevron-right" size="xs" color="subtle" />
+            {settings ? (
+              <Show above="sm">
+                <Stack direction="horizontal" align="center" gap="snug">
+                  <Text as="span" size="caption" color="subtle">
+                    Settings
+                  </Text>
+                  <Icon name="chevron-right" size="xs" color="subtle" />
+                </Stack>
+              </Show>
+            ) : (
+              <>
+                <Text asChild={!!header.href} as="span" size="caption" color="subtle">
+                  {header.href ? <Link href={header.href}>{header.title}</Link> : header.title}
+                </Text>
+                <Icon name="chevron-right" size="xs" color="subtle" />
+              </>
+            )}
             <Text
               as="span"
               mono
               style={{
-                whiteSpace: pathname === APP_ROUTES.apiKeys ? 'nowrap' : undefined,
                 fontSize: 12,
                 fontWeight: 600,
                 color: 'var(--color-foreground)',

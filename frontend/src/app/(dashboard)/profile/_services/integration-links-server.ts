@@ -20,14 +20,14 @@ export async function listIntegrationLinks(accessToken: string): Promise<Integra
   return data?.links ?? [];
 }
 
-/** Starts a link and returns the outside system's sign-in URL. The sign-in comes back to the profile. */
+/** Starts a link and returns the outside system's sign-in URL. The sign-in comes back to Connected accounts. */
 export async function startIntegrationLink(
   accessToken: string,
   integration: string,
 ): Promise<string> {
   const data = await koraClient.post<StartIntegrationLinkResponse>(
     `/identity/integration-links/${encodeURIComponent(integration)}/start`,
-    { return_to: APP_ROUTES.profile },
+    { return_to: APP_ROUTES.connectedAccounts },
     auth(accessToken),
   );
   if (!data?.authorize_url) throw new ApiError(502, 'UPSTREAM_ERROR', 'no sign-in URL returned');

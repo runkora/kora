@@ -30,7 +30,7 @@ describe('integration links', () => {
     );
     expect(client.post).toHaveBeenCalledWith(
       '/identity/integration-links/github-example-org/start',
-      { return_to: '/profile' },
+      { return_to: '/settings/connected-accounts' },
       AUTH,
     );
   });
