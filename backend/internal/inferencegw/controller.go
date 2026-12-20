@@ -169,6 +169,8 @@ func inferenceErrorResponse(err error) *api.APIError {
 	switch {
 	case errors.Is(err, ErrTokenParseFailed):
 		return api.UnauthorizedError(api.ErrCodeUnauthorized, "invalid or missing platform token", nil)
+	case errors.Is(err, errCommitmentUnavailable):
+		return api.ServiceUnavailableError("COMMITMENT_UNAVAILABLE", "a spending reservation could not be established", nil)
 	case errors.Is(err, ErrBudgetExceeded):
 		// 403, not 429: budget exhaustion is not transient — the ceiling holds
 		// until the window resets or an admin raises it. Agent runtimes

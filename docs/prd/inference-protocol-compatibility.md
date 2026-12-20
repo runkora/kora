@@ -57,3 +57,7 @@ Track time to first output, end to end latency and cancellation under concurrenc
 A caller can require rejection of known lossy conversions, accept ordinary harness defaults or explicitly allow omission of optional unknown tools. Every reported loss uses a fixed feature label. A failed route must not contaminate the final response. No mode permits losing required choices, malformed tool history or policy controls.
 
 An operator needs a short recovery window for transient upstream failures, live probes that run without production prompts, a repeatable local load baseline and a dashboard for changes in latency, retries and outcomes. Budget enforcement needs a separate opt-in mode that bounds concurrent commitments and fails closed without a defensible upper bound. Exercise the full stack through the local cluster before promoting it.
+
+## Concurrent spend control
+
+A tenant administrator can enroll in an additional monthly commitment ceiling with explicit maximum charges per configured deployment. Each attempt reserves separately. A request with no defensible bound or price fails closed. Never release spend on an ambiguous disconnect. Settlement must be idempotent. Concurrent attempts must not admit more than the available balance. The next UTC month starts fresh. Existing hierarchical policy and attribution apply to enrolled and unenrolled callers.
