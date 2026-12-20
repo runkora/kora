@@ -59,8 +59,10 @@ const (
 
 	// Metric label keys of the inference gateway usage counters. The values are
 	// the Prometheus label names, kept short on purpose (FAC-47).
-	UsageModelKey     attribute.Key = "model"
-	UsageTokenTypeKey attribute.Key = "type"
+	UsageModelKey       attribute.Key = "model"
+	UsageTokenTypeKey   attribute.Key = "type"
+	InferenceDialectKey attribute.Key = "dialect"
+	InferenceOutcomeKey attribute.Key = "outcome"
 
 	MCPServerKey   attribute.Key = "kora.mcp.server"
 	MCPDecisionKey attribute.Key = "kora.mcp.decision"

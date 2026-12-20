@@ -381,11 +381,12 @@ func (s *Service) ChatCompletionStream(
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), int(time.Since(start).Milliseconds()))
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
 	// ── 5. Proxy stream + write usage ─────────────────────────────────────────
+	s.metrics.firstEvent(ctx, start, DialectOpenAI)
 	out := make(chan OpenAIStreamResult, 16)
 	capturedTarget := usedTarget
 	capturedStrategy := strategy
@@ -740,6 +741,7 @@ func (s *Service) writeUsage(ctx context.Context, rec InferenceUsageRecord) erro
 		rec.DelegatorID = &delegatorID
 		rec.DelegatorPrincipalType = &delegatorType
 	}
+	s.metrics.observe(ctx, rec)
 	if err := s.usage.Create(ctx, rec); err != nil {
 		return err
 	}
@@ -2233,10 +2235,11 @@ func (s *Service) ResponsesStream(
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectResponses, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		s.writeFailedUsage(ctx, p, routeReq, DialectResponses, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), int(time.Since(start).Milliseconds()))
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
+	s.metrics.firstEvent(ctx, start, DialectResponses)
 	out := make(chan ResponsesStreamResult, 16)
 	capturedTarget := usedTarget
 	capturedStrategy := strategy
@@ -2589,10 +2592,11 @@ func (s *Service) AnthropicMessagesStream(
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectAnthropic, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		s.writeFailedUsage(ctx, p, routeReq, DialectAnthropic, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), int(time.Since(start).Milliseconds()))
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
+	s.metrics.firstEvent(ctx, start, DialectAnthropic)
 	out := make(chan AnthropicStreamEvent, 16)
 	capturedTarget := usedTarget
 	capturedStrategy := strategy

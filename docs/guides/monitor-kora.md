@@ -60,6 +60,10 @@ The kora operator has no ServiceMonitor. It serves controller metrics on port 80
 | `kora_triggers_sender_resolutions_total` | Lookups of the person behind an integration's delivery, by provider and result. The result `failed` counts lookups identity did not answer |
 | `kora_inference_gateway_tokens_total` | Tokens of persisted inference usage, by provider model and token type |
 | `kora_inference_gateway_cost_usd_total` | Estimated cost in USD of persisted inference usage, by provider model |
+| `kora_inference_gateway_outcomes_total` | Persisted requests by dialect and outcome, including refusals |
+| `kora_inference_gateway_request_seconds` | Measured request latency by dialect and outcome. Excludes unknown and sub-millisecond timings |
+| `kora_inference_gateway_first_event_seconds` | Time to the first upstream stream event by dialect. This event can contain metadata |
+| `kora_inference_gateway_successful_request_retries` | Additional attempts on successful requests by dialect and outcome |
 | `kora_redis_available` | Whether each service can reach Redis |
 | `kora_agents_runs_total` | Runs that reached a terminal state, by state and by whether a person or a trigger started them |
 | `kora_agents_run_duration_seconds` | Time from run creation to its terminal state |
