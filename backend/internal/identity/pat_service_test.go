@@ -340,20 +340,14 @@ func TestUpdatePATScopes_PATUpdateFails_GrantCleanupFails_ReturnsError(t *testin
 	}
 	pats.mu.Unlock()
 
-	// UpdateScopes will fail for a PAT not matching the repo (wrong ID after cleanup).
-	// Simulate: repo update fails by making the PAT appear deleted after grant swap.
-	pats.mu.Lock()
-	delete(pats.pats, "pat-1")
-	pats.mu.Unlock()
-
-	// Also make the cleanup DeleteGrant fail to test the double-failure path.
+	pats.updateErr = errors.New("save failed")
 	policy.deleteGrantErr = errors.New("policy service unavailable")
 
-	err := svc.UpdatePATScopes(context.Background(), "t1", "user-1", "pat-1", testClaims(), UpdatePATScopesRequest{
+	err := svc.UpdatePATScopes(t.Context(), "t1", "user-1", "pat-1", testClaims(), UpdatePATScopesRequest{
 		Scopes: []string{"inference:invoke"},
 	})
-	if err == nil {
-		t.Fatal("expected error when PAT not found")
+	if !errors.Is(err, ErrPATGrantCleanup) {
+		t.Fatalf("expected cleanup warning after failed save: %v", err)
 	}
 }
 

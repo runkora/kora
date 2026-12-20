@@ -72,14 +72,18 @@ func TestRoleBudgetChangeAllowed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := budgetTestController(stored, tc.budgetsWrite)
 			w := httptest.NewRecorder()
-			if got := c.roleBudgetChangeAllowed(context.Background(), w, human, "t1", "engineer", tc.budget); got != tc.wantAllowed {
+			write, got := c.authorizedRoleBudget(context.Background(), w, human, "t1", "engineer", tc.budget)
+			if (write != nil) != tc.budgetsWrite {
+				t.Errorf("unexpected budget write: %v", write)
+			}
+			if got != tc.wantAllowed {
 				t.Errorf("allowed = %v, want %v (status %d)", got, tc.wantAllowed, w.Code)
 			}
 		})
 	}
 
 	c := budgetTestController(nil, false)
-	if !c.roleBudgetChangeAllowed(context.Background(), httptest.NewRecorder(), human, "t1", "new-role", nil) {
+	if _, ok := c.authorizedRoleBudget(context.Background(), httptest.NewRecorder(), human, "t1", "new-role", nil); !ok {
 		t.Error("a new role without a budget needs no budgets write")
 	}
 }
@@ -113,5 +117,42 @@ func TestHandleUpdateRoleBudget_Refusals(t *testing.T) {
 				t.Errorf("status = %d, want %d (body %s)", w.Code, tc.want, w.Body)
 			}
 		})
+	}
+}
+
+type conflictingRoleRepo struct {
+	oneRoleRepo
+}
+
+func (conflictingRoleRepo) Upsert(_ context.Context, _ *roles.RoleEntry, condition roles.WriteCondition) error {
+	if condition.CreateOnly {
+		return roles.ErrRoleExists
+	}
+	if condition.ExpectedID == "r1" && len(condition.ExpectedScopes) == 1 && condition.ExpectedScopes[0] == "old" {
+		return roles.ErrRoleChanged
+	}
+	return roles.ErrRoleNotFound
+}
+
+func TestRoleWriteConditions(t *testing.T) {
+	system := &token.PlatformClaims{Kora: token.KoraClaims{PrincipalType: token.PrincipalTypeSystem}}
+	c := &Controller{svc: newDeclaredTestService(t, conflictingRoleRepo{}), logger: logging.NewLoggerWithOutput(io.Discard), registry: fakeRegistry{}}
+	for _, tt := range []struct {
+		condition string
+		status    int
+	}{
+		{`"create_only":true`, http.StatusConflict},
+		{`"expected_id":"r1","expected_scopes":["old"]`, http.StatusConflict},
+		{`"expected_id":"r1"`, http.StatusBadRequest},
+		{`"expected_scopes":[]`, http.StatusBadRequest},
+		{`"create_only":true,"expected_id":"r1","expected_scopes":[]`, http.StatusBadRequest},
+	} {
+		body := `{"tenant_id":"t1","role":"engineer","scopes":["agents:runs:read"],` + tt.condition + `}`
+		req := httptest.NewRequest(http.MethodPut, "/roles", bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+		c.handleUpsertRole(w, req.WithContext(token.WithClaims(req.Context(), system)))
+		if w.Code != tt.status {
+			t.Errorf("%s: status %d, want %d (%s)", tt.condition, w.Code, tt.status, w.Body)
+		}
 	}
 }

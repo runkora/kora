@@ -92,6 +92,14 @@ export async function updatePATScopesInIdentity(
     });
     return { ok: true };
   } catch (err) {
+    if (!(err instanceof ApiError) || err.status >= 500) {
+      return {
+        ok: false,
+        status: err instanceof ApiError ? err.status : 502,
+        message:
+          'Could not confirm which permissions are active. This key may have more access than shown. To remove access immediately, revoke the key and create a replacement.',
+      };
+    }
     return fromApiError(err);
   }
 }

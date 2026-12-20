@@ -80,6 +80,9 @@ export interface RolesListResponse {
 }
 
 export interface UpsertRoleRequest {
+  create_only?: boolean;
+  expected_id?: string;
+  expected_scopes?: string[];
   tenant_id?: string;
   role: string;
   scopes: string[];

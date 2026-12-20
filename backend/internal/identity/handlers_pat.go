@@ -181,6 +181,12 @@ func (c *Controller) handleUpdatePATScopes(w http.ResponseWriter, r *http.Reques
 		case errors.Is(err, ErrPATPrincipalType):
 			api.ErrorResponse(ctx, w, c.logger,
 				api.ForbiddenError(api.ErrCodeForbidden, ErrPATPrincipalType.Error(), nil), nil)
+		case errors.Is(err, ErrPATGrantCleanup):
+			api.ErrorResponse(ctx, w, c.logger,
+				api.InternalError(api.ErrCodeInternalError, "A grant could not be removed. This key may have more permissions than shown. Revoke it and create a new key.", nil), err)
+		case errors.Is(err, ErrPATChanged):
+			api.ErrorResponse(ctx, w, c.logger,
+				api.ConflictError(api.ErrCodeConflict, "This API key changed. Refresh the page and reopen it to review the latest permissions.", nil), nil)
 		case errors.Is(err, ErrPATNotFound):
 			api.ErrorResponse(ctx, w, c.logger,
 				api.NotFoundError(api.ErrCodeResourceNotFound, "PAT not found", nil), nil)
@@ -189,7 +195,7 @@ func (c *Controller) handleUpdatePATScopes(w http.ResponseWriter, r *http.Reques
 				api.ForbiddenError(api.ErrCodeForbidden, scopeErr.Error(), map[string]any{"scopes": scopeErr.Scopes}), nil)
 		default:
 			api.ErrorResponse(ctx, w, c.logger,
-				api.InternalError(api.ErrCodeInternalError, "failed to update PAT scopes", nil), err)
+				api.InternalError(api.ErrCodeInternalError, "Could not confirm which permissions are active. If you need to remove access immediately, revoke the key and create a replacement.", nil), err)
 		}
 		return
 	}

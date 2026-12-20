@@ -29,7 +29,7 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if apiErr := validateRole(req.Role, req.Scopes); apiErr != nil {
+	if apiErr := validateRoleWrite(req); apiErr != nil {
 		platformapi.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
 	}
@@ -53,7 +53,8 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 		platformapi.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
 	}
-	if !c.roleBudgetChangeAllowed(ctx, w, claims, tenantID, req.Role, budget) {
+	budget, allowed := c.authorizedRoleBudget(ctx, w, claims, tenantID, req.Role, budget)
+	if !allowed {
 		return
 	}
 
@@ -63,7 +64,7 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := c.svc.UpsertRole(ctx, tenantID, req.Role, req.Scopes, budget)
+	entry, err := c.svc.UpsertRole(ctx, tenantID, req.Role, req.Scopes, budget, req.WriteCondition)
 	if declarative.WriteRefusal(ctx, w, c.logger, err) {
 		return
 	}
@@ -73,6 +74,15 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	platformapi.JSON(ctx, w, c.logger, http.StatusOK, roleWriteResponse{RoleEntry: entry, Warnings: c.svc.LintScopes(ctx, req.Scopes)})
+}
+
+func validateRoleWrite(req upsertRoleRequest) *platformapi.APIError {
+	editing := req.ExpectedID != ""
+	if editing != (req.ExpectedScopes != nil) || (req.CreateOnly && editing) {
+		return platformapi.ValidationError(platformapi.ErrCodeInvalidField,
+			"Use create_only to create a role or supply both expected_id and expected_scopes to edit one.", nil)
+	}
+	return validateRole(req.Role, req.Scopes)
 }
 
 // validateRole checks a role name and its scopes as every role write does.
@@ -130,14 +140,14 @@ func (c *Controller) refuseRoleWrite(ctx context.Context, w http.ResponseWriter,
 	return declared && declarative.WriteRefusal(ctx, w, c.logger, declarative.ErrManagedByResource)
 }
 
-// roleBudgetChangeAllowed lets a role write change the role's budget only when
+// authorizedRoleBudget lets a role write change the role's budget only when
 // the caller holds platform:budgets:write. A write that keeps the stored budget
 // needs only platform:roles:write. It writes the error response otherwise.
-func (c *Controller) roleBudgetChangeAllowed(ctx context.Context, w http.ResponseWriter, claims *token.PlatformClaims, tenantID, role string, budget *roles.BudgetAssignment) bool {
+func (c *Controller) authorizedRoleBudget(ctx context.Context, w http.ResponseWriter, claims *token.PlatformClaims, tenantID, role string, budget *roles.BudgetAssignment) (*roles.BudgetAssignment, bool) {
 	// Upsert preserves the current budget atomically when none is supplied.
 	// Only the separately authorized budget PATCH can clear it.
 	if budget == nil || claims.Kora.PrincipalType == token.PrincipalTypeSystem {
-		return true
+		return budget, true
 	}
 	var stored *roles.BudgetAssignment
 	existing, err := c.svc.GetRole(ctx, tenantID, role)
@@ -146,10 +156,11 @@ func (c *Controller) roleBudgetChangeAllowed(ctx context.Context, w http.Respons
 		stored = existing.Budget
 	case !errors.Is(err, roles.ErrRoleNotFound):
 		platformapi.ErrorResponse(ctx, w, c.logger, roleErrorResponse(err), err)
-		return false
+		return nil, false
 	}
 	if reflect.DeepEqual(stored, budget) {
-		return true
+		// Omit echoed limits to preserve a concurrent change made after the read.
+		return nil, true
 	}
 	result, err := c.eval.Check(ctx, policy.CheckInput{
 		Claims:       claims,
@@ -162,9 +173,9 @@ func (c *Controller) roleBudgetChangeAllowed(ctx context.Context, w http.Respons
 		platformapi.ErrorResponse(ctx, w, c.logger,
 			platformapi.ForbiddenError(platformapi.ErrCodeForbidden,
 				"changing a role's budget requires platform:budgets:write", nil), err)
-		return false
+		return nil, false
 	}
-	return true
+	return budget, true
 }
 
 // handleUpdateRoleBudget handles PATCH /policy/roles/{role}/budget: it sets or
@@ -310,6 +321,10 @@ func roleErrorResponse(err error) *platformapi.APIError {
 	case isReservedRoleError(err):
 		return platformapi.ValidationError(platformapi.ErrCodeInvalidField,
 			err.Error(), nil)
+	case errors.Is(err, roles.ErrRoleExists):
+		return platformapi.ConflictError(platformapi.ErrCodeConflict, "A role with this name already exists. Choose a different name.", nil)
+	case errors.Is(err, roles.ErrRoleChanged):
+		return platformapi.ConflictError(platformapi.ErrCodeConflict, "This role changed or was deleted. Refresh the page and reopen it to review the latest permissions.", nil)
 	case isRoleNotFound(err):
 		return platformapi.NotFoundError(platformapi.ErrCodeResourceNotFound, "role not found", nil)
 	default:

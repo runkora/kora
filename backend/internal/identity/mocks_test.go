@@ -303,6 +303,7 @@ func (m *mockJTIBlocklistRepository) IsBlocked(_ context.Context, jti string) (b
 // ── mockPATRepository ─────────────────────────────────────────────────────────
 
 type mockPATRepository struct {
+	updateErr error
 	mu        sync.Mutex
 	pats      map[string]*PAT
 	createErr error
@@ -355,30 +356,41 @@ func (m *mockPATRepository) GetByID(_ context.Context, tenantID, userID, id stri
 	return &cp, nil
 }
 
-func (m *mockPATRepository) UpdateScopes(_ context.Context, tenantID, userID, id string, scopes []string, grantID string) error {
+func (m *mockPATRepository) UpdateScopes(ctx context.Context, tenantID, userID, id, expectedRevision string, scopes []string, createGrant func(context.Context) (string, error)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.pats[id]
 	if !ok || p.TenantID != tenantID || p.UserID != userID || p.RevokedAt != nil {
 		return ErrPATNotFound
+	}
+	if p.revision() != expectedRevision {
+		return ErrPATChanged
+	}
+	grantID, err := createGrant(ctx)
+	if err != nil {
+		return err
+	}
+	if m.updateErr != nil {
+		return m.updateErr
 	}
 	p.Scopes = scopes
 	p.GrantID = &grantID
 	return nil
 }
 
-func (m *mockPATRepository) Revoke(_ context.Context, tenantID, userID, id string, revokedAt time.Time) error {
+func (m *mockPATRepository) Revoke(_ context.Context, tenantID, userID, id string, revokedAt time.Time) (*PAT, error) {
 	if m.revokeErr != nil {
-		return m.revokeErr
+		return nil, m.revokeErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.pats[id]
 	if !ok || p.TenantID != tenantID || p.UserID != userID || p.RevokedAt != nil {
-		return ErrPATNotFound
+		return nil, ErrPATNotFound
 	}
 	p.RevokedAt = &revokedAt
-	return nil
+	cp := *p
+	return &cp, nil
 }
 
 func (m *mockPATRepository) GetOwnersByIDs(_ context.Context, tenantID string, ids []string) (map[string]PATOwnerInfo, error) {

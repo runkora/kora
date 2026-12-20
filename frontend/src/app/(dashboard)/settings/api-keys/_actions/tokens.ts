@@ -37,6 +37,7 @@ export async function revokeToken(id: string): Promise<RevokePATResult> {
 export async function updateTokenScopes(
   id: string,
   scopes: string[],
+  expectedRevision: string,
 ): Promise<UpdatePATScopesResult> {
   if (!UUID_RE.test(id)) {
     return { ok: false, status: 400, message: 'Invalid token ID' };
@@ -45,5 +46,8 @@ export async function updateTokenScopes(
   if (!isSessionValid(session)) {
     return { ok: false, status: 401, message: 'Unauthorized' };
   }
-  return updatePATScopesInIdentity(session.accessToken, id, { scopes });
+  return updatePATScopesInIdentity(session.accessToken, id, {
+    scopes,
+    expected_revision: expectedRevision,
+  });
 }

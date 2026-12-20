@@ -367,6 +367,7 @@ describe('Compose key permissions', () => {
   });
   const key = {
     id: 'original',
+    revision: 'v1',
     name: 'Observer',
     scopes: [issues],
     expires_at: '2027-02-01',
@@ -462,7 +463,9 @@ describe('Compose key permissions', () => {
     expect(screen.getByText(pulls)).toBeVisible();
     expect(updateTokenScopes).not.toHaveBeenCalled();
     click('Save permissions');
-    await waitFor(() => expect(updateTokenScopes).toHaveBeenCalledWith('original', [pulls]));
+    await waitFor(() =>
+      expect(updateTokenScopes).toHaveBeenCalledWith('original', [pulls], key.revision),
+    );
   });
   it('explains why a protected dependency prevents review', () => {
     render(

@@ -38,7 +38,7 @@ describe('createRoleAction', () => {
     upsertRole.mockResolvedValue({ ok: true, data: { role: 'ml-engineer' } });
     const result = await createRoleAction(REQ);
     expect(getRole).toHaveBeenCalledWith('tok', 't1', 'ml-engineer');
-    expect(upsertRole).toHaveBeenCalledWith('tok', { ...REQ, tenant_id: 't1' });
+    expect(upsertRole).toHaveBeenCalledWith('tok', { ...REQ, tenant_id: 't1', create_only: true });
     expect(result.ok).toBe(true);
   });
 

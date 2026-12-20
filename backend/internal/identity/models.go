@@ -216,6 +216,15 @@ type PAT struct {
 	RevokedAt *time.Time `db:"revoked_at"`
 }
 
+// Every permission edit replaces the policy grant. Its ID keeps the revision
+// independent of the size of the key's permission list.
+func (p *PAT) revision() string {
+	if p.GrantID == nil {
+		return ""
+	}
+	return *p.GrantID
+}
+
 // CreatePATRequest is the HTTP request body for POST /identity/tokens.
 type CreatePATRequest struct {
 	Name          string   `json:"name"`
@@ -236,11 +245,13 @@ type CreatePATResponse struct {
 
 // UpdatePATScopesRequest is the HTTP request body for PATCH /identity/tokens/{id}/scopes.
 type UpdatePATScopesRequest struct {
-	Scopes []string `json:"scopes"`
+	ExpectedRevision *string  `json:"expected_revision,omitempty"`
+	Scopes           []string `json:"scopes"`
 }
 
 // PATSummary is a single entry in the list response — raw token is omitted.
 type PATSummary struct {
+	Revision  string   `json:"revision"`
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Scopes    []string `json:"scopes"`
@@ -435,6 +446,8 @@ var (
 	ErrTenantSwitchDenied          = errors.New("tenant switch denied")
 	ErrDeviceFlowNotSupported      = errors.New("tenant OIDC provider does not support Device Authorization Grant")
 	ErrInvalidEmailFormat          = errors.New("invalid email format")
+	ErrPATGrantCleanup             = errors.New("PAT grant cleanup failed")
+	ErrPATChanged                  = errors.New("PAT permissions changed")
 	ErrPATNotFound                 = errors.New("PAT not found")
 	ErrPATSigningFailed            = errors.New("PAT signing failed")
 	ErrPATPersistFailed            = errors.New("PAT persistence failed")

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -64,11 +65,38 @@ var ErrRoleNotFound = errors.New("role not found")
 // row or by another resource.
 var ErrRoleTaken = errors.New("role is held by another item")
 
+// WriteCondition protects the original mapping and leaves budget-only edits independent.
+// The zero value preserves unconditional upsert for existing clients.
+type WriteCondition struct {
+	CreateOnly     bool     `json:"create_only,omitempty"`
+	ExpectedID     string   `json:"expected_id,omitempty"`
+	ExpectedScopes []string `json:"expected_scopes,omitempty"`
+}
+
+var (
+	ErrRoleExists  = errors.New("role already exists")
+	ErrRoleChanged = errors.New("role permissions changed")
+)
+
+// check compares the original role under the same lock as the write.
+func (condition WriteCondition) check(before *RoleEntry) error {
+	if before != nil && before.Source == declarative.SourceCRD {
+		return declarative.ErrManagedByResource
+	}
+	if condition.CreateOnly && before != nil {
+		return ErrRoleExists
+	}
+	if condition.ExpectedID != "" && (before == nil || before.ID != condition.ExpectedID || !slices.Equal(before.Scopes, condition.ExpectedScopes)) {
+		return ErrRoleChanged
+	}
+	return nil
+}
+
 // Repository defines the role→scope storage contract.
 type Repository interface {
 	// Upsert creates or replaces the scope mapping for a role within a tenant.
 	// If the role already exists, its scopes are replaced in full and a nil budget keeps the stored limit.
-	Upsert(ctx context.Context, entry *RoleEntry) error
+	Upsert(ctx context.Context, entry *RoleEntry, condition WriteCondition) error
 
 	// UpdateBudget sets or clears a role's budget and leaves its scopes alone.
 	// It returns the updated entry, or ErrRoleNotFound.
@@ -114,7 +142,7 @@ func NewPostgresRepository(pool *storage.Pool) Repository {
 	return &postgresRepository{pool: pool}
 }
 
-func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry) error {
+func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry, condition WriteCondition) error {
 	if entry.ID == "" {
 		entry.ID = uuid.New().String()
 	}
@@ -134,6 +162,9 @@ func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry) error
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		before, err := r.existing(ctx, entry.TenantID, entry.Role)
 		if err != nil {
+			return err
+		}
+		if err = condition.check(before); err != nil {
 			return err
 		}
 		// RETURNING ensures we get the actual stored id and created_at — on conflict

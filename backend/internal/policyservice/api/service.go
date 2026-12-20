@@ -587,7 +587,7 @@ func expandScopeFamily(allVocab []*vocabulary.ScopeEntry, scopeSet map[string]st
 // Scopes are validated as for grants, except that per-host and connector egress
 // scopes stay agent grants: a role holds only egress scopes registered in the
 // vocabulary. Reserved roles cannot be modified.
-func (s *Service) UpsertRole(ctx context.Context, tenantID, role string, scopes []string, budget *roles.BudgetAssignment) (*roles.RoleEntry, error) {
+func (s *Service) UpsertRole(ctx context.Context, tenantID, role string, scopes []string, budget *roles.BudgetAssignment, condition roles.WriteCondition) (*roles.RoleEntry, error) {
 	if bundle.IsReservedRole(role) {
 		return nil, &ReservedRoleError{Role: role}
 	}
@@ -595,7 +595,7 @@ func (s *Service) UpsertRole(ctx context.Context, tenantID, role string, scopes 
 		return nil, err
 	}
 	entry := &roles.RoleEntry{TenantID: tenantID, Role: role, Scopes: scopes, Budget: budget}
-	if err := s.roleRepo.Upsert(ctx, entry); err != nil {
+	if err := s.roleRepo.Upsert(ctx, entry, condition); err != nil {
 		return nil, fmt.Errorf("upsert role: %w", err)
 	}
 	s.rebuild.Kick()
