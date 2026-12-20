@@ -120,6 +120,34 @@ describe('useEventFeed', () => {
     expect(api.sources).toHaveLength(1);
   });
 
+  it('excludes similarly named roles on all linked pages while manual search keeps them', async () => {
+    const role = (seq: number, name: string) => {
+      const entry = record(seq);
+      entry.event.subject = 'roles/' + name;
+      return entry;
+    };
+    const linked = { ...NO_FILTERS, query: 'roles/ops', exactSubject: true };
+    const server = {
+      ...initial,
+      key: filterParams(linked).toString(),
+      page: { events: [role(3, 'ops-admin')], next_cursor: 'cursor' },
+    };
+    api.fetchEventPage.mockResolvedValueOnce({
+      page: { events: [role(2, 'Ops'), role(1, 'ops')], next_cursor: null },
+      error: null,
+    });
+    const { result, rerender } = renderHook((f: EventFilters) => useEventFeed(f, server), {
+      initialProps: linked,
+    });
+    expect(result.current.events).toHaveLength(0);
+    expect(result.current.hasMore).toBe(true);
+    act(() => result.current.loadOlder());
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(result.current.events.map((e) => e.subject)).toEqual(['roles/ops']);
+    rerender({ ...linked, exactSubject: false });
+    expect(result.current.events).toHaveLength(3);
+  });
+
   it('shows a failed page as the error and retries it', async () => {
     api.fetchEventPage
       .mockResolvedValueOnce({ page: null, error: 'Could not load the events.' })

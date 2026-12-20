@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@runkora/test-utils';
-import { fetchScopesExplain } from '../_services/policy-server';
+import { fetchGrants, fetchScopesExplain } from '../_services/policy-server';
 import { EXPLAIN, GRANTS, VOCABULARY } from '../_components/policy-mock-data';
 import EvaluatePage from './page';
 
@@ -18,7 +18,7 @@ vi.mock('../_services/policy-server', () => ({
   fetchScopesExplain: vi.fn(),
   fetchRoles: async () => ({ ok: false, status: 403 }),
   fetchVocabulary: async () => ({ ok: true, data: { scopes: VOCABULARY } }),
-  fetchGrants: async () => ({ ok: true, data: { grants: GRANTS, total: 112 } }),
+  fetchGrants: vi.fn(async () => ({ ok: true, data: { grants: GRANTS, total: 112 } })),
 }));
 vi.mock('../_actions/grants', () => ({ searchUsersAction: vi.fn() }));
 vi.mock('@runkora/server/services/identity-server', () => ({
@@ -56,6 +56,14 @@ it('opens the linked grant with a named principal, exact permission and limited 
   await userEvent.click(screen.getByLabelText('Who'));
   expect(await screen.findByRole('option', { name: /ci-failure-investigator/ })).toBeVisible();
   expect(screen.queryByRole('option', { name: /pat_5e0b72c4/ })).toBeNull();
+});
+
+it('keeps Check access available without a loading warning for viewers who cannot list grants', async () => {
+  vi.mocked(fetchGrants).mockResolvedValueOnce({ ok: false, status: 403, message: 'Forbidden' });
+  vi.mocked(fetchScopesExplain).mockResolvedValueOnce({ ok: true, data: EXPLAIN });
+  renderWithProviders(await EvaluatePage({ searchParams: Promise.resolve({}) }));
+  expect(screen.getByLabelText('Who')).toBeVisible();
+  expect(screen.queryByText(/Could not load direct grants/)).toBeNull();
 });
 
 it('never substitutes the current caller for an unsupported PAT link', async () => {

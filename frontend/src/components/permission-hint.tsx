@@ -1,9 +1,10 @@
-/** @tier 2 — kora-domain-aware: explains a missing permission. Used by: agents, agent detail, environments, triggers, model gateway catalog. */
+/** @tier 2 — kora-domain-aware: explains a missing permission. Used by: agents, chat, environments, integrations, triggers, model gateway, policy, API keys. */
 'use client';
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
+  Alert,
   Anchor,
   Button,
   Popover,
@@ -28,10 +29,12 @@ export interface PermissionHintProps {
   children: ReactNode;
 }
 
+/** The reason a permission-gated action is unavailable. */
 export function permissionHintText(action: string): string {
   return `You don't have permission to ${action}.`;
 }
 
+/** Open My access with the relevant scope when a single permission explains the denial. */
 export function ReviewAccessLink({ scope }: { scope?: string }) {
   return (
     <Anchor asChild size="sm">
@@ -42,10 +45,23 @@ export function ReviewAccessLink({ scope }: { scope?: string }) {
   );
 }
 
+/** Keep the recovery link on its own line, including in narrow panels. */
+export function PermissionNotice({ children, scope }: { children: ReactNode; scope?: string }) {
+  return (
+    <Alert variant="info">
+      <Stack gap="snug" align="start">
+        <Text size="caption">{children}</Text>
+        <ReviewAccessLink scope={scope} />
+      </Stack>
+    </Alert>
+  );
+}
+
 /** The help trigger covers the disabled control without nesting buttons or widening table rows. */
 export function PermissionHint({ allowed, action, scope, children }: PermissionHintProps) {
   if (allowed) return <>{children}</>;
   const hint = permissionHintText(action);
+  const label = `Permission needed to ${action}`;
   return (
     <Stack
       direction="horizontal"
@@ -63,8 +79,7 @@ export function PermissionHint({ allowed, action, scope, children }: PermissionH
               <Button
                 type="button"
                 variant="ghost"
-                aria-label="Permission details"
-                aria-description={hint}
+                aria-label={label}
                 style={{
                   position: 'absolute',
                   inset: 0,
@@ -81,7 +96,7 @@ export function PermissionHint({ allowed, action, scope, children }: PermissionH
         </Tooltip>
         <PopoverContent
           variant="select"
-          aria-label="Permission details"
+          aria-label={label}
           onClick={(event) => event.stopPropagation()}
         >
           <Stack gap="snug" padding="snug" maxWidth="compact" style={{ overflowWrap: 'anywhere' }}>

@@ -49,7 +49,7 @@ import type { GuardrailValues } from '../../_components/motif/guardrail-rows';
 import { PlannedLimits } from '../../_components/motif/planned-limits';
 import {
   EffectiveAccessPanel,
-  ReviewAccessLink,
+  PermissionNotice,
   PermissionHint,
   permissionHintText,
 } from '@runkora/components';
@@ -322,14 +322,11 @@ function ConfigureBody({
               </Text>
             </Stack>
             {!managedInGit && readOnly && (
-              <Alert variant="info">
-                <Text size="caption">
-                  {permissionHintText('change this agent')} Changing it needs the agents:types:
-                  {agent.identityMode}:write scope
-                  {agent.identityMode === 'autonomous' ? ' and every scope the agent holds.' : '.'}
-                </Text>
-                <ReviewAccessLink scope={`agents:types:${agent.identityMode}:write`} />
-              </Alert>
+              <PermissionNotice scope={`agents:types:${agent.identityMode}:write`}>
+                {permissionHintText('change this agent')} Changing it needs the agents:types:
+                {agent.identityMode}:write scope
+                {agent.identityMode === 'autonomous' ? ' and every scope the agent holds.' : '.'}
+              </PermissionNotice>
             )}
             {/* ── Identity ─────────────────────────────────────────────────────── */}
             {activeSection.id === 'identity' && (

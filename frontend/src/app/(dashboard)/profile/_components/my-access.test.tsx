@@ -33,8 +33,12 @@ it('lets the member inspect the precise source for each scope', () => {
 });
 
 it('avoids invented denials if the breakdown is unavailable', () => {
-  renderWithProviders(<MyAccess explain={EXPLAIN_FAILED} />, { scopes: ['agents:read'] });
+  renderWithProviders(<MyAccess explain={EXPLAIN_FAILED} requestedScope="platform:roles:write" />, {
+    scopes: ['agents:read'],
+  });
   expect(screen.getByText('Could not load roles and grants. Try again.')).toBeVisible();
+  expect(screen.getByText('platform:roles:write')).toBeVisible();
+  expect(screen.getByText(/couldn’t check whether/)).toBeVisible();
   expect(screen.getByText(/Last known session/)).toBeVisible();
   expect(screen.queryByText('No match')).toBeNull();
 });

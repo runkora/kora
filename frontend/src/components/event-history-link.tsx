@@ -1,10 +1,10 @@
+/** @tier 2 — Links to Events by subject or actor for callers with events:read. Used by: policy, API keys. */
 'use client';
-/** @tier 3 — Contextual links for reviewing access in Settings. */
 
 import Link from 'next/link';
 import { Anchor, Button, Icon } from '@runkora/hades';
 import { APP_ROUTES } from '@runkora/lib/routing';
-import { useHasScope } from './permissions-provider';
+import { useHasScope } from '../app/(dashboard)/_components/permissions-provider';
 
 const COLLECTIONS = { key: 'pats', role: 'roles', grant: 'grants' } as const;
 
@@ -19,11 +19,10 @@ export function EventHistoryLink({ kind, id, iconLabel }: EventHistoryLinkProps)
   const canRead = useHasScope('events:read');
   if (!canRead || !id.trim()) return null;
 
-  // The principal filter matches the actor. Resource searches match subject substrings.
   const params = new URLSearchParams(
     kind === 'principal'
       ? { principal: id }
-      : { tab: kind === 'key' ? 'identity' : 'policy', q: COLLECTIONS[kind] + '/' + id },
+      : { tab: kind === 'key' ? 'identity' : 'policy', subject: COLLECTIONS[kind] + '/' + id },
   );
   const href = APP_ROUTES.events + '?' + params;
   return iconLabel ? (

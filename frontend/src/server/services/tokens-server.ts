@@ -92,7 +92,7 @@ export async function updatePATScopesInIdentity(
     });
     return { ok: true };
   } catch (err) {
-    if (!(err instanceof ApiError) || err.status >= 500) {
+    if (!(err instanceof ApiError) || (err.status >= 500 && !err.hasServerMessage)) {
       return {
         ok: false,
         status: err instanceof ApiError ? err.status : 502,

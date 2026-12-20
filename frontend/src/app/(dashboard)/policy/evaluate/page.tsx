@@ -105,7 +105,9 @@ export default async function EvaluatePage({ searchParams }: Props) {
       principals={principals}
       principalHint={
         !grants.ok
-          ? 'Could not load direct grants. Enter a principal ID instead.'
+          ? grants.status === 403
+            ? undefined
+            : 'Could not load direct grants. Enter a principal ID instead.'
           : grants.data.total > list.length
             ? `Showing the first ${list.length} direct grants. Enter an ID for anyone missing.`
             : undefined

@@ -31,7 +31,7 @@ function renderRoles(scopes: string[]) {
 describe('RolesTab permissions', () => {
   it('shows write controls disabled with a hint to a read-only caller', () => {
     renderRoles(['platform:roles:read']);
-    expect(screen.getByRole('button', { name: /create role/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^create role$/i })).toBeDisabled();
     expect(screen.getByLabelText("You don't have permission to create roles.")).toBeTruthy();
     for (const edit of screen.getAllByRole('button', { name: 'Edit role' })) {
       expect(edit).toBeDisabled();
@@ -40,7 +40,7 @@ describe('RolesTab permissions', () => {
 
   it('enables write controls for a roles writer', () => {
     renderRoles(['platform:roles:read', 'platform:roles:write']);
-    expect(screen.getByRole('button', { name: /create role/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^create role$/i })).toBeEnabled();
     for (const edit of screen.getAllByRole('button', { name: 'Edit role' })) {
       expect(edit).toBeEnabled();
     }
@@ -97,12 +97,31 @@ describe('RolesTab managed in git', () => {
     expect(screen.getAllByRole('button', { name: 'Delete role' })).toHaveLength(1);
   });
 
+  it('keeps event history available for a declared role without offering edits', () => {
+    renderWithProviders(
+      <RolesTab
+        initialRoles={[{ ...ROLES[1]!, role: 'ops', source: 'crd' }]}
+        availableScopes={[]}
+        initialError={null}
+      />,
+      { scopes: [...WRITER, 'events:read'] },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+    const row = within(screen.getByRole('row', { name: /ops/ }));
+    expect(row.getByRole('link', { name: 'Find events for ops' })).toHaveAttribute(
+      'href',
+      '/events?tab=policy&subject=roles%2Fops',
+    );
+    expect(row.queryByRole('button', { name: 'Edit role' })).toBeNull();
+    expect(row.queryByRole('button', { name: 'Delete role' })).toBeNull();
+  });
+
   it('hides create, edit and delete in a locked tenant and says why', () => {
     renderWithProviders(
       <RolesTab initialRoles={ROLES} availableScopes={[]} initialError={null} />,
       { scopes: WRITER, apiAuthoring: false },
     );
-    expect(screen.queryByRole('button', { name: /create role/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^create role$/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit role' })).toBeNull();
     expect(screen.getByText(/Roles in this tenant are managed in git/)).toBeTruthy();
   });

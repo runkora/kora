@@ -62,6 +62,11 @@ export function EventsPage({
         {/* With no first page there is no stream to describe. */}
         {feed.error === null && (
           <Stack direction="horizontal" align="center" justify="end" gap="cozy">
+            {filters.exactSubject && (
+              <Text size="caption" color="muted">
+                Exact subject
+              </Text>
+            )}
             <NewEventsButton feed={feed} />
             <LiveControl feed={feed} />
           </Stack>

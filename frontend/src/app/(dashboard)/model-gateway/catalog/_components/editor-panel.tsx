@@ -26,6 +26,7 @@ import {
 import type { VirtualModel, ProviderModel, Provider } from '../_types/catalog';
 import type { VirtualModel as ApiVirtualModel } from '../../_services/catalog-server';
 import { vmFullId, vmPolicyScope, vmToApiPayload, toVirtualModel } from '../_utils/catalog-api';
+import { CATALOG_WRITE_SCOPE } from '../_utils/catalog-constants';
 import { RoutesTab } from './routes-tab';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { managedInGit as isManagedInGit, writeErrorMessage } from '@runkora/lib/declarative';
@@ -51,7 +52,7 @@ export function EditorPanel({
   providers,
   apiAuthoring = true,
 }: EditorPanelProps) {
-  const canWrite = useHasScope('platform:catalog:write');
+  const canWrite = useHasScope(CATALOG_WRITE_SCOPE);
   const [draft, setDraft] = useState<VirtualModel | null>(model);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -269,7 +270,7 @@ export function EditorPanel({
           {!isNew && !managedInGit && (
             <PermissionHint
               allowed={canWrite}
-              scope="platform:catalog:write"
+              scope={CATALOG_WRITE_SCOPE}
               action="change the model catalog"
             >
               <Button
@@ -285,7 +286,7 @@ export function EditorPanel({
           )}
           <PermissionHint
             allowed={canWrite}
-            scope="platform:catalog:write"
+            scope={CATALOG_WRITE_SCOPE}
             action="change the model catalog"
           >
             <Toggle
@@ -306,7 +307,7 @@ export function EditorPanel({
           {!managedInGit && (
             <PermissionHint
               allowed={canWrite}
-              scope="platform:catalog:write"
+              scope={CATALOG_WRITE_SCOPE}
               action="change the model catalog"
             >
               <Button onClick={() => void handleSave()} disabled={!canWrite || saving}>

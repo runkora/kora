@@ -89,6 +89,17 @@ describe('EventsPage', () => {
     expect(screen.queryByRole('button', { name: /Pause/ })).toBeNull();
   });
 
+  it('allows paging past a linked search page with no exact matches and returns to ordinary search on edit', () => {
+    const page = feed({ stream: 'search', events: [], hasMore: true });
+    const update = renderPage(page, { ...NO_FILTERS, query: 'roles/ops', exactSubject: true });
+    expect(screen.getByText('Exact subject')).toBeVisible();
+    expect(screen.getByText('No matches in the loaded events')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Load older events' }));
+    expect(page.loadOlder).toHaveBeenCalledOnce();
+    fireEvent.change(screen.getByPlaceholderText('Search events…'), { target: { value: 'ops' } });
+    expect(update).toHaveBeenCalledWith({ ...NO_FILTERS, query: 'ops', exactSubject: false });
+  });
+
   it('shows the held-back count while paused', () => {
     renderPage(feed({ stream: 'paused', pending: 3 }));
     expect(screen.getByRole('button', { name: /3 new events/ })).toBeInTheDocument();

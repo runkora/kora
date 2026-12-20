@@ -216,6 +216,19 @@ export function MyAccess({
           <Text size="supporting" color="status-error">
             {loadErrorMessage(explain.status, 'roles and grants')}
           </Text>
+          {requestedScope && (
+            <Callout>
+              <Stack gap="snug">
+                <Text size="supporting" weight="strong">
+                  Requested permission
+                </Text>
+                <Text size="supporting" mono>
+                  {requestedScope}
+                </Text>
+                <Text size="supporting">We couldn’t check whether you have this permission.</Text>
+              </Stack>
+            </Callout>
+          )}
           {!!scopes.length && (
             <>
               <Text size="supporting">

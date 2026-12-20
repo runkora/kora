@@ -2,6 +2,7 @@
 
 /** @tier 3 — agents-scoped. Main UI for the /agents list page. */
 
+import { agentRunWriteScope } from '@runkora/lib/permissions';
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -260,7 +261,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
           <Stack direction="horizontal" gap="tight" onClick={(e) => e.stopPropagation()}>
             <PermissionHint
               allowed={row.canRun}
-              scope={`agents:runs:${row.slug}:write`}
+              scope={agentRunWriteScope(row.slug)}
               action="start runs of this agent"
             >
               <Button

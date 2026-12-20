@@ -23,33 +23,35 @@ describe('PermissionHint', () => {
     );
     const wrapper = screen.getByLabelText("You don't have permission to start runs of this agent.");
     expect(wrapper).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Permission details' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Permission needed to start runs of this agent' }),
+    );
     expect(screen.getByRole('link', { name: 'Review my access' })).toHaveAttribute(
       'href',
       '/settings/my-access',
     );
     expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
   });
-});
 
-it('links to the requested permission without activating the surrounding row', () => {
-  let selected = false;
-  renderWithProviders(
-    <Stack
-      onClick={() => {
-        selected = true;
-      }}
-    >
-      <PermissionHint allowed={false} action="edit roles" scope="platform:roles:write">
-        <Button disabled>Edit role</Button>
-      </PermissionHint>
-    </Stack>,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Permission details' }));
-  expect(screen.getByText('platform:roles:write')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Review my access' })).toHaveAttribute(
-    'href',
-    '/settings/my-access?scope=platform%3Aroles%3Awrite',
-  );
-  expect(selected).toBe(false);
+  it('links to the requested permission without activating the surrounding row', () => {
+    let selected = false;
+    renderWithProviders(
+      <Stack
+        onClick={() => {
+          selected = true;
+        }}
+      >
+        <PermissionHint allowed={false} action="edit roles" scope="platform:roles:write">
+          <Button disabled>Edit role</Button>
+        </PermissionHint>
+      </Stack>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Permission needed to edit roles' }));
+    expect(screen.getByText('platform:roles:write')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Review my access' })).toHaveAttribute(
+      'href',
+      '/settings/my-access?scope=platform%3Aroles%3Awrite',
+    );
+    expect(selected).toBe(false);
+  });
 });

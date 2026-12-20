@@ -446,6 +446,7 @@ var (
 	ErrTenantSwitchDenied          = errors.New("tenant switch denied")
 	ErrDeviceFlowNotSupported      = errors.New("tenant OIDC provider does not support Device Authorization Grant")
 	ErrInvalidEmailFormat          = errors.New("invalid email format")
+	ErrPATGrantUnconfirmed         = errors.New("PAT grant outcome unknown")
 	ErrPATGrantCleanup             = errors.New("PAT grant cleanup failed")
 	ErrPATChanged                  = errors.New("PAT permissions changed")
 	ErrPATNotFound                 = errors.New("PAT not found")

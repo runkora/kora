@@ -43,3 +43,8 @@ export function hasScopeCovering(scopes: string[], required: string): boolean {
 export function hasScopeWithin(scopes: string[], required: string): boolean {
   return scopes.some((s) => scopeCovers(s, required) || scopeCovers(required, s));
 }
+
+/** The specific permission a caller can inspect for a denied run. The API decides can_run. */
+export function agentRunWriteScope(slug: string): string {
+  return `agents:runs:${slug}:write`;
+}

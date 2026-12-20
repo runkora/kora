@@ -271,7 +271,7 @@ export function EventsTable({
       noun="events"
       quickFilters={<CategoryTabs filters={filters} onChange={onFiltersChange} />}
       searchQuery={filters.query}
-      onSearchChange={(query) => onFiltersChange({ ...filters, query })}
+      onSearchChange={(query) => onFiltersChange({ ...filters, query, exactSubject: false })}
       searchPlaceholder="Search events…"
       bodyState={bodyState}
       onRowClick={({ e }) => onOpen(e.id)}

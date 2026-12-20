@@ -65,6 +65,14 @@ interface StatusBadgeProps {
 
 ---
 
+## PermissionComposer and AccessReview
+
+Import `PermissionComposer`, `AccessReview`, `permissionGroups` and `resolvePermissions` from `@runkora/components`.
+
+Use these together in the API key, direct grant and role wizards. Group the available scope options with `permissionGroups`. Pass the explicit selection and the result of `resolvePermissions` to the composer. Recompute that preview on every change and use it again in `AccessReview`. Save only explicit selections. Policy resolves the required permissions when saving.
+
+Use `ScopeChipList` for a compact read-only list in a table.
+
 ## ScopeChipList, ScopeChip and scopeColumnFilter
 
 **Import:** `import { ScopeChip, ScopeChipList, scopeColumnFilter } from '@runkora/components'`

@@ -18,6 +18,8 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly details?: Record<string, unknown>,
+    /** False when the fetch client supplied HTTP status text as a fallback. */
+    public readonly hasServerMessage = true,
   ) {
     super(message);
     this.name = 'ApiError';

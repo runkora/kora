@@ -147,7 +147,7 @@ export function ApiKeyWizard({
     setSubmitError(null);
     try {
       if (editing) {
-        const result = await updateTokenScopes(editing.id, scopes, editing.revision ?? '');
+        const result = await updateTokenScopes(editing.id, scopes, editing.revision);
         if (!result.ok) {
           setSubmitError(result.message);
           return;
@@ -199,7 +199,7 @@ export function ApiKeyWizard({
           <SectionHeading
             icon="key"
             title="Details"
-            description="Name the tool or device that will use this key and choose when access ends."
+            description="Name the tool or device and choose when access ends. Inference usage counts toward your own budget."
           >
             <FormField
               id="api-key-name"

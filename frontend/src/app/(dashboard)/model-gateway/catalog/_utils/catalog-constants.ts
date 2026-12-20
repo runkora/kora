@@ -2,6 +2,8 @@ import type { RoutingStrategy } from '../_types/catalog';
 import type { badgeVariants } from '@runkora/hades';
 import type { VariantProps } from 'class-variance-authority';
 
+export const CATALOG_WRITE_SCOPE = 'platform:catalog:write';
+
 type BadgeVariant = NonNullable<VariantProps<typeof badgeVariants>['variant']>;
 
 // ── Provider labels and variants ──────────────────────────────────────────────

@@ -25,11 +25,16 @@ import {
   Text,
   type SelectOption,
 } from '@runkora/hades';
-import { PrincipalBadge, ScopeChip, ScopeChipList, principalLabel } from '@runkora/components';
+import {
+  EventHistoryLink,
+  PrincipalBadge,
+  ScopeChip,
+  ScopeChipList,
+  principalLabel,
+} from '@runkora/components';
 import { permissionGroups } from '@runkora/components/permissions/permission-model';
 import type { ScopeOption } from '@runkora/components/scope-option';
 import { scopeCovers } from '@runkora/lib/permissions';
-import { EventHistoryLink } from '../../_components/event-history-link';
 import { useHasScope } from '../../_components/permissions-provider';
 import type { CheckResponse, PrincipalType, ScopesExplainResponse } from '../_types';
 import { fetchPolicyScopesExplain, simulatePolicyCheck } from '../_services/policy-client';

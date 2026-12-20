@@ -22,7 +22,7 @@ export default async function EventsRoute({
 
   return (
     <EventsShell
-      key={key}
+      key={initialFilters.exactSubject ? `subject:${key}` : key}
       initialFilters={initialFilters}
       initial={{
         key,

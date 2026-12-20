@@ -2,6 +2,7 @@
 
 /** @tier 3 — agents/[slug]-scoped. The agent detail page's Runs tab: a list of run rows. */
 
+import { agentRunWriteScope } from '@runkora/lib/permissions';
 import { useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -89,7 +90,7 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
   };
 
   const canRun = !!agent?.canRun;
-  const runScope = agent ? `agents:runs:${agent.slug}:write` : undefined;
+  const runScope = agent ? agentRunWriteScope(agent.slug) : undefined;
   // The counts cover every run of the agent, not the runs a grade filter reads.
   const counts = gradeFilter ? null : stateCounts;
   const columns = useMemo<DataTableColumn<RunRow>[]>(

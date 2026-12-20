@@ -17,7 +17,7 @@ import { ManagedInGitBadge, PermissionHint, SmartTable } from '@runkora/componen
 import type { DataTableColumn } from '@runkora/components';
 import { fmtCost } from '@runkora/utils';
 import type { VirtualModel } from '../_types/catalog';
-import { providerTitle } from '../_utils/catalog-constants';
+import { CATALOG_WRITE_SCOPE, providerTitle } from '../_utils/catalog-constants';
 import { StrategyBadge } from './strategy-badge';
 import { useHasScope } from '../../../_components/permissions-provider';
 
@@ -96,7 +96,7 @@ export function VirtualModelsSection({
   onSelect,
   apiAuthoring = true,
 }: VirtualModelsSectionProps) {
-  const canWrite = useHasScope('platform:catalog:write');
+  const canWrite = useHasScope(CATALOG_WRITE_SCOPE);
   const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
 
   const statusCounts = useMemo(
@@ -238,7 +238,7 @@ export function VirtualModelsSection({
         apiAuthoring ? (
           <PermissionHint
             allowed={canWrite}
-            scope="platform:catalog:write"
+            scope={CATALOG_WRITE_SCOPE}
             action="change the model catalog"
           >
             <Button size="sm" disabled={!canWrite} onClick={() => onSelect(NEW_VIRTUAL_MODEL)}>

@@ -77,10 +77,11 @@ function grantMatches(
 interface GrantsTabProps {
   initialGrants: Grant[];
   availableScopes: string[];
-  /** The vocabulary entries behind `availableScopes`, so the wizard can group and describe them. */
+  /** Effective permissions of the administrator making the change. */
   viewerScopes?: string[];
   integrations?: IntegrationInfo[];
   scopesError?: string | null;
+  /** The vocabulary entries behind `availableScopes`, so the wizard can group and describe them. */
   scopeOptions?: ScopeOption[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;

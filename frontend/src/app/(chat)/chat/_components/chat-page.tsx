@@ -5,6 +5,7 @@
  * page without a reload. The viewer's own runs sit in the left pane.
  */
 
+import { agentRunWriteScope } from '@runkora/lib/permissions';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type RefObject } from 'react';
@@ -106,7 +107,7 @@ function NewRunComposer({
           </Stack>
         </Stack>
       </Stack>
-      {agent && !allowed && <ReviewAccessLink scope={`agents:runs:${agent.slug}:write`} />}
+      {agent && !allowed && <ReviewAccessLink scope={agentRunWriteScope(agent.slug)} />}
       {error && (
         <Text size="caption" color="status-error" role="alert">
           {error}

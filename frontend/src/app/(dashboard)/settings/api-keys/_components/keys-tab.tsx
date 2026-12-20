@@ -17,10 +17,11 @@ import {
   type DataTableColumn,
 } from '@runkora/hades';
 import {
-  ReviewAccessLink,
+  PermissionNotice,
   ScopeChipList,
   scopeColumnFilter,
   type ScopeOption,
+  EventHistoryLink,
 } from '@runkora/components';
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import { loadErrorMessage } from '@runkora/lib/load-error';
@@ -28,7 +29,6 @@ import { APP_ROUTES } from '@runkora/lib/routing';
 import type { ListPATsResult } from '@runkora/server/services/identity-server';
 import type { PAT } from '@runkora/shared/api';
 import { fmtExpiry, isExpired } from '@runkora/utils';
-import { EventHistoryLink } from '../../../_components/event-history-link';
 import { revokeToken } from '../_actions/tokens';
 import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
 import { ApiKeyWizard } from './api-key-wizard';
@@ -141,7 +141,7 @@ export function KeysTab({
           size="icon-sm"
           title="Edit permissions"
           aria-label={'Edit permissions for ' + key.name}
-          disabled={!canAssign || keyStatus(key) !== 'Active'}
+          disabled={!canAssign || keyStatus(key) !== 'Active' || typeof key.revision !== 'string'}
           onClick={() => setWizard({ editing: key })}
         >
           <Icon name="edit" size="2xs" />
@@ -257,14 +257,23 @@ export function KeysTab({
           </Text>
         )}
       </Stack>
-      {!canAssign && (
-        <Alert variant={effectiveScopes ? 'info' : 'error'}>
-          {effectiveScopes
-            ? 'You need at least one permission to create a key or edit its permissions.'
-            : 'Could not load your permissions. Reload the page to create or edit a key.'}
-          {effectiveScopes && <ReviewAccessLink />}
-        </Alert>
-      )}
+      {!canAssign &&
+        (effectiveScopes ? (
+          <PermissionNotice>
+            You need at least one permission to create a key or edit its permissions.
+          </PermissionNotice>
+        ) : (
+          <Alert variant="error">
+            Could not load your permissions. Reload the page to create or edit a key.
+          </Alert>
+        ))}
+      {canAssign &&
+        keys.some((key) => keyStatus(key) === 'Active' && typeof key.revision !== 'string') && (
+          <Alert variant="info">
+            Some keys are missing their current revision. Refresh the page to edit their
+            permissions.
+          </Alert>
+        )}
       {!tokens.ok ? (
         <Alert variant="error">{loadErrorMessage(tokens.status, 'API keys')}</Alert>
       ) : !keys.length ? (

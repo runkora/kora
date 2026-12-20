@@ -142,16 +142,27 @@ describe('updatePATScopesInIdentity', () => {
     });
   });
 
-  it('warns about uncertain access after an upstream server error', async () => {
+  it('preserves the cleanup warning from Identity on a server error', async () => {
+    const { updatePATScopesInIdentity } = await import('./tokens-server');
+    const message =
+      'A grant could not be removed. This key may have more permissions than shown. Revoke it and create a new key.';
+    server.use(
+      http.patch(url, () => HttpResponse.json({ code: 'internal', message }, { status: 500 })),
+    );
+    expect(await updatePATScopesInIdentity('token', 'key', request)).toEqual({
+      ok: false,
+      status: 500,
+      message,
+    });
+  });
+  it('warns when an upstream error has only HTTP status text', async () => {
     const { updatePATScopesInIdentity } = await import('./tokens-server');
     server.use(
-      http.patch(url, () =>
-        HttpResponse.json({ code: 'internal', message: 'Request failed' }, { status: 500 }),
-      ),
+      http.patch(url, () => new HttpResponse(null, { status: 502, statusText: 'Bad Gateway' })),
     );
     expect(await updatePATScopesInIdentity('token', 'key', request)).toMatchObject({
       ok: false,
-      status: 500,
+      status: 502,
       message: expect.stringContaining('revoke the key'),
     });
   });

@@ -16,6 +16,7 @@ import (
 
 	jwt "github.com/golang-jwt/jwt/v5"
 
+	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -655,25 +656,70 @@ func TestPATMissingRequirement(t *testing.T) {
 }
 
 func TestPATRevision(t *testing.T) {
-	c, _, _, _, _, pats := newTestController(t)
-	claims := humanClaims("t1", "user-1")
-	pat := &PAT{ID: "key", TenantID: "t1", UserID: "user-1", GrantID: new("original"), Scopes: []string{"inference:invoke"}}
-	if err := pats.CreatePAT(t.Context(), pat, ""); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		name     string
+		revision *string
+		status   int
+	}{
+		{"current", new("original"), http.StatusNoContent},
+		{"stale", new("previous"), http.StatusConflict},
+		{"omitted", nil, http.StatusNoContent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, _, _, _, pats := newTestController(t)
+			claims := humanClaims("t1", "user-1")
+			pat := &PAT{ID: "key", TenantID: "t1", UserID: "user-1", GrantID: new("original"), Scopes: []string{"inference:invoke"}}
+			if err := pats.CreatePAT(t.Context(), pat, ""); err != nil {
+				t.Fatal(err)
+			}
+			list := getWithClaims(t, c.handleListPATs, claims)
+			var data ListPATsResponse
+			if err := json.Unmarshal(list.Body.Bytes(), &data); err != nil || len(data.Tokens) != 1 || data.Tokens[0].Revision != "original" {
+				t.Fatalf("list revision: %v, %s", err, list.Body)
+			}
+			body, err := json.Marshal(UpdatePATScopesRequest{Scopes: pat.Scopes, ExpectedRevision: tc.revision})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPatch, "/tokens/key/scopes", bytes.NewReader(body))
+			req.SetPathValue("id", "key")
+			w := httptest.NewRecorder()
+			c.handleUpdatePATScopes(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+			if w.Code != tc.status {
+				t.Fatalf("patch: %d, want %d (%s)", w.Code, tc.status, w.Body)
+			}
+		})
 	}
-	list := getWithClaims(t, c.handleListPATs, claims)
-	var data ListPATsResponse
-	if err := json.Unmarshal(list.Body.Bytes(), &data); err != nil || len(data.Tokens) != 1 || data.Tokens[0].Revision != "original" {
-		t.Fatalf("list revision: %v, %s", err, list.Body)
-	}
-	for _, status := range []int{http.StatusNoContent, http.StatusConflict} {
-		req := httptest.NewRequest(http.MethodPatch, "/tokens/key/scopes", strings.NewReader(`{"scopes":["inference:invoke"],"expected_revision":"original"}`))
-		req.SetPathValue("id", "key")
-		w := httptest.NewRecorder()
-		c.handleUpdatePATScopes(w, req.WithContext(token.WithClaims(req.Context(), claims)))
-		if w.Code != status {
-			t.Fatalf("patch: %d, want %d (%s)", w.Code, status, w.Body)
-		}
+}
+
+func TestPATUpdateFailureGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		getErr, createErr, saveErr error
+		uncertain                  bool
+	}{
+		{"lookup failure", errors.New("lookup"), nil, nil, false},
+		{"grant rejected", nil, errors.New("rejected"), nil, false},
+		{"grant timeout", nil, context.DeadlineExceeded, nil, true},
+		{"invalid grant response", nil, httpclient.ErrDecodeBody, nil, true},
+		{"save after publication", nil, nil, errors.New("save"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, svc, _, _, _, pats := newTestController(t)
+			pat := &PAT{ID: "key", TenantID: "t1", UserID: "user-1", GrantID: new("original")}
+			if err := pats.CreatePAT(t.Context(), pat, ""); err != nil {
+				t.Fatal(err)
+			}
+			pats.getErr, pats.updateErr = tc.getErr, tc.saveErr
+			svc.policyClient = &mockPolicyClient{createGrantErr: tc.createErr}
+			req := httptest.NewRequest(http.MethodPatch, "/tokens/key/scopes", strings.NewReader(`{"scopes":["inference:invoke"],"expected_revision":"original"}`))
+			req.SetPathValue("id", "key")
+			w := httptest.NewRecorder()
+			c.handleUpdatePATScopes(w, req.WithContext(token.WithClaims(req.Context(), humanClaims("t1", "user-1"))))
+			if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "revoke the key") != tc.uncertain {
+				t.Fatalf("patch status %d with response %s", w.Code, w.Body)
+			}
+		})
 	}
 }
 

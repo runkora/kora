@@ -22,12 +22,11 @@ import {
   ConfirmDialog,
 } from '@runkora/hades';
 import { useBrand } from '@runkora/theme/brand-provider';
-import { SmartTable } from '@runkora/components';
+import { EventHistoryLink, SmartTable } from '@runkora/components';
 import type { DataTableColumn } from '@runkora/components';
 import type { RoleEntry } from '../_types';
 import { deleteRoleAction } from '../_actions/roles';
 import { RoleWizard } from './role-wizard';
-import { EventHistoryLink } from '../../_components/event-history-link';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { isDeclared, managedInGit } from '@runkora/lib/declarative';
 import { fmtDate } from '@runkora/utils';
@@ -41,9 +40,10 @@ import { ManagedInGitBadge, ManagedInGitCallout, PermissionHint } from '@runkora
 interface RolesTabProps {
   initialRoles: RoleEntry[];
   availableScopes: string[];
-  /** The vocabulary entries behind `availableScopes`, for grouping and descriptions. */
+  /** Effective permissions of the administrator making the change. */
   viewerScopes?: string[];
   integrations?: IntegrationInfo[];
+  /** The vocabulary entries behind `availableScopes`, for grouping and descriptions. */
   scopeOptions?: ScopeOption[];
   /** Set when the scope vocabulary failed to load. The editor shows it in place of a full picker. */
   scopesError?: string | null;

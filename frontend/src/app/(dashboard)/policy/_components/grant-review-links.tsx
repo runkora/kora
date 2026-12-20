@@ -3,8 +3,8 @@
 
 import Link from 'next/link';
 import { Anchor, Stack } from '@runkora/hades';
+import { EventHistoryLink } from '@runkora/components';
 import { APP_ROUTES } from '@runkora/lib/routing';
-import { EventHistoryLink } from '../../_components/event-history-link';
 import { useHasScope } from '../../_components/permissions-provider';
 import type { Grant } from '../_types';
 

@@ -265,7 +265,12 @@ export function useEventFeed(filters: EventFilters, initial: InitialEvents): Eve
     setAttempt((n) => n + 1);
   }, [key]);
 
-  const events = useMemo(() => current.records.map((r) => r.event), [current.records]);
+  // The API searches substrings. A linked role such as ops must exclude ops-admin on every page.
+  const subject = filters.exactSubject ? filters.query : undefined;
+  const events = useMemo(() => {
+    const loaded = current.records.map((r) => r.event);
+    return subject ? loaded.filter((e) => e.subject === subject) : loaded;
+  }, [current.records, subject]);
   const principals = useMemo(
     () => [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)),
     [seen],

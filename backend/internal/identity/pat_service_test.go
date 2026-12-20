@@ -311,6 +311,11 @@ func TestUpdatePATScopes_NewGrantCreateFails_ReturnsError(t *testing.T) {
 	}
 	pats.mu.Unlock()
 
+	policy.onCreateGrant = func(ctx context.Context) {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > patGrantPublishTimeout {
+			t.Error("replacement grant creation must have a bounded deadline while holding the key lock")
+		}
+	}
 	policy.createGrantErr = errors.New("policy service unavailable")
 
 	err := svc.UpdatePATScopes(context.Background(), "t1", "user-1", "pat-1", testClaims(), UpdatePATScopesRequest{
@@ -346,8 +351,8 @@ func TestUpdatePATScopes_PATUpdateFails_GrantCleanupFails_ReturnsError(t *testin
 	err := svc.UpdatePATScopes(t.Context(), "t1", "user-1", "pat-1", testClaims(), UpdatePATScopesRequest{
 		Scopes: []string{"inference:invoke"},
 	})
-	if !errors.Is(err, ErrPATGrantCleanup) {
-		t.Fatalf("expected cleanup warning after failed save: %v", err)
+	if !errors.Is(err, ErrPATGrantCleanup) || !errors.Is(err, pats.updateErr) || !errors.Is(err, policy.deleteGrantErr) {
+		t.Fatalf("expected both save and cleanup failures: %v", err)
 	}
 }
 

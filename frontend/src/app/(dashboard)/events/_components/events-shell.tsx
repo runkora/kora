@@ -26,16 +26,16 @@ export function EventsShell({ initial, initialFilters, traceUrlTemplate }: Event
     void fetchEventTypes().then(setEventTypes);
   }, []);
   const [filters, setFilters] = useState(initialFilters);
-  const [query, setQuery] = useState(initialFilters.query);
+  const { query, exactSubject } = filters;
+  const [settled, setSettled] = useState({ query, exactSubject });
   useEffect(() => {
     // An emptied box settles at once, so text typed right after it is not overtaken by the old query.
-    const wait = filters.query === '' ? 0 : SEARCH_DEBOUNCE_MS;
-    const timer = setTimeout(() => setQuery(filters.query), wait);
+    const wait = query === '' ? 0 : SEARCH_DEBOUNCE_MS;
+    const timer = setTimeout(() => setSettled({ query, exactSubject }), wait);
     return () => clearTimeout(timer);
-  }, [filters.query]);
+  }, [query, exactSubject]);
   // Clearing the search resumes live at once, without the debounce.
-  const settled = filters.query === '' ? '' : query;
-  const feed = useEventFeed({ ...filters, query: settled }, initial);
+  const feed = useEventFeed(query === '' ? filters : { ...filters, ...settled }, initial);
 
   return (
     <EventsPage

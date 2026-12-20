@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import { renderWithProviders } from '@runkora/test-utils';
 import { eventFiltersFromLink, filterParams, NO_FILTERS } from '../events/_types';
-import { EventHistoryLink } from './event-history-link';
+import { EventHistoryLink } from '@runkora/components';
 
 describe('Event history links', () => {
   it('offers no link without permission to read events', () => {
@@ -32,7 +32,9 @@ describe('Event history links', () => {
     renderWithProviders(<EventHistoryLink kind={kind} id={id} />, { scopes: ['events:read'] });
     const href = new URL((screen.getByRole('link') as HTMLAnchorElement).href);
     expect(href.pathname).toBe('/events');
-    const params = filterParams(eventFiltersFromLink(Object.fromEntries(href.searchParams)));
+    const filters = eventFiltersFromLink(Object.fromEntries(href.searchParams));
+    expect(filters.exactSubject).toBe(kind !== 'principal');
+    const params = filterParams(filters);
     expect(params.getAll('category')).toEqual(categories);
     expect(params.get('principal')).toBe(kind === 'principal' ? id : null);
     expect(params.get('q')).toBe(query);
