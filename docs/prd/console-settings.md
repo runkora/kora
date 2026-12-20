@@ -12,7 +12,7 @@ Give settings their own navigation. People configure agents in context and visit
 
 ## Problem statement
 
-The [IA audit](../architecture/policy-ia-audit-2026-12-16.md) found that administrators see six policy links alongside everyday work. A person granting access encounters budget setup even when someone else controls spend. We have evidence of confusing denials but no visit-frequency data. Treat infrequent admin work as a hypothesis.
+Agent builders need to manage access while configuring a resource. Administrators need to inspect access across the tenant. Mixing both tasks in the main navigation makes it harder to find the right controls. Asking for a spending limit during an access change also assumes that the same person manages both.
 
 ## Goals and objectives
 
