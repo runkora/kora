@@ -1,6 +1,7 @@
 package inferencegw
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,8 +21,9 @@ import (
 // Stream field (streaming is selected via request options, not a body param);
 // we extract "stream" from the same raw bytes via a custom UnmarshalJSON.
 type responsesEnvelope struct {
-	Params responses.ResponseNewParams
-	Stream bool
+	rawInputCount int
+	Params        responses.ResponseNewParams
+	Stream        bool
 }
 
 // knownToolTypes is the set of "type" values that the openai-go SDK's
@@ -171,21 +173,35 @@ func sanitizeInputItems(b []byte) []byte {
 	return sanitized
 }
 
-// countRawInputItems returns the number of elements in the raw request body's
-// "input" array, or 0 if "input" is absent or not an array (e.g. a plain
-// string input). Used to detect items the SDK decoder silently dropped.
-func countRawInputItems(b []byte) int {
-	var raw struct {
-		Input json.RawMessage `json:"input"`
+// Codex replays assistant output as type=message. The SDK can choose its
+// easy-input variant for this discriminator and leave output_text untyped.
+// Resolve the ambiguous variant from the original JSON, preserving the phase,
+// id, status and individual blocks for native calls and translated history.
+func restoreOutputHistory(raw []json.RawMessage, items responses.ResponseInputParam) {
+	if len(items) != len(raw) {
+		return
 	}
-	if err := json.Unmarshal(b, &raw); err != nil || raw.Input == nil {
-		return 0
+	for i := range items {
+		m := items[i].OfMessage
+		if m == nil || m.Role != "assistant" || len(m.Content.OfInputItemContentList) == 0 {
+			continue
+		}
+		var output responses.ResponseOutputMessageParam
+		if err := json.Unmarshal(raw[i], &output); err != nil || len(output.Content) != len(m.Content.OfInputItemContentList) {
+			continue
+		}
+		if allOutputParts(output.Content) {
+			items[i] = responses.ResponseInputItemUnionParam{OfOutputMessage: &output}
+		}
 	}
-	var items []json.RawMessage
-	if err := json.Unmarshal(raw.Input, &items); err != nil {
-		return 0
+}
+func allOutputParts(parts []responses.ResponseOutputMessageContentUnionParam) bool {
+	for _, p := range parts {
+		if p.OfOutputText == nil && p.OfRefusal == nil {
+			return false
+		}
 	}
-	return len(items)
+	return true
 }
 
 func (e *responsesEnvelope) UnmarshalJSON(b []byte) error {
@@ -193,12 +209,22 @@ func (e *responsesEnvelope) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	var raw struct {
-		Stream bool `json:"stream"`
+		Stream bool            `json:"stream"`
+		Input  json.RawMessage `json:"input"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return fmt.Errorf("decode stream flag: %w", err)
 	}
 	e.Stream = raw.Stream
+	e.rawInputCount = 0
+	if input := bytes.TrimSpace(raw.Input); len(input) > 0 && input[0] == '[' {
+		var items []json.RawMessage
+		if err := json.Unmarshal(input, &items); err != nil {
+			return fmt.Errorf("decode response items: %w", err)
+		}
+		e.rawInputCount = len(items)
+		restoreOutputHistory(items, e.Params.Input.OfInputItemList)
+	}
 	return nil
 }
 
@@ -438,7 +464,6 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 	// a "role" but no "type" (the ai-sdk/OpenCode "easy input message" shape).
 	// Without this, the SDK's discriminator can't classify the item and drops
 	// the entire input array rather than just that element — see sanitizeInputItems.
-	rawInputCount := countRawInputItems(bodyBytes)
 	bodyBytes = sanitizeInputItems(bodyBytes)
 
 	var env responsesEnvelope
@@ -451,6 +476,7 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 	// fewer input items than the raw request contained, something in the
 	// array couldn't be classified even after sanitizeInputItems. Reject with
 	// a 400 naming the mismatch instead of silently sending an empty input.
+	rawInputCount := env.rawInputCount
 	if decodedCount := len(env.Params.Input.OfInputItemList); rawInputCount > 0 && decodedCount < rawInputCount {
 		api.ErrorResponse(ctx, w, c.logger, api.BadRequestError("invalid_request",
 			fmt.Sprintf("failed to parse %d of %d input item(s): unrecognized item shape", rawInputCount-decodedCount, rawInputCount), nil),

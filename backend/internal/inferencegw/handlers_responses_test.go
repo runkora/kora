@@ -377,9 +377,7 @@ func TestSanitizeInputItems_ItemWithoutRoleUnchanged(t *testing.T) {
 	}
 }
 
-// ─── countRawInputItems ─────────────────────────────────────────────────────────
-
-func TestCountRawInputItems(t *testing.T) {
+func TestResponsesEnvelopeRawInputCount(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
@@ -394,9 +392,13 @@ func TestCountRawInputItems(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := countRawInputItems([]byte(tc.body))
+			var env responsesEnvelope
+			if err := json.Unmarshal([]byte(tc.body), &env); err != nil {
+				t.Fatal(err)
+			}
+			got := env.rawInputCount
 			if got != tc.want {
-				t.Errorf("countRawInputItems(%s) = %d, want %d", tc.body, got, tc.want)
+				t.Errorf("rawInputCount for %s = %d, want %d", tc.body, got, tc.want)
 			}
 		})
 	}
@@ -847,6 +849,44 @@ func TestSyntheticResponseDeltaWire(t *testing.T) {
 		b, err := marshalResponsesEvent(tc.event)
 		if err != nil || !bytes.Contains(b, []byte(tc.want)) {
 			t.Fatalf("expected %s, got %s (%v)", tc.want, b, err)
+		}
+	}
+}
+
+func TestRestoreOutputHistorySkipsInputAndUnalignedItems(t *testing.T) {
+	var env responsesEnvelope
+	if err := json.Unmarshal([]byte(`{"input":[{"type":"message","role":"assistant","content":[{"type":"input_text","text":"keep"}]}]}`), &env); err != nil {
+		t.Fatal(err)
+	}
+	items := env.Params.Input.OfInputItemList
+	if len(items) != 1 || items[0].OfMessage == nil {
+		t.Fatalf("unexpected input shape: %+v", items)
+	}
+	original := items[0].OfMessage
+	parts := original.Content.OfInputItemContentList
+	if len(parts) != 1 || parts[0].OfInputText == nil || parts[0].OfInputText.Text != "keep" {
+		t.Fatal("assistant input_text changed")
+	}
+	output := json.RawMessage(`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"replace"}]}`)
+	restoreOutputHistory([]json.RawMessage{output, output}, items)
+	if items[0].OfMessage != original {
+		t.Fatal("mismatched item counts rewrote assistant history")
+	}
+}
+
+func TestCodexReplayKeepsAssistantOutput(t *testing.T) {
+	for _, extra := range []string{"", `"id":"msg_1","status":"completed",`} {
+		raw := []byte(`{"model":"test","input":[{"type":"message","role":"assistant",` + extra + `"phase":"final_answer","content":[{"type":"output_text","text":"hello"},{"type":"refusal","refusal":"world"}]}]}`)
+		var env responsesEnvelope
+		if err := json.Unmarshal(raw, &env); err != nil {
+			t.Fatal(err)
+		}
+		m := env.Params.Input.OfInputItemList[0].OfOutputMessage
+		if m == nil || m.Phase != "final_answer" || len(m.Content) != 2 || m.Content[0].OfOutputText.Text != "hello" || m.Content[1].OfRefusal.Refusal != "world" {
+			t.Fatalf("lost assistant content: %+v", m)
+		}
+		if extra != "" && m.ID != "msg_1" {
+			t.Fatal("lost message id")
 		}
 	}
 }

@@ -1,7 +1,9 @@
 # Inference protocol compatibility
 
-**Status** Accepted  
-**Date** 2026-12-16  
+**Status** Accepted
+
+**Date** 2026-12-16
+
 **PRD** [Inference protocol compatibility](../prd/inference-protocol-compatibility.md)
 
 ## Context
@@ -45,7 +47,7 @@ For global profiles use Runtime, preserving the full ID. Existing US-prefixed an
 
 ## Validation
 
-The [local cluster audit](../architecture/inference-gateway-audit-2026-12-16.md) records coverage, losses and unresolved provider behavior. The three request APIs are Messages, Chat Completions and Responses. No legacy text completions endpoint is implied.
+The [initial audit](../architecture/inference-gateway-audit-2026-12-16.md) and [stack audit](../architecture/inference-gateway-audit-2026-12-17.md) record coverage, losses and unresolved provider behavior. The three request APIs are Messages, Chat Completions and Responses. No legacy text completions endpoint is implied.
 
 ## Deployment metadata decision
 

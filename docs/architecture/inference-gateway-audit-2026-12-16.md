@@ -1,5 +1,7 @@
 # Inference gateway audit, 16 December 2026
 
+See the [stack audit](inference-gateway-audit-2026-12-17.md) for the subsequent deployment and Session Manager checks.
+
 ## Result
 
 The local cluster exposed one virtual model, Haiku. Discovery in Bedrock eu-west-1 returned 80 enabled chat entries including aliases. We exercised all 480 combinations of those entries, three protocols and two response modes through authenticated ingress on the final local deployment. The image digest began with `sha256:a5b079593527`. Temporary virtual models used the existing development provider. The existing Haiku route served its own target.

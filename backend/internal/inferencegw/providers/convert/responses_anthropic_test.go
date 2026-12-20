@@ -568,10 +568,9 @@ func TestResponsesParamsToAnthropicParams_ImageBase64Input(t *testing.T) {
 	}
 }
 
-func TestResponsesParamsToAnthropicParams_FileIDImageSkipped(t *testing.T) {
+func TestResponsesParamsToAnthropicParams_FileIDImageRejected(t *testing.T) {
 	t.Parallel()
-	// File-ID-only images have no Anthropic equivalent — the image block is
-	// silently skipped but text content in the same message is preserved.
+	// Even with text present, never silently remove a file reference.
 	params := responses.ResponseNewParams{Model: "claude-sonnet-4-6"}
 	params.Input.OfInputItemList = []responses.ResponseInputItemUnionParam{
 		{
@@ -591,16 +590,11 @@ func TestResponsesParamsToAnthropicParams_FileIDImageSkipped(t *testing.T) {
 		},
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if _, err := convert.ResponsesParamsToAnthropicParams(params); err == nil {
+		t.Error("Messages lost a file reference")
 	}
-	if len(got.Messages) != 1 {
-		t.Fatalf("len(Messages) = %d, want 1 (text preserved, file-id image dropped)", len(got.Messages))
-	}
-	b, _ := json.Marshal(got.Messages[0])
-	if !strings.Contains(string(b), "hello") {
-		t.Errorf("text content should be preserved even when file-id image is skipped")
+	if _, err := convert.ResponsesParamsToChatCompletionParams(params); err == nil {
+		t.Error("Chat lost a file reference")
 	}
 }
 
