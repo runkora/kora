@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
@@ -50,8 +51,25 @@ func (e *messagesEnvelope) UnmarshalJSON(b []byte) error {
 	if bytes.Contains(b, []byte(`"tool_use"`)) {
 		restoreToolInputs(b, e.Params.Messages)
 	}
+	e.Params.Messages = dropUnsignedThinking(e.Params.Messages)
 	e.Stream = raw.Stream
 	return nil
+}
+
+// dropUnsignedThinking removes thinking blocks with an empty signature. Only a
+// Chat bridge emits them, and Claude rejects every one. A message left empty goes too.
+func dropUnsignedThinking(messages []anthropic.MessageParam) []anthropic.MessageParam {
+	out := messages[:0]
+	for _, m := range messages {
+		n := len(m.Content)
+		m.Content = slices.DeleteFunc(m.Content, func(b anthropic.ContentBlockParamUnion) bool {
+			return b.OfThinking != nil && b.OfThinking.Signature == ""
+		})
+		if n == 0 || len(m.Content) > 0 {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // The SDK decodes tool input into any, rounding integers above 2^53.

@@ -86,7 +86,8 @@ func CheckMessages(ctx context.Context, provider inferencegw.ProviderName, p *an
 			if b.OfText != nil && b.OfText.CacheControl.Type != "" {
 				cache = true
 			}
-			if b.OfThinking != nil || b.OfRedactedThinking != nil {
+			// A thinking block without a signature is a Chat bridge's own output.
+			if b.OfThinking != nil && b.OfThinking.Signature != "" || b.OfRedactedThinking != nil {
 				if err := loss(ctx, provider, "thinking_history", false); err != nil {
 					return err
 				}
@@ -150,6 +151,8 @@ func checkResponseHistory(ctx context.Context, provider inferencegw.ProviderName
 		item := &p.Input.OfInputItemList[i]
 		switch {
 		case item.OfMessage != nil, item.OfInputMessage != nil, item.OfOutputMessage != nil, item.OfFunctionCall != nil, item.OfFunctionCallOutput != nil:
+			continue
+		case item.OfReasoning != nil && synthesisedReasoning(item.OfReasoning):
 			continue
 		case item.OfReasoning != nil:
 			if err := loss(ctx, provider, "reasoning_history", false); err != nil {
