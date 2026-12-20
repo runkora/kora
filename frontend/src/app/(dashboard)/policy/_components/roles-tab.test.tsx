@@ -59,16 +59,18 @@ describe('RolesTab permissions', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Edit role' }));
     expect(screen.queryByText(/budget|spend limit/i)).toBeNull();
-    expect(screen.queryByLabelText(/Role name/)).toBeNull();
+    expect(screen.getByLabelText(/Role name/)).toHaveAttribute('readonly');
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Read · All agents' }));
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
     expect(screen.getByText('Added')).toBeVisible();
     expect(upsertRoleAction).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(upsertRoleAction).toHaveBeenCalledWith({
       role: role.role,
       expected_id: role.id,
       expected_scopes: role.scopes,
+      expected_description: '',
       scopes: [...role.scopes, 'agents:read'],
     });
     expect(await screen.findByText('Role updated')).toBeVisible();
@@ -142,6 +144,7 @@ describe('RolesTab without the scope vocabulary', () => {
     );
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Edit role' }));
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
     const dialog = screen.getByRole('dialog');
     expect(
       within(dialog).getByText(
@@ -150,4 +153,30 @@ describe('RolesTab without the scope vocabulary', () => {
     ).toBeTruthy();
     expect(within(dialog).getByRole('checkbox', { name: 'Read · Types' })).toBeChecked();
   });
+});
+
+describe('Role summaries', () => {
+  it.each(['cards', 'list'])(
+    'finds a role by description and inspects its permissions in %s',
+    async (view) => {
+      const description = 'For incident triage.';
+      renderWithProviders(
+        <RolesTab
+          initialRoles={[ROLES[0]!, { ...ROLES[1]!, description }]}
+          availableScopes={[]}
+          initialError={null}
+        />,
+        { scopes: ['platform:roles:read'] },
+      );
+      if (view === 'list') fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+      fireEvent.change(screen.getByPlaceholderText('Search roles or scopes…'), {
+        target: { value: 'TRIAGE' },
+      });
+      expect(screen.queryByText('platform-admin')).toBeNull();
+      expect(screen.getByText(description)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Inspect engineer, 1 scope' }));
+      expect(await screen.findByRole('searchbox', { name: 'Search scopes' })).toBeVisible();
+      expect(screen.getAllByText(description)).toHaveLength(2);
+    },
+  );
 });

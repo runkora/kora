@@ -144,6 +144,7 @@ func TestRoleWriteConditions(t *testing.T) {
 		{`"create_only":true`, http.StatusConflict},
 		{`"expected_id":"r1","expected_scopes":["old"]`, http.StatusConflict},
 		{`"expected_id":"r1"`, http.StatusBadRequest},
+		{`"expected_description":"previous"`, http.StatusBadRequest},
 		{`"expected_scopes":[]`, http.StatusBadRequest},
 		{`"create_only":true,"expected_id":"r1","expected_scopes":[]`, http.StatusBadRequest},
 	} {

@@ -238,3 +238,67 @@ test('members can inspect access sources, return from a previous link and update
   await page.goto('/');
   await expect(page).toHaveURL('/skills');
 });
+
+for (const width of [1440, 320]) {
+  test(`permission popover rows align with search and fill the panel at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await session(page, ['platform:roles:read']);
+    await page.goto('/policy/roles');
+    const trigger = page.getByRole('button', { name: 'Inspect release-engineer, 1 scope' });
+    await trigger.click();
+    const panel = page.getByRole('dialog', { name: 'Permissions for release-engineer' });
+    const row = panel.getByRole('button', { name: 'Agents 1 scope' });
+    await expect(row).toBeVisible();
+    const search = panel.getByLabel('Search scopes');
+    await expect(search).toBeFocused();
+
+    // The shell owns the hover gutter. A padded list wrapper would add a second gap.
+    await expect
+      .poll(() =>
+        panel.evaluate((element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          const button = element.querySelector('button')!;
+          const input = element.querySelector('input')!.getBoundingClientRect();
+          return {
+            bottom: Math.round(
+              rect.bottom -
+                button.getBoundingClientRect().bottom -
+                parseFloat(style.borderBottomWidth) -
+                parseFloat(style.paddingBottom),
+            ),
+            offset: Math.round(button.firstElementChild!.getBoundingClientRect().left - input.left),
+            fits:
+              rect.left >= 0 &&
+              rect.right <= innerWidth &&
+              element.scrollWidth <= element.clientWidth,
+          };
+        }),
+      )
+      .toEqual({ bottom: 0, offset: 0, fits: true });
+    await row.click();
+    const scope = panel.getByText('agents:read', { exact: true });
+    await expect(scope).toBeVisible();
+    const insets = () =>
+      scope.evaluate((element) => {
+        const dialog = element.closest('[role="dialog"]')!;
+        const field = dialog.querySelector('input')!.getBoundingClientRect();
+        const last = element.getBoundingClientRect();
+        const panel = dialog.getBoundingClientRect();
+        return Math.round(
+          Math.max(
+            Math.abs(last.left - field.left),
+            Math.abs(panel.bottom - last.bottom - (field.left - panel.left)),
+          ),
+        );
+      });
+    await expect.poll(insets).toBeLessThanOrEqual(1);
+    await search.fill('agents');
+    await expect(panel.getByRole('status')).toHaveText(/1 of 1 scope/);
+    await expect.poll(insets).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  });
+}

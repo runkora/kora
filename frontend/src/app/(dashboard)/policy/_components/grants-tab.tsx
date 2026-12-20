@@ -1,6 +1,7 @@
 'use client';
 
-import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
+import type { IntegrationInfo, PermissionGroup } from '@runkora/components';
+import { assignmentGroups, PermissionPreview } from './permission-preview';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -9,8 +10,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardFooter,
-  CardHeader,
   Grid,
   Icon,
   Input,
@@ -35,13 +34,7 @@ import { isGrantEditable } from '../_utils/grant-owner';
 import { deleteGrantAction } from '../_actions/grants';
 import { useHasScope } from '../../_components/permissions-provider';
 import { fmtDate } from '@runkora/utils';
-import {
-  PrincipalBadge,
-  principalLabel,
-  ScopeChip,
-  ScopeChipList,
-  scopeColumnFilter,
-} from '@runkora/components';
+import { PrincipalBadge, principalLabel, ScopeChip, scopeColumnFilter } from '@runkora/components';
 import { FilterChip } from '@runkora/components';
 import { GrantWizard } from './grant-wizard';
 import { GrantDetailModal } from './grant-detail-modal';
@@ -144,6 +137,15 @@ export function GrantsTab({
     return counts;
   }, [grants]);
 
+  const groups = useMemo(
+    () =>
+      assignmentGroups(
+        grants,
+        scopeOptions?.length ? scopeOptions : availableScopes.map((scope) => ({ scope })),
+        integrations,
+      ),
+    [grants, availableScopes, scopeOptions, integrations],
+  );
   const filtered = useMemo(() => {
     let result = grants;
     if (typeFilter !== 'all') {
@@ -278,6 +280,7 @@ export function GrantsTab({
           )
         ) : (
           <GrantCardGrid
+            groups={groups}
             grants={filtered}
             patAttribution={patAttribution}
             userAttribution={userAttribution}
@@ -289,6 +292,7 @@ export function GrantsTab({
         )
       ) : (
         <GrantTable
+          groups={groups}
           grants={grants}
           patAttribution={patAttribution}
           userAttribution={userAttribution}
@@ -426,84 +430,72 @@ function GrantActions({
 
 // ── Card grid view ──────────────────────────────────────────────────────────
 
-function GrantCardGrid({
-  grants,
-  patAttribution,
-  userAttribution,
-  sources,
-  onEdit,
-  onDelete,
-  canWrite,
-}: {
+interface GrantViewProps {
   grants: Grant[];
+  groups: PermissionGroup[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
   sources: Record<string, GrantSource>;
   onEdit: (grant: Grant) => void;
   onDelete: (grant: Grant) => void;
   canWrite: boolean;
-}) {
+}
+
+function GrantCardGrid({
+  grants,
+  groups,
+  patAttribution,
+  userAttribution,
+  sources,
+  onEdit,
+  onDelete,
+  canWrite,
+}: GrantViewProps) {
   return (
     <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
       {grants.map((grant) => {
         const identity = resolveGrantIdentity(grant, patAttribution, userAttribution, sources);
+        const owner = [identity.ownerName, identity.ownerEmail].filter(Boolean).join(' · ');
+        const secondary =
+          identity.email ||
+          owner ||
+          (identity.rawId !== identity.primary ? identity.rawId : undefined);
         return (
           <Card key={grant.id} column>
-            <CardHeader compact>
-              <Stack gap="snug">
-                <Stack gap="tight">
-                  <Stack direction="horizontal" align="center" gap="snug">
+            <Stack gap="cozy" padding="comfortable" minWidth="none">
+              <Stack direction="horizontal" align="center" justify="between" gap="snug">
+                <Stack minWidth="none" gap="tight">
+                  <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
                     <PrincipalBadge type={grant.principal_type} />
-                    <Text size="caption" mono={grant.principal_type !== 'HUMAN'} weight="emphasis">
+                    <Text
+                      size="supporting"
+                      mono={grant.principal_type !== 'HUMAN'}
+                      weight="strong"
+                      title={identity.primary}
+                      truncate
+                    >
                       {identity.primary}
                     </Text>
                   </Stack>
-                  {identity.email && (
-                    <Text size="caption" color="muted">
-                      {identity.email}
-                    </Text>
-                  )}
-                  {identity.ownerName && (
-                    <Text size="caption" color="muted">
-                      {identity.ownerEmail
-                        ? `${identity.ownerName} · ${identity.ownerEmail}`
-                        : identity.ownerName}
+                  {secondary && (
+                    <Text size="caption" color="muted" truncate title={secondary}>
+                      {secondary}
                     </Text>
                   )}
                 </Stack>
-                {identity.rawId && (
-                  <Text size="caption" color="subtle" mono>
-                    {identity.rawId}
-                  </Text>
-                )}
-              </Stack>
-            </CardHeader>
-
-            <CardContent grow>
-              <Stack gap="snug">
-                <ScopeChipList scopes={grant.scopes} max={8} />
-                <GrantReviewLinks grant={grant} />
-              </Stack>
-            </CardContent>
-
-            <CardFooter compact justify="between">
-              <Stack direction="horizontal" align="center" gap="snug">
-                <Text size="caption" color="subtle">
-                  {grant.scopes.length} {grant.scopes.length === 1 ? 'scope' : 'scopes'}
-                </Text>
-              </Stack>
-              <Stack direction="horizontal" align="center" gap="snug">
-                <Text size="caption" color="subtle">
-                  Created {fmtDate(grant.created_at)}
-                </Text>
-                {isGrantEditable(grant) ? (
+                {isGrantEditable(grant) && (
                   <GrantActions
                     grant={grant}
                     canWrite={canWrite}
                     onEdit={onEdit}
                     onDelete={onDelete}
                   />
-                ) : (
+                )}
+              </Stack>
+              <PermissionPreview groups={groups} scopes={grant.scopes} name={identity.primary} />
+              <Stack direction="horizontal" justify="between" gap="snug" align="center" wrap>
+                <GrantReviewLinks grant={grant} />
+                {!isGrantEditable(grant) && (
                   <GrantOwnerLink
                     grant={grant}
                     patOwnerId={identity.ownerId}
@@ -511,7 +503,7 @@ function GrantCardGrid({
                   />
                 )}
               </Stack>
-            </CardFooter>
+            </Stack>
           </Card>
         );
       })}
@@ -525,6 +517,7 @@ const TYPE_OPTIONS = PRINCIPAL_TYPES.map((value) => ({ value, label: principalLa
 
 function GrantTable({
   grants,
+  groups,
   patAttribution,
   userAttribution,
   sources,
@@ -533,17 +526,7 @@ function GrantTable({
   onDelete,
   canWrite,
   viewToggle,
-}: {
-  grants: Grant[];
-  patAttribution: Record<string, PATGrantAttribution>;
-  userAttribution: Record<string, PATAttributionEntry>;
-  sources: Record<string, GrantSource>;
-  onSelect: (grant: Grant) => void;
-  onEdit: (grant: Grant) => void;
-  onDelete: (grant: Grant) => void;
-  canWrite: boolean;
-  viewToggle: React.ReactNode;
-}) {
+}: GrantViewProps & { onSelect: (grant: Grant) => void; viewToggle: React.ReactNode }) {
   const columns = useMemo<DataTableColumn<Grant>[]>(
     () => [
       {
@@ -616,12 +599,18 @@ function GrantTable({
       },
       {
         id: 'scopes',
-        header: 'Scopes',
+        header: 'Permissions',
         minWidth: '16rem',
         gridWidth: 'minmax(0, 3fr)',
         wrap: true,
         filter: scopeColumnFilter(grants, (g) => g.scopes),
-        cell: (g) => <ScopeChipList scopes={g.scopes} maxRows={1} />,
+        cell: (g) => (
+          <PermissionPreview
+            groups={groups}
+            name={resolveGrantIdentity(g, patAttribution, userAttribution, sources).primary}
+            scopes={g.scopes}
+          />
+        ),
       },
       {
         id: 'created',
@@ -656,7 +645,7 @@ function GrantTable({
           ),
       },
     ],
-    [onEdit, onDelete, canWrite, patAttribution, userAttribution, sources, grants],
+    [onEdit, onDelete, canWrite, patAttribution, userAttribution, sources, grants, groups],
   );
 
   return (

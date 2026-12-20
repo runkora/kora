@@ -74,3 +74,51 @@ func TestPostgres_RoleEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPostgres_RoleDescription(t *testing.T) {
+	repo, tenant := testRolesRepo(t)
+	pool := repo.(*postgresRepository).pool
+	err := storage.WithTransaction(t.Context(), pool, func(ctx context.Context, _ pgx.Tx) error {
+		entry := &RoleEntry{TenantID: tenant, Role: "reviewer", Scopes: []string{"a:read"}, Budget: &BudgetAssignment{LimitUSD: 10, ResetCadence: "monthly"}}
+		if err := repo.Upsert(ctx, entry, WriteCondition{CreateOnly: true}); err != nil {
+			t.Fatal(err)
+		}
+		cond := WriteCondition{ExpectedID: entry.ID, ExpectedScopes: entry.Scopes, ExpectedDescription: new("")}
+		const note = "Private review guidance"
+		edit := &RoleEntry{TenantID: tenant, Role: entry.Role, Scopes: entry.Scopes, Description: note}
+		if err := repo.Upsert(ctx, edit, cond); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Upsert(ctx, entry, cond); !errors.Is(err, ErrRoleChanged) {
+			t.Fatalf("stale description was accepted: %v", err)
+		}
+		legacy := &RoleEntry{TenantID: tenant, Role: entry.Role, Scopes: entry.Scopes}
+		if err := repo.Upsert(ctx, legacy, WriteCondition{PreserveDescription: true}); err != nil {
+			t.Fatal(err)
+		}
+		listed, err := repo.ListByTenant(ctx, tenant, nil, 10, 0)
+		if err != nil || len(listed) != 1 || listed[0].Description != note || legacy.Description != note || legacy.Budget == nil || *legacy.Budget != *entry.Budget {
+			t.Fatalf("legacy edit lost description or budget: %+v, %v", legacy, err)
+		}
+		cond.ExpectedDescription = new(note)
+		if err = repo.Upsert(ctx, entry, cond); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := repo.GetByRole(ctx, tenant, entry.Role)
+		if err != nil || saved.Description != "" {
+			t.Fatalf("cleared role: %+v, %v", saved, err)
+		}
+		var updates, descriptions, leaks int
+		err = pool.QueryRow(ctx, `SELECT count(*),
+            count(*) FILTER (WHERE envelope->'data'->'changed' = '["description"]'::jsonb),
+            count(*) FILTER (WHERE strpos(envelope::text,$2)>0)
+            FROM event_outbox WHERE tenant_id=$1 AND type=$3`, tenant, note, events.RoleUpdated).Scan(&updates, &descriptions, &leaks)
+		if err != nil || updates != 2 || descriptions != 2 || leaks != 0 {
+			t.Fatalf("description audit: updates=%d descriptions=%d leaks=%d err=%v", updates, descriptions, leaks, err)
+		}
+		return errDiscard
+	})
+	if !errors.Is(err, errDiscard) {
+		t.Fatal(err)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
@@ -105,6 +106,7 @@ func TestRoleApplier_Refusals(t *testing.T) {
 		outcome string
 		message string
 	}{
+		{"long description", map[string]any{"description": strings.Repeat("a", maxRoleDescriptionLength+1), "scopes": []string{"agents:runs:read"}}, declarative.OutcomeInvalid, ""},
 		{"reserved role", map[string]any{"role": "platform-admin", "scopes": []string{"agents:runs:read"}}, declarative.OutcomeInvalid, ""},
 		{"no scopes", map[string]any{"scopes": []string{}}, declarative.OutcomeInvalid, ""},
 		{"zero budget", map[string]any{"scopes": []string{"agents:runs:read"}, "budget": map[string]any{"limitUSD": 0}}, declarative.OutcomeInvalid, ""},
@@ -134,7 +136,7 @@ func TestRoleApplier_Projects(t *testing.T) {
 	repo := &declaredRoles{}
 	svc := newDeclaredTestService(t, repo)
 	res, err := NewRoleApplier(svc).Apply(context.Background(), roleItem(t, "reviewers", map[string]any{
-		"role": "Reviewers", "scopes": []string{"agents:runs:read"}, "budget": map[string]any{"limitUSD": 200, "pooled": true},
+		"role": "Reviewers", "description": "  Review runs  ", "scopes": []string{"agents:runs:read"}, "budget": map[string]any{"limitUSD": 200, "pooled": true},
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +145,7 @@ func TestRoleApplier_Projects(t *testing.T) {
 		t.Errorf("result = %+v", res)
 	}
 	got := repo.upserted
-	if got == nil || got.Role != "Reviewers" || got.ResourceName != "reviewers" || got.ResourceUID != "uid-reviewers" ||
+	if got == nil || got.Role != "Reviewers" || got.Description != "Review runs" || got.ResourceName != "reviewers" || got.ResourceUID != "uid-reviewers" ||
 		got.Repository != "github.com/acme/roles" || got.Budget.ResetCadence != "monthly" || !got.Budget.Pooled {
 		t.Errorf("upserted = %+v", got)
 	}
@@ -177,6 +179,12 @@ func TestRoleApplier_UnchangedWritesNothing(t *testing.T) {
 	}
 	if res.ID != "row-1" || !res.Ready || repo.upserted != nil || kicks(svc) != 0 {
 		t.Errorf("an unchanged resource was written: %+v, upserted %+v", res, repo.upserted)
+	}
+	res, err = NewRoleApplier(svc).Apply(t.Context(), roleItem(t, "reviewers", map[string]any{
+		"description": "Review runs", "scopes": []string{"agents:runs:read"}, "budget": map[string]any{"limitUSD": 5},
+	}))
+	if err != nil || !res.Ready || repo.upserted == nil || repo.upserted.Description != "Review runs" {
+		t.Fatalf("description-only apply: %+v %v", res, err)
 	}
 }
 

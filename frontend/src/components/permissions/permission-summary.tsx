@@ -83,6 +83,7 @@ export function ReviewRow({
   count,
   description,
   required = 0,
+  inPopover = false,
   children,
 }: {
   icon: IconName;
@@ -90,6 +91,7 @@ export function ReviewRow({
   count: number;
   description: string;
   required?: number;
+  inPopover?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -106,7 +108,7 @@ export function ReviewRow({
           style={{
             width: '100%',
             height: 'auto',
-            padding: '10px 6px',
+            padding: inPopover ? 8 : '10px 6px',
             whiteSpace: 'normal',
             textAlign: 'left',
             gap: 10,
@@ -153,11 +155,10 @@ export function ReviewRow({
       </CollapsibleTrigger>
       <CollapsibleContent>
         <Stack
-          padding="cozy"
+          padding={inPopover ? 'snug' : 'cozy'}
           gap="cozy"
-          overflowY="auto"
           style={{
-            maxHeight: '16rem',
+            ...(inPopover ? {} : { maxHeight: '16rem', overflowY: 'auto' }),
             background: 'var(--color-surface-overlay)',
             borderRadius: 'var(--radius-md)',
           }}
@@ -195,6 +196,12 @@ export function previewLabels(labels: string[]) {
   return (
     labels.slice(0, 3).join(' · ') +
     (labels.length > 3 ? ' · +' + (labels.length - 3) + ' more' : '')
+  );
+}
+
+export function actionPreview(actions: ReturnType<typeof breakdown>[number]['actions']) {
+  return previewLabels(
+    actions.map((a) => (actions.length > 1 ? a.action + ' (' + a.names.length + ')' : a.action)),
   );
 }
 
@@ -271,11 +278,7 @@ export function AccessReview({
                 title={group.label}
                 count={names.length}
                 required={names.filter((name) => !explicit.has(name)).length}
-                description={previewLabels(
-                  actions.map((a) =>
-                    actions.length > 1 ? a.action + ' (' + a.names.length + ')' : a.action,
-                  ),
-                )}
+                description={actionPreview(actions)}
               >
                 {actions.map((a) => (
                   <Stack key={a.action} gap="snug">

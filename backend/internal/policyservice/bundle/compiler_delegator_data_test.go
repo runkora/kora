@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/runkora/kora/backend/internal/policyservice/roles"
 	"github.com/runkora/kora/backend/internal/policyservice/routes"
 	"github.com/runkora/kora/backend/internal/policyservice/vocabulary"
 )
@@ -121,5 +122,25 @@ func TestCompile_EmptyPrincipalRoles(t *testing.T) {
 	}
 	if doc.PrincipalRoles == nil || len(doc.PrincipalRoles) != 0 {
 		t.Errorf("expected an empty (non-null) principal_roles map, got %v", doc.PrincipalRoles)
+	}
+}
+
+func TestRoleDescriptionDoesNotChangeBundles(t *testing.T) {
+	c := NewCompiler(Config{}, routes.NewStore())
+	revision := func(description string) [2]string {
+		t.Helper()
+		entries := []*roles.RoleEntry{{Role: "reviewer", Scopes: []string{"agents:read"}, Description: description}}
+		tenant, err := c.Compile("acme", nil, nil, entries, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gateway, err := c.CompileGateway([]string{"acme"}, nil, map[string][]*roles.RoleEntry{"acme": entries}, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return [2]string{tenant.Revision, gateway.Revision}
+	}
+	if revision("") != revision("Inspect agents") {
+		t.Error("a role description changed policy data")
 	}
 }

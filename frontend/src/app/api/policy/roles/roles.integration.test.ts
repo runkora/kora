@@ -132,6 +132,26 @@ describe('PUT /api/policy/roles', () => {
     expect(body.code).toBe('bad_request');
   });
 
+  it('rejects a malformed description before sending a role update', async () => {
+    const res = await PUT(
+      makePutRequest({ role: 'viewer', scopes: ['platform:grants:read'], description: 123 }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it('warns the caller when an older service accepts the role without its description', async () => {
+    server.use(http.put(ROLES_URL, () => HttpResponse.json(ROLE_FIXTURE)));
+    const res = await PUT(
+      makePutRequest({
+        role: 'viewer',
+        scopes: ['platform:grants:read'],
+        description: 'Review grants',
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ message: expect.stringMatching(/Reload the page/) });
+  });
+
   it('returns 200 with role data on success', async () => {
     server.use(http.put(ROLES_URL, () => HttpResponse.json(ROLE_FIXTURE)));
 

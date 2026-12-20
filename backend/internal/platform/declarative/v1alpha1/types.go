@@ -627,6 +627,9 @@ type PolicyRoleSpec struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=255
 	Role string `json:"role,omitempty"`
+	// Description explains when to assign the role. It does not affect permissions.
+	// +kubebuilder:validation:MaxLength=500
+	Description string `json:"description,omitempty"`
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:items:MinLength=1
 	Scopes []string    `json:"scopes"`

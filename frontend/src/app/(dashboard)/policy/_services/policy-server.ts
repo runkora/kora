@@ -227,10 +227,27 @@ export async function upsertRole(
   accessToken: string,
   body: UpsertRoleRequest,
 ): Promise<Result<RoleEntry>> {
-  return policyServiceFetch('/roles', accessToken, {
+  if (body.description !== undefined && typeof body.description !== 'string') {
+    return { ok: false, status: 400, message: 'The role description must be text.' };
+  }
+  const result = await policyServiceFetch<RoleEntry>('/roles', accessToken, {
     method: 'PUT',
     body: JSON.stringify(body),
   });
+  // Older policy services can accept the role write and silently ignore a description.
+  if (
+    result.ok &&
+    body.description !== undefined &&
+    result.data?.description !== body.description.trim()
+  ) {
+    return {
+      ok: false,
+      status: 502,
+      message:
+        'The policy service did not confirm the description. The role may have changed. Reload the page before trying again.',
+    };
+  }
+  return result;
 }
 
 export async function deleteRole(

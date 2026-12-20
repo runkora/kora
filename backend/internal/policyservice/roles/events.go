@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/storage"
@@ -36,7 +37,13 @@ func publishWrite(ctx context.Context, pool *storage.Pool, before, after *RoleEn
 	if before == nil {
 		return publish(ctx, pool, events.RoleCreated, after, nil)
 	}
-	return publish(ctx, pool, events.RoleUpdated, after, events.Changed(newEntity(before), newEntity(after)))
+	changed := events.Changed(newEntity(before), newEntity(after))
+	// Audit description changes without copying free text into the event log.
+	if before.Description != after.Description {
+		changed = append(changed, "description")
+		slices.Sort(changed)
+	}
+	return publish(ctx, pool, events.RoleUpdated, after, changed)
 }
 
 // existing locks and returns the stored role, or nil when there is none.
