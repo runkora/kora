@@ -1,0 +1,238 @@
+'use client';
+/** @tier 3 — Personal access review in Settings. */
+import {
+  Badge,
+  PageSectionHeader,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+  DataTable,
+  Stack,
+  Text,
+  type DataTableColumn,
+} from '@runkora/hades';
+import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
+import { useCompactTable } from '@runkora/components/use-compact-table';
+import { loadErrorMessage } from '@runkora/lib/load-error';
+import { usePermissions } from '../../_components/permissions-provider';
+import type { ScopesExplainResponse } from '../_types';
+import {
+  accessSummary,
+  permissionSources,
+  type Capability,
+  type PermissionSource,
+} from './access-summary';
+
+type AccessResult =
+  { ok: true; data: ScopesExplainResponse } | { ok: false; status: number; message: string };
+function permissionColumns(
+  sources: PermissionSource[],
+  compact: boolean,
+): DataTableColumn<PermissionSource>[] {
+  const source: DataTableColumn<PermissionSource> = {
+    id: 'source',
+    header: 'Granted by',
+    locked: true,
+    gridWidth: '16rem',
+    minWidth: '10rem',
+    cell: (row) => (
+      <Stack gap="tight" minWidth="none">
+        <Text size="supporting" mono weight="emphasis" truncate title={row.name}>
+          {row.name}
+        </Text>
+        <Text size="caption" color="muted">
+          {row.kind}
+        </Text>
+      </Stack>
+    ),
+  };
+  const scopes: DataTableColumn<PermissionSource> = {
+    id: 'scopes',
+    header: 'Scopes',
+    locked: true,
+    wrap: true,
+    gridWidth: 'minmax(0, 1fr)',
+    minWidth: '16rem',
+    filter: scopeColumnFilter(sources, (row) => row.scopes),
+    cell: (row) => <ScopeChipList scopes={row.scopes} maxRows={1} />,
+  };
+  if (!compact) return [source, scopes];
+  return [
+    {
+      id: 'scopes',
+      header: 'Granted by and scopes',
+      wrap: true,
+      gridWidth: '1fr',
+      cell: (row) => (
+        <Stack gap="snug">
+          <Stack direction="horizontal" align="center" justify="between" gap="snug">
+            <Text mono size="supporting" weight="emphasis" truncate title={row.name}>
+              {row.name}
+            </Text>
+            <Text size="caption" color="muted">
+              {row.kind}
+            </Text>
+          </Stack>
+          {scopes.cell(row)}
+        </Stack>
+      ),
+      filter: scopes.filter,
+    },
+  ];
+}
+
+function coverage(row: Capability) {
+  return (
+    <Badge
+      size="sm"
+      variant={
+        row.coverage === 'Granted'
+          ? 'healthy'
+          : row.coverage === 'Limited'
+            ? 'degraded'
+            : 'secondary'
+      }
+    >
+      {row.coverage}
+    </Badge>
+  );
+}
+
+function task(row: Capability) {
+  return (
+    <Text size="supporting" weight="emphasis">
+      {row.label}
+    </Text>
+  );
+}
+
+function source(row: Capability) {
+  return (
+    <Text size="supporting" color="muted">
+      {row.sources.join(', ') || '—'}
+    </Text>
+  );
+}
+
+function scopeChips(row: Capability) {
+  return <ScopeChipList scopes={row.matches.length ? row.matches : [row.scope]} maxRows={1} />;
+}
+
+function capabilityColumns(compact: boolean): DataTableColumn<Capability>[] {
+  if (compact)
+    return [
+      {
+        id: 'task',
+        header: 'Permission and source',
+        gridWidth: '1fr',
+        wrap: true,
+        cell: (row) => (
+          <Stack gap="snug">
+            <Stack direction="horizontal" justify="between" align="center" gap="snug">
+              {task(row)}
+              {coverage(row)}
+            </Stack>
+            {row.sources.length > 0 && source(row)}
+            {scopeChips(row)}
+          </Stack>
+        ),
+      },
+    ];
+  return [
+    { id: 'task', header: 'Permission', gridWidth: 'minmax(0,1.15fr)', wrap: true, cell: task },
+    {
+      id: 'coverage',
+      header: 'Scope coverage',
+      gridWidth: '10rem',
+      cell: coverage,
+      sortable: true,
+      sortAccessor: (r) => r.coverage,
+    },
+    { id: 'source', header: 'Granted by', gridWidth: 'minmax(0,1fr)', wrap: true, cell: source },
+    { id: 'scopes', header: 'Scopes', gridWidth: 'minmax(0,1.25fr)', wrap: true, cell: scopeChips },
+  ];
+}
+
+interface MyAccessProps {
+  explain: AccessResult;
+  entries?: { scope: string; description?: string }[];
+  fallback?: string[];
+}
+
+export function MyAccess({ explain, entries, fallback }: MyAccessProps) {
+  const { ref, compact } = useCompactTable(800);
+  const { scopes: cached } = usePermissions();
+  const scopes = fallback ?? cached;
+  const sources = explain.ok ? permissionSources(explain.data) : [];
+  return (
+    <Stack ref={ref} minWidth="none" gap="comfortable" style={{ overflowWrap: 'anywhere' }}>
+      <PageSectionHeader
+        title="My access"
+        description="See what your roles and direct grants cover in this organisation. Individual resources may have additional checks."
+      />
+      {!explain.ok ? (
+        <Stack gap="cozy">
+          <Text size="supporting" color="status-error">
+            {loadErrorMessage(explain.status, 'roles and grants')}
+          </Text>
+          {!!scopes.length && (
+            <>
+              <Text size="supporting">
+                {fallback ? 'Current permissions' : 'Last known session permissions'} ·{' '}
+                {scopes.length} {scopes.length === 1 ? 'scope' : 'scopes'}
+              </Text>
+              <ScopeChipList scopes={scopes} max={20} />
+            </>
+          )}
+        </Stack>
+      ) : (
+        <Tabs defaultValue="permissions">
+          <TabsList>
+            <TabsTrigger value="permissions">Permissions</TabsTrigger>
+            <TabsTrigger value="sources">Access sources</TabsTrigger>
+          </TabsList>
+          <TabsContent value="permissions">
+            <Stack gap="cozy">
+              <Text size="supporting" color="muted">
+                Limited means only some resources are covered. No match means you don’t hold a scope
+                for that action.
+              </Text>
+              <DataTable
+                data={accessSummary(explain.data, entries)}
+                columns={capabilityColumns(compact)}
+                getRowKey={(r) => r.scope}
+                noun="permissions"
+                columnToggle={false}
+                searchPlaceholder="Search permissions…"
+                searchFn={(r, q) =>
+                  [r.scope, r.label, r.coverage, ...r.matches, ...r.sources].some((s) =>
+                    s.toLowerCase().includes(q),
+                  )
+                }
+                filteredEmptyMessage="No matching permissions."
+              />
+            </Stack>
+          </TabsContent>
+          <TabsContent value="sources">
+            <DataTable
+              data={sources}
+              columns={permissionColumns(sources, compact)}
+              getRowKey={(r) => r.key}
+              noun="permission sources"
+              columnToggle={false}
+              hideHeader={!sources.length}
+              toolbarTitle={
+                <Text size="supporting" weight="emphasis">
+                  {explain.data.effective_scopes.length} distinct{' '}
+                  {explain.data.effective_scopes.length === 1 ? 'scope' : 'scopes'}
+                </Text>
+              }
+              emptyMessage="No roles or direct grants."
+            />
+          </TabsContent>
+        </Tabs>
+      )}
+    </Stack>
+  );
+}

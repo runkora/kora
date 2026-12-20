@@ -9,12 +9,12 @@
 import { useMemo } from 'react';
 import { DataTable, Icon, Stack, StatusDot, Text } from '@runkora/hades';
 import type { DataTableColumn, DataTableFilterOption, DataTableServerFilter } from '@runkora/hades';
+import { useActivityTime } from '../../_preferences/activity-time';
 import { relativeTime } from '@runkora/lib/relative-time';
 import {
   categoryOf,
   eventSummary,
   eventTone,
-  formatUtc,
   principalName,
   resourceOf,
   tabCategories,
@@ -69,6 +69,7 @@ function columns(
   principals: SeenPrincipal[],
   agents: string[],
   catalog: string[],
+  time: ReturnType<typeof useActivityTime>,
 ): DataTableColumn<Row>[] {
   const categories = tabCategories(filters.tab);
   const types = catalog.filter(
@@ -78,11 +79,19 @@ function columns(
     {
       id: 'time',
       header: 'Time',
-      gridWidth: '96px',
+      gridWidth: time.absolute ? '9rem' : '96px',
       minWidth: '5.5rem',
       cell: ({ e }) => (
-        <Text size="supporting" color="muted" title={formatUtc(e.time)}>
-          {relativeTime(e.time)}
+        <Text size="supporting" color="muted" title={time.full(e.time)}>
+          {time.absolute ? (
+            <>
+              {time.date(e.time)}
+              <br />
+              {time.time(e.time)}
+            </>
+          ) : (
+            relativeTime(e.time)
+          )}
         </Text>
       ),
     },
@@ -223,6 +232,7 @@ export function EventsTable({
   onClearFilters,
   onOpen,
 }: EventsTableProps) {
+  const time = useActivityTime();
   const rows = useMemo<Row[]>(() => {
     const byId = new Map(feed.events.map((e) => [e.id, e]));
     const names = new Map(feed.principals.map((p) => [p.subject, p.name]));
@@ -241,8 +251,8 @@ export function EventsTable({
     [eventTypes, feed.types],
   );
   const cols = useMemo(
-    () => columns(filters, onFiltersChange, feed.principals, feed.agents, catalog),
-    [filters, onFiltersChange, feed.principals, feed.agents, catalog],
+    () => columns(filters, onFiltersChange, feed.principals, feed.agents, catalog, time),
+    [filters, onFiltersChange, feed.principals, feed.agents, catalog, time],
   );
 
   // Loading, failure and no rows render inside the table body, so the header and its filters

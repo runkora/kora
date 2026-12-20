@@ -54,18 +54,18 @@ export const LINKS_NONE: IntegrationLink[] = LINKS.map(
 );
 
 const ADMIN_SCOPES = [
-  'platform:agents:read',
-  'platform:agents:write',
-  'platform:runs:read',
-  'platform:runs:write',
+  'agents:types:read',
+  'agents:types:write',
+  'agents:runs:ci-bot:write',
+  'agents:runs:write',
   'platform:grants:read',
   'platform:roles:read',
   'platform:vocabulary:read',
 ];
 
-const OPERATOR_SCOPES = ['platform:agents:read', 'platform:runs:read', 'inference:invoke'];
+const OPERATOR_SCOPES = ['agents:types:read', 'agents:runs:ci-bot:write', 'inference:invoke'];
 
-const GRANT_SCOPES = ['platform:triggers:read', 'platform:triggers:write', 'platform:budgets:read'];
+const GRANT_SCOPES = ['triggers:read', 'triggers:write', 'platform:budgets:read'];
 
 export const EXPLAIN: ScopesExplainResponse = {
   principal_type: 'user',

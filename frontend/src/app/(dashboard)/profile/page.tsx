@@ -1,24 +1,13 @@
-// RSC: loads the person and their permissions. Linked accounts load in the browser.
-
 import { Text } from '@runkora/hades';
-import { PROFILE_LINK } from '@runkora/lib/routing';
+import { APP_ROUTES, PROFILE_LINK } from '@runkora/lib/routing';
 import { getSession, isSessionValid } from '@runkora/server/session';
-import { fetchScopesExplain } from '@runkora/server/services/policy-authz-server';
+import { redirect } from 'next/navigation';
+import { tenantOptions } from '@runkora/server/auth-config';
 import { fetchUserProfile } from './_services/profile-server';
 import { ProfilePage } from './_components/profile-page';
-import type { LinkNotice } from './_types';
 
 interface ProfileRouteProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}
-
-/** The result of a link sign-in, as the callback route wrote it into the address. */
-function linkNotice(params: Record<string, string | string[] | undefined>): LinkNotice | null {
-  const linked = params[PROFILE_LINK.linked];
-  const error = params[PROFILE_LINK.error];
-  if (typeof error === 'string') return { error };
-  if (typeof linked === 'string') return { linked };
-  return null;
 }
 
 export default async function ProfileRoute({ searchParams }: ProfileRouteProps) {
@@ -28,10 +17,15 @@ export default async function ProfileRoute({ searchParams }: ProfileRouteProps) 
     return <Text color="status-error">Session expired. Sign in again.</Text>;
   }
 
-  const [profile, explain] = await Promise.all([
-    fetchUserProfile(session.accessToken, session.user.sub),
-    fetchScopesExplain(session.accessToken),
-  ]);
+  // A provider sign-in started before the move can still return to Profile.
+  const params = await searchParams;
+  for (const key of [PROFILE_LINK.error, PROFILE_LINK.linked]) {
+    const value = params[key];
+    if (typeof value === 'string') {
+      redirect(APP_ROUTES.connectedAccounts + '?' + new URLSearchParams({ [key]: value }));
+    }
+  }
+  const profile = await fetchUserProfile(session.accessToken, session.user.sub);
 
   return (
     <ProfilePage
@@ -40,8 +34,7 @@ export default async function ProfileRoute({ searchParams }: ProfileRouteProps) 
       email={profile.ok ? profile.data.email : session.user.email}
       principalId={session.user.sub}
       tenantId={session.tenantId}
-      explain={explain}
-      notice={linkNotice(await searchParams)}
+      tenants={tenantOptions(session)}
     />
   );
 }

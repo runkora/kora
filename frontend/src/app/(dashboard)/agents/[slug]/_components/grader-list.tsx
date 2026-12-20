@@ -5,6 +5,7 @@
  * `WINDOW` graded runs against its `minPassRate`, in the API's order, failing first.
  */
 
+import { useListSize } from '../../../_preferences/preferences-context';
 import { useState } from 'react';
 import {
   DataTable,
@@ -122,6 +123,7 @@ export function GradersList({
   graders: GraderSummary[];
   onOpen: (name: string) => void;
 }) {
+  const pageSizes = useListSize(PAGE_SIZES, DEFAULT_PAGE_SIZE);
   const [filter, setFilter] = useState<Filter>('all');
   if (!graders.length)
     return (
@@ -162,7 +164,7 @@ export function GradersList({
           }))}
         />
       }
-      pagination={{ pageSizeOptions: PAGE_SIZES, defaultPageSize: DEFAULT_PAGE_SIZE }}
+      pagination={pageSizes}
       toolbarTitle={
         <Stack gap="tight">
           <Text size="supporting" weight="emphasis" tabular>
