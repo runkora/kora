@@ -1,4 +1,5 @@
 import 'server-only';
+import { identityBatches } from './identity-batches';
 
 import { ApiError, koraClient } from '@runkora/server/client';
 import type { ListPATsResponse, PAT } from '@runkora/shared/api';
@@ -51,25 +52,19 @@ interface IdentityUserNamesResponse {
  * get no entry — callers fall back to the raw principal. Best-effort: any
  * upstream failure returns an empty map rather than failing the caller.
  */
-// Uses the by-id names lookup, which any signed-in caller may use; listing the
-// directory needs identity:users:read. Upstream caps a lookup at this many ids,
-// so a page with more distinct starters is split into batches and merged.
-const USER_LOOKUP_BATCH = 100;
-
 export async function resolveUserDisplayNames(
   accessToken: string,
   principalIds: string[],
 ): Promise<Map<string, string>> {
-  const ids = [...new Set(principalIds.filter(Boolean))];
   const names = new Map<string, string>();
-  if (ids.length === 0) return names;
+  // The names endpoint accepts known IDs without directory read access.
   try {
-    for (let i = 0; i < ids.length; i += USER_LOOKUP_BATCH) {
-      const batch = ids.slice(i, i + USER_LOOKUP_BATCH);
-      const data = await koraClient.get<IdentityUserNamesResponse>(
-        `/identity/users/names?ids=${encodeURIComponent(batch.join(','))}`,
-        { Authorization: `Bearer ${accessToken}` },
-      );
+    const responses = identityBatches(principalIds, (batch) =>
+      koraClient.get<IdentityUserNamesResponse>(`/identity/users/names?ids=${batch}`, {
+        Authorization: `Bearer ${accessToken}`,
+      }),
+    );
+    for await (const data of responses) {
       for (const u of data?.users ?? []) {
         if (u.display_name) names.set(u.id, u.display_name);
       }

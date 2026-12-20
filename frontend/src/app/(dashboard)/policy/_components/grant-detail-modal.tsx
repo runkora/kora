@@ -1,20 +1,28 @@
 /**
- * @tier 3 — policy-scoped. Everything about one grant, reached by clicking its
- * row. The table clamps scopes to two rows and truncates the principal ID, so
- * this is where the whole grant is readable and the ID can be copied.
+ * @tier 3 — Identify a grant and inspect its permissions before acting.
  * @promote-to-tier-2 if: another feature needs to show a grant.
  */
 'use client';
 
-import { CopyButton, Modal, ModalBody, ModalHeader, Separator, Stack, Text } from '@runkora/hades';
-import { ScopeChip } from '@runkora/components';
+import {
+  Card,
+  CardContent,
+  CopyButton,
+  Modal,
+  ModalBody,
+  ModalHeader,
+  Separator,
+  Stack,
+  Text,
+} from '@runkora/hades';
+import { type PermissionGroup, PrincipalBadge } from '@runkora/components';
+import { PermissionPreview } from '@runkora/components';
 import { fmtDate } from '@runkora/utils';
 import type { Grant } from '../_types';
 import type { GrantIdentity, GrantSource } from '../_utils/grant-identity';
 import { isGrantEditable } from '../_utils/grant-owner';
 import { GrantReviewLinks } from './grant-review-links';
 import { GrantOwnerLink } from './grant-owner-link';
-import { PrincipalBadge } from '@runkora/components';
 
 const OWNER_NOUN: Record<Grant['principal_type'], string> = {
   AGENT: 'an agent',
@@ -38,17 +46,81 @@ function Section({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
+function PrincipalId({ value }: { value: string }) {
+  return (
+    <Stack direction="horizontal" align="start" gap="snug" minWidth="none">
+      <Stack grow minWidth="none">
+        <Text size="caption" color="subtle" mono style={{ overflowWrap: 'anywhere' }}>
+          {value}
+        </Text>
+      </Stack>
+      <CopyButton value={value} label="Copy principal ID" />
+    </Stack>
+  );
+}
+
+interface GrantSummaryProps {
+  grant: Grant;
+  identity: GrantIdentity;
+  groups: PermissionGroup[];
+}
+
+export function GrantSummary({ grant, identity, groups }: GrantSummaryProps) {
+  return (
+    <Card subtle>
+      <CardContent padded compact>
+        <Stack gap="snug" minWidth="none" style={{ overflowWrap: 'anywhere' }}>
+          {identity.primary !== grant.principal_id && (
+            <Stack gap="tight">
+              <Text size="supporting" weight="strong">
+                {identity.primary}
+              </Text>
+              {identity.email && (
+                <Text size="caption" color="muted">
+                  {identity.email}
+                </Text>
+              )}
+            </Stack>
+          )}
+          <PrincipalId value={grant.principal_id} />
+          <Text size="caption" color="muted">
+            Grant ID · {grant.id}
+          </Text>
+          <Separator />
+          <PermissionPreview name={identity.primary} groups={groups} scopes={grant.scopes} />
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
 interface GrantDetailModalProps {
   grant: Grant | null;
   identity: GrantIdentity | null;
+  groups: PermissionGroup[];
   /** The trigger source behind the grant's principal, when it is one. */
   source?: GrantSource;
   onClose: () => void;
 }
 
-export function GrantDetailModal({ grant, identity, source, onClose }: GrantDetailModalProps) {
+export function GrantDetailModal({
+  grant,
+  identity,
+  groups,
+  source,
+  onClose,
+}: GrantDetailModalProps) {
   return (
-    <Modal open={!!grant} onClose={onClose} size="lg">
+    <Modal
+      open={!!grant}
+      onClose={onClose}
+      size="lg"
+      accessibleDescription={
+        identity?.email || identity?.ownerName
+          ? undefined
+          : 'Review this grant and its permissions.'
+      }
+    >
       {grant && identity && (
         <>
           <ModalHeader
@@ -62,14 +134,7 @@ export function GrantDetailModal({ grant, identity, source, onClose }: GrantDeta
 
           <ModalBody flush gapless constrained>
             <Section label="Principal ID">
-              <Stack direction="horizontal" align="start" gap="snug" minWidth="none">
-                <Stack grow minWidth="none">
-                  <Text size="caption" color="subtle" mono style={{ overflowWrap: 'anywhere' }}>
-                    {grant.principal_id}
-                  </Text>
-                </Stack>
-                <CopyButton value={grant.principal_id} label="Copy principal ID" />
-              </Stack>
+              <PrincipalId value={grant.principal_id} />
               <GrantReviewLinks grant={grant} />
             </Section>
 
@@ -89,22 +154,15 @@ export function GrantDetailModal({ grant, identity, source, onClose }: GrantDeta
 
             <Section label="Created">
               <Text size="supporting">{fmtDate(grant.created_at)}</Text>
+              <Text size="caption" color="muted" style={{ overflowWrap: 'anywhere' }}>
+                Grant ID · {grant.id}
+              </Text>
             </Section>
 
             <Separator />
 
-            <Section label={`Scopes (${grant.scopes.length})`}>
-              {grant.scopes.length > 0 ? (
-                <Stack direction="horizontal" gap="tight" wrap>
-                  {grant.scopes.map((scope) => (
-                    <ScopeChip key={scope} scope={scope} />
-                  ))}
-                </Stack>
-              ) : (
-                <Text size="supporting" color="subtle">
-                  No scopes.
-                </Text>
-              )}
+            <Section label="Permissions">
+              <PermissionPreview name={identity.primary} groups={groups} scopes={grant.scopes} />
             </Section>
           </ModalBody>
         </>

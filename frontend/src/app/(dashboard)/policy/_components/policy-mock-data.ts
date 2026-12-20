@@ -16,6 +16,7 @@ import type { GrantSource } from '../_utils/grant-identity';
 /** Scopes the policy pages need beyond the sidebar set, so write controls render. */
 export const POLICY_WRITE_SCOPES = [
   'events:read',
+  'identity:users:read',
   'platform:grants:read',
   'platform:grants:write',
   'platform:roles:read',

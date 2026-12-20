@@ -78,12 +78,12 @@ test('Model Gateway retains role limits and reaches later pages of grant budgets
 }) => {
   await session(page, ['platform:roles:read', 'platform:grants:read', 'platform:budgets:read']);
   await page.goto('/model-gateway/budgets?grantPage=2');
-  await expect(page.getByRole('tab', { name: 'Grant Budgets' })).toHaveAttribute(
+  await expect(page.getByRole('tab', { name: 'Grant budgets' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
   await expect(page.getByText('person-501', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Role Budgets' }).click();
+  await page.getByRole('tab', { name: 'Role budgets' }).click();
   await expect(page.getByText('release-engineer', { exact: true })).toBeVisible();
   await expect(page.getByText(/\$300/).first()).toBeVisible();
 });
@@ -302,3 +302,37 @@ for (const width of [1440, 320]) {
     await expect(trigger).toBeFocused();
   });
 }
+
+test('direct grants search reaches later pages and keeps the recipient visible on a phone', async ({
+  page,
+}) => {
+  await session(page, ['platform:grants:read', 'platform:grants:write']);
+  await page.goto('/policy/grants');
+  await expect(page.getByRole('button', { name: 'Create grant', exact: true })).toBeDisabled();
+  await expect(page.getByText(/requires directory access/)).toBeVisible();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page).toHaveURL('/policy/grants?page=2');
+  await expect(page.getByText('person-51', { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('person-1', { exact: true })).toBeVisible();
+  const search = page.getByPlaceholder('Search grants…');
+  await search.fill('person-501');
+  await expect(page.getByText('person-501', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'List view' }).click();
+  await expect(search).toHaveValue('person-501');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Card view' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Inspect person-501, 1 scope' })).toBeInViewport();
+  await page.getByRole('button', { name: 'View details for person-501' }).click();
+  await expect(page.getByText('Grant ID · grant-501')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Delete grant' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete grant' });
+  await expect(dialog).toHaveAccessibleDescription(/Other grants or roles/);
+  await expect(dialog.getByText('person-501', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Inspect person-501, 1 scope' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search scopes' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('button', { name: 'Delete grant' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+});

@@ -100,7 +100,7 @@ export function AccessWizard({
       ? []
       : [
           grant
-            ? { id: 'user', title: 'User', sub: 'Choose who the grant is for' }
+            ? { id: 'user', title: 'Person', sub: 'Choose who the grant is for' }
             : {
                 id: 'details',
                 title: 'Details',

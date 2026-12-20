@@ -140,3 +140,27 @@ func TestPostgres_ConcurrentGrantScopesAndBudget(t *testing.T) {
 		t.Fatalf("concurrent edits lost a change: scopes %v, budget %+v", got.Scopes, got.Budget)
 	}
 }
+
+func TestPostgres_ListStableGrantPages(t *testing.T) {
+	repo, tenant := testGrantsRepo(t)
+	ctx := t.Context()
+	ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString()}
+	slices.Sort(ids)
+	// Insert in reverse order with identical sort keys up to the grant ID.
+	pool := repo.(*postgresRepository).pool
+	_, err := pool.Exec(ctx, `INSERT INTO policy_grants (id,tenant_id,principal_type,principal_id,scopes,created_at)
+ SELECT id, $1, 'HUMAN', 'person', '["agents:read"]', NOW()
+ FROM unnest($2::text[]) AS id ORDER BY id DESC`, tenant, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for offset, want := range ids {
+		page, total, err := repo.List(ctx, tenant, "", "", 1, offset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) != 1 || total != len(ids) || page[0].ID != want {
+			t.Fatalf("offset %d: got %v of %d, want grant %s", offset, page, total, want)
+		}
+	}
+}

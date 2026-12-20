@@ -21,7 +21,7 @@ import {
 export default function BudgetsLoading() {
   return (
     <Stack gap="comfortable">
-      {/* Tab strip: Principals / Role Budgets / Grant Budgets */}
+      {/* Tab strip: Principals / Role budgets / Grant budgets */}
       <Stack direction="horizontal" gap="snug">
         <Skeleton shape="block" width="third" size="md" />
       </Stack>

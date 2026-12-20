@@ -22,7 +22,7 @@ export const Empty: Story = {
 };
 
 export const LoadError: Story = {
-  args: { initialScopes: [], initialError: 'policy-service unavailable (503)' },
+  args: { initialScopes: [], initialError: 'Could not load the scope reference. Try again.' },
 };
 
 /** The mcp resource type chip selected. */
@@ -36,7 +36,7 @@ export const FilteredByResourceType: Story = {
 export const NoMatches: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.type(
-      await within(canvasElement).findByPlaceholderText('Filter scopes...'),
+      await within(canvasElement).findByPlaceholderText('Filter scopes…'),
       'zzz',
     );
   },

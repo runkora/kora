@@ -5,7 +5,7 @@ import { PrincipalBadge, principalLabel } from './principal-badge';
 describe('PrincipalBadge', () => {
   it.each([
     ['AGENT', 'Agent'],
-    ['HUMAN', 'Human'],
+    ['HUMAN', 'Person'],
     ['PAT', 'API key'],
   ])('shows the %s type as %s', (type, label) => {
     render(<PrincipalBadge type={type} />);
@@ -30,7 +30,7 @@ describe('PrincipalBadge', () => {
     const { rerender } = render(<PrincipalBadge type="AGENT" />);
     const agent = screen.getByText('Agent').className;
     rerender(<PrincipalBadge type="HUMAN" />);
-    const human = screen.getByText('Human').className;
+    const human = screen.getByText('Person').className;
     rerender(<PrincipalBadge type="SERVICE" />);
     const service = screen.getByText('Trigger').className;
     rerender(<PrincipalBadge type="SOMETHING_ELSE" />);

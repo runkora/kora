@@ -8,7 +8,7 @@ import { resolveUserDisplayNames } from '@runkora/server/services/identity-serve
 import { listSources, listTriggers } from '@runkora/server/triggers-client';
 import { agentNameFromPrincipalId } from '@runkora/utils';
 import {
-  fetchGrants,
+  fetchAllGrants,
   fetchScopesExplain,
   fetchVocabulary,
   fetchRoles,
@@ -21,7 +21,6 @@ interface Props {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-// Keep the list bounded. A grant link or manual ID can still address any principal.
 async function namedPrincipals(
   token: string,
   grants: Pick<Grant, 'principal_type' | 'principal_id'>[],
@@ -86,9 +85,9 @@ export default async function EvaluatePage({ searchParams }: Props) {
     fetchScopesExplain(accessToken, target?.type, target?.id),
     fetchVocabulary(accessToken, tenantId),
     fetchRoles(accessToken, tenantId),
-    fetchGrants(accessToken, tenantId, 1, 100),
+    fetchAllGrants(accessToken, tenantId),
   ]);
-  const list = grants.ok ? (grants.data.grants ?? []) : [];
+  const list = grants.ok ? grants.data : [];
   const principals = await namedPrincipals(
     accessToken,
     target && explain.ok
@@ -104,13 +103,9 @@ export default async function EvaluatePage({ searchParams }: Props) {
       callerId={user.sub}
       principals={principals}
       principalHint={
-        !grants.ok
-          ? grants.status === 403
-            ? undefined
-            : 'Could not load direct grants. Enter a principal ID instead.'
-          : grants.data.total > list.length
-            ? `Showing the first ${list.length} direct grants. Enter an ID for anyone missing.`
-            : undefined
+        !grants.ok && grants.status !== 403
+          ? 'Could not load direct grants. Enter a principal ID instead.'
+          : undefined
       }
       initialExplain={explain.ok ? explain.data : null}
       initialScope={initialScope}

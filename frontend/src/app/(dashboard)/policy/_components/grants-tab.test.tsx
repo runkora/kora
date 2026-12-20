@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '@runkora/test-utils';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}));
 vi.mock('../_actions/grants', () => ({
   createGrantAction: vi.fn(),
   updateGrantScopesAction: vi.fn(),
@@ -36,7 +39,9 @@ const GRANTS: Grant[] = [
   grant('g5', 'AGENT', 'a3f1c9e2-5b7d-4c1a-9e60-2d8b4f7a1c35'),
 ];
 
-function renderTab(scopes = ['platform:grants:read', 'platform:grants:write']) {
+function renderTab(
+  scopes = ['platform:grants:read', 'platform:grants:write', 'identity:users:read'],
+) {
   return renderWithProviders(
     <GrantsTab
       initialGrants={GRANTS}
@@ -44,9 +49,7 @@ function renderTab(scopes = ['platform:grants:read', 'platform:grants:write']) {
       patAttribution={{}}
       userAttribution={{}}
       initialError={null}
-      page={1}
       limit={50}
-      total={GRANTS.length}
     />,
     { scopes },
   );
@@ -75,7 +78,7 @@ describe('GrantsTab', () => {
     renderTab();
     expect(screen.getAllByText('Trigger').length).toBeGreaterThan(0);
     expect(screen.queryByText('SERVICE')).toBeNull();
-    fireEvent.change(screen.getByPlaceholderText('Search grants...'), {
+    fireEvent.change(screen.getByPlaceholderText('Search grants…'), {
       target: { value: 'trigger' },
     });
     // svc-1 has no "trigger" in its ID, so only the type label can match it.
@@ -112,9 +115,7 @@ describe('GrantsTab', () => {
           [principal]: { name: 'slack-example-org', integration: 'slack-example-org' },
         }}
         initialError={null}
-        page={1}
         limit={50}
-        total={1}
       />,
       { scopes: ['platform:grants:read'] },
     );
@@ -126,7 +127,7 @@ describe('GrantsTab', () => {
     );
   });
 
-  it('opens the human-only wizard from Create Grant', () => {
+  it('opens the human-only wizard from Create grant', () => {
     renderTab();
     fireEvent.click(screen.getByRole('button', { name: /create grant/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -150,7 +151,7 @@ describe('Editing direct grants', () => {
       renderTab();
       if (view === 'list') fireEvent.click(screen.getByRole('button', { name: 'List view' }));
       fireEvent.click(screen.getByRole('button', { name: 'Edit grant' }));
-      expect(screen.queryByPlaceholderText('Search users…')).toBeNull();
+      expect(screen.queryByPlaceholderText('Search people…')).toBeNull();
       fireEvent.click(screen.getByRole('checkbox', { name: 'Read · All agents' }));
       expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
       fireEvent.click(screen.getByRole('checkbox', { name: 'Write · All agents' }));
@@ -181,9 +182,7 @@ describe('Grant summaries', () => {
             },
           }}
           userAttribution={{}}
-          page={1}
           limit={50}
-          total={1}
           initialError={null}
         />,
         { scopes: ['platform:grants:read'] },
@@ -195,4 +194,114 @@ describe('Grant summaries', () => {
       expect(screen.queryByText('Principal ID')).toBeNull();
     },
   );
+});
+
+describe('Reviewing direct grants', () => {
+  it('requires the directory only for choosing a new recipient', () => {
+    renderTab(['platform:grants:read', 'platform:grants:write']);
+    expect(screen.getByRole('button', { name: 'Create grant' })).toBeDisabled();
+    expect(screen.getByText(/requires directory access/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Edit grant' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete grant' })).toBeEnabled();
+  });
+
+  it('does not claim an empty collection when a read fails', () => {
+    renderWithProviders(
+      <GrantsTab
+        initialGrants={[]}
+        availableScopes={[]}
+        patAttribution={{}}
+        userAttribution={{}}
+        initialError="Could not load grants."
+        limit={50}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.queryByText(/No grants yet|0 of 0|Create grant/)).toBeNull();
+  });
+
+  it('finds later recipients and keeps search and type between views', () => {
+    renderWithProviders(
+      <GrantsTab
+        initialGrants={[
+          grant('1', 'SERVICE', 'abc-other'),
+          grant('2', 'HUMAN', 'abc-person'),
+          grant('3', 'HUMAN', 'xyz'),
+        ]}
+        availableScopes={[]}
+        patAttribution={{}}
+        userAttribution={{}}
+        initialError={null}
+        limit={1}
+      />,
+    );
+    expect(screen.queryByText('abc-person')).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('Search grants…'), { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: /People/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+    expect(screen.getByPlaceholderText('Search grants…')).toHaveValue('abc');
+    expect(screen.getByRole('row', { name: 'View details for abc-person' })).toBeVisible();
+    expect(screen.queryByText('abc-other')).toBeNull();
+    expect(screen.queryByText('xyz')).toBeNull();
+  });
+
+  it('shows the named recipient and the impact of deleting a budgeted grant', async () => {
+    const target = {
+      ...grant('1', 'HUMAN', 'user-id'),
+      scopes: ['agents:runs:bot:read'],
+      budget: { limit_usd: 20, reset_cadence: 'monthly' as const },
+    };
+    renderWithProviders(
+      <GrantsTab
+        initialGrants={[target]}
+        availableScopes={[]}
+        patAttribution={{}}
+        userAttribution={{
+          'user-id': { id: 'user-id', display_name: 'Maya Chen', email: 'maya@example.test' },
+        }}
+        initialError={null}
+        limit={50}
+      />,
+      { scopes: ['platform:grants:read', 'platform:grants:write'] },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete grant' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Maya Chen')).toBeVisible();
+    expect(dialog.getByText('maya@example.test')).toBeVisible();
+    expect(dialog.getByText(/attached inference limit/)).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'Delete grant' })).toBeVisible();
+    expect(dialog.queryByText(target.scopes[0]!)).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Inspect Maya Chen, 1 scope' }));
+    expect(await screen.findByRole('searchbox', { name: 'Search scopes' })).toBeVisible();
+  });
+});
+
+it('offers details for a read-only card and never calls a filtered list empty', () => {
+  renderWithProviders(
+    <GrantsTab
+      initialGrants={[grant('g1', 'SERVICE', 'trigger:abc')]}
+      availableScopes={[]}
+      patAttribution={{}}
+      userAttribution={{}}
+      initialError={null}
+      limit={50}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'View details for trigger:abc' }));
+  expect(screen.getByRole('button', { name: 'Copy principal ID' })).toBeVisible();
+  expect(screen.getByText('Grant ID · g1')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+  fireEvent.click(screen.getByRole('button', { name: /People/ }));
+  expect(screen.getByText('No grants match your filters.')).toBeVisible();
+  expect(screen.queryByText(/No grants yet/)).toBeNull();
+});
+
+it('matches the People category by its full name only', () => {
+  renderTab();
+  const search = screen.getByPlaceholderText('Search grants…');
+  fireEvent.change(search, { target: { value: 'people' } });
+  expect(screen.getByText('usr_1')).toBeVisible();
+  fireEvent.change(search, { target: { value: 'pl' } });
+  expect(screen.queryByText('usr_1')).toBeNull();
 });

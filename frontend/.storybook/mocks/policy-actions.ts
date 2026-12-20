@@ -20,15 +20,20 @@ export async function updateGrantBudgetAction(): Promise<Result<never>> {
 export async function deleteGrantAction(): Promise<Result<void>> {
   return unavailable();
 }
-export async function searchUsersAction(): Promise<
-  Result<{ id: string; email: string; display_name: string }[]>
-> {
+export async function searchUsersAction(
+  query: string,
+): Promise<Result<{ id: string; email: string; display_name: string }[]>> {
+  const term = query.trim().toLowerCase();
   return {
     ok: true,
     data: [
       { id: 'usr_42b7e9', email: 'dev@kora.example', display_name: 'Dev Operator' },
       { id: 'usr_9d51a3', email: 'maya.chen@kora.example', display_name: 'Maya Chen' },
-    ],
+    ].filter(
+      (person) =>
+        person.display_name.toLowerCase().includes(term) ||
+        person.email.toLowerCase().includes(term),
+    ),
   };
 }
 

@@ -7,11 +7,13 @@ import { isDeclared } from '@runkora/lib/declarative';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { fetchBudgetPrincipalsFromGateway } from '../_services/budgets-server';
 import { fetchAllTenantUsers } from '@runkora/server/services/tokens-server';
-import { fetchRoles, fetchGrants, fetchTenantBudget } from '../../policy/_services/policy-server';
+import {
+  fetchRoles,
+  fetchAllGrants,
+  fetchTenantBudget,
+} from '../../policy/_services/policy-server';
 import type { BudgetPrincipalsView, PrincipalIdentity } from '../_types';
 import { BudgetsShell } from './_components/budgets-shell';
-
-const GRANT_LIMIT = 500;
 
 export default async function BudgetsPage({
   searchParams,
@@ -21,28 +23,27 @@ export default async function BudgetsPage({
   const session = await getSession();
 
   if (!isSessionValid(session)) {
+    const message = 'Session expired. Please sign in again.';
     return (
       <BudgetsShell
         principals={null}
         roles={[]}
         grants={[]}
         identities={{}}
-        initialError="Session expired. Please sign in again."
+        initialError={message}
+        rolesError={message}
+        grantsError={message}
+        openGrants={(await searchParams).grantPage !== undefined}
       />
     );
   }
 
   const { grantPage } = await searchParams;
-  const requested = Number(grantPage);
-  const page =
-    Number.isSafeInteger(requested * GRANT_LIMIT) && Number.isInteger(requested) && requested > 0
-      ? requested
-      : 1;
   const [principalsResult, rolesResult, grantsResult, usersResult, tenantBudgetResult] =
     await Promise.all([
       fetchBudgetPrincipalsFromGateway(session.accessToken),
       fetchRoles(session.accessToken, session.tenantId),
-      fetchGrants(session.accessToken, session.tenantId, page, GRANT_LIMIT),
+      fetchAllGrants(session.accessToken, session.tenantId),
       fetchAllTenantUsers(session.accessToken),
       fetchTenantBudget(session.accessToken, session.tenantId),
     ]);
@@ -73,10 +74,7 @@ export default async function BudgetsPage({
     <BudgetsShell
       principals={principals}
       roles={rolesResult.ok ? (rolesResult.data.roles ?? []) : []}
-      grants={grantsResult.ok ? (grantsResult.data.grants ?? []) : []}
-      grantPage={
-        grantsResult.ok ? { page, limit: GRANT_LIMIT, total: grantsResult.data.total } : undefined
-      }
+      grants={grantsResult.ok ? grantsResult.data : []}
       openGrants={grantPage !== undefined}
       identities={identities}
       initialError={principalsResult.ok ? null : principalsResult.message}

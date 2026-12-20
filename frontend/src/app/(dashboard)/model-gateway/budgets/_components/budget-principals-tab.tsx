@@ -264,7 +264,7 @@ export function BudgetPrincipalsTab({ principals, capDeclared = false }: BudgetP
         <EmptyState
           icon="dollar-sign"
           title="No budget activity"
-          description="No principals have budgets or spend this period. Assign budgets on the Role Budgets and Grant Budgets tabs."
+          description="No principals have budgets or spend this period. Assign budgets on the Role budgets and Grant budgets tabs."
         />
       ) : (
         <DataTable

@@ -21,5 +21,5 @@ export const Empty: Story = {
 };
 
 export const LoadError: Story = {
-  args: { initialRegistrations: [], initialError: 'policy-service unavailable (503)' },
+  args: { initialRegistrations: [], initialError: 'Could not load routes. Try again.' },
 };

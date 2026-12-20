@@ -1,7 +1,13 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '@runkora/test-utils/msw/server';
-import { fetchPermissionVocabulary, fetchScopesExplain, upsertRole } from './policy-server';
+import {
+  fetchAllGrants,
+  fetchRoles,
+  fetchPermissionVocabulary,
+  fetchScopesExplain,
+  upsertRole,
+} from './policy-server';
 
 vi.mock('@runkora/server/config', () => ({
   config: { policyServiceUrl: 'http://policy.test', policyGatewayUrl: 'http://gateway.test' },
@@ -85,4 +91,105 @@ it('accepts a confirmed clear and preserves the original description preconditio
   const result = await upsertRole('caller', update);
   expect(result.ok).toBe(true);
   expect(requestBody).toEqual(update);
+});
+
+describe('complete permission collections', () => {
+  it('counts only custom roles towards the offset', async () => {
+    const offsets: number[] = [];
+    server.use(
+      http.get('http://policy.test/policy/roles', ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get('offset'));
+        offsets.push(offset);
+        return HttpResponse.json({
+          roles:
+            offset === 0
+              ? [
+                  { role: 'admin', reserved: true },
+                  ...Array.from({ length: 500 }, (_, i) => ({ role: 'role-' + i })),
+                ]
+              : [{ role: 'last' }],
+        });
+      }),
+    );
+    const result = await fetchRoles('caller', 'tenant');
+    expect(offsets).toEqual([0, 500]);
+    expect(result.ok && result.data.roles).toHaveLength(502);
+    expect(result.ok && result.data.roles.at(-1)?.role).toBe('last');
+  });
+
+  it('rejects an incomplete role list on a later failure', async () => {
+    server.use(
+      http.get('http://policy.test/policy/roles', ({ request }) =>
+        new URL(request.url).searchParams.get('offset') === '0'
+          ? HttpResponse.json({
+              roles: Array.from({ length: 500 }, (_, i) => ({ role: 'role-' + i })),
+            })
+          : new HttpResponse(null, { status: 503 }),
+      ),
+    );
+    expect(await fetchRoles('caller', 'tenant')).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it.each(['complete', 'repeat', 'truncated', 'failed'])(
+    'handles a %s second grants page',
+    async (mode) => {
+      server.use(
+        http.get('http://policy.test/policy/grants', ({ request }) => {
+          const offset = Number(new URL(request.url).searchParams.get('offset'));
+          if (offset && mode === 'failed') return new HttpResponse(null, { status: 503 });
+          const grants = offset
+            ? mode === 'truncated'
+              ? []
+              : [{ id: mode === 'repeat' ? 'g0' : 'last' }]
+            : Array.from({ length: 500 }, (_, i) => ({ id: 'g' + i }));
+          return HttpResponse.json({ grants, total: 501, offset, limit: 500 });
+        }),
+      );
+      const result = await fetchAllGrants('caller', 'tenant');
+      if (mode === 'complete') {
+        expect(result.ok && result.data).toHaveLength(501);
+        expect(result.ok && result.data.at(-1)?.id).toBe('last');
+      } else expect(result).toMatchObject({ ok: false, status: mode === 'failed' ? 503 : 502 });
+    },
+  );
+});
+
+it('restarts a drifting grant collection once and keeps the replacement pages in order', async () => {
+  const offsets: number[] = [];
+  server.use(
+    http.get('http://policy.test/policy/grants', ({ request }) => {
+      const offset = Number(new URL(request.url).searchParams.get('offset'));
+      offsets.push(offset);
+      const total = offsets.length === 1 ? 501 : 502;
+      const grants = Array.from({ length: Math.min(500, total - offset) }, (_, i) => ({
+        id: total + '-' + (offset + i),
+      }));
+      return HttpResponse.json({ grants, total, offset, limit: 500 });
+    }),
+  );
+  const result = await fetchAllGrants('caller', 'tenant');
+  expect(offsets).toEqual([0, 500, 0, 500]);
+  expect(result.ok && result.data[0]?.id).toBe('502-0');
+  expect(result.ok && result.data.at(-1)?.id).toBe('502-501');
+});
+
+it('bounds concurrent requests for later pages and assembles grants in service order', async () => {
+  let active = 0,
+    peak = 0;
+  server.use(
+    http.get('http://policy.test/policy/grants', async ({ request }) => {
+      const offset = Number(new URL(request.url).searchParams.get('offset'));
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, offset === 500 ? 18 : 3));
+      active--;
+      const grants = Array.from({ length: 500 }, (_, i) => ({ id: String(offset + i) }));
+      return HttpResponse.json({ grants, total: 3000, offset, limit: 500 });
+    }),
+  );
+  const result = await fetchAllGrants('caller', 'tenant');
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(result.ok && result.data.map((g) => g.id)).toEqual(
+    Array.from({ length: 3000 }, (_, i) => String(i)),
+  );
 });

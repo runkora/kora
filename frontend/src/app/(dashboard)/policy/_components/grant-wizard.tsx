@@ -2,7 +2,7 @@
 
 /** @tier 3 — Direct human grants. The person stays fixed when editing. */
 import { useState } from 'react';
-import { SectionHeading, Wizard } from '@runkora/hades';
+import { Button, SectionHeading, Stack, Text, Wizard } from '@runkora/hades';
 import type { PATAttributionEntry } from '@runkora/server/services/tokens-server';
 import { createGrantAction, updateGrantScopesAction } from '../_actions/grants';
 import type { Grant } from '../_types';
@@ -25,7 +25,7 @@ export function GrantWizard({ grant, owner, ...props }: Props) {
       kind="grant"
       subject={name}
       initialScopes={grant?.scopes}
-      firstHint={id ? undefined : 'Choose a user before you continue.'}
+      firstHint={id ? undefined : 'Choose a person before you continue.'}
       resetSubject={() => setPicked(null)}
       save={(scopes) =>
         grant
@@ -35,16 +35,40 @@ export function GrantWizard({ grant, owner, ...props }: Props) {
       firstStep={
         <SectionHeading
           icon="user"
-          title="User"
-          description="Choose the person this grant is for. Manage agent, trigger and API key access from the resource that owns it."
+          title="Person"
+          description="Choose who will receive this grant."
         >
-          <UserPicker value={id} onChange={(_, person) => setPicked(person)} />
+          {picked && (
+            <Stack direction="horizontal" align="center" justify="between" gap="snug">
+              <Stack role="status" gap="tight" minWidth="none" style={{ overflowWrap: 'anywhere' }}>
+                <Text size="caption" color="muted">
+                  Selected person
+                </Text>
+                <Text size="supporting" weight="heavy">
+                  {name}
+                </Text>
+                {picked.display_name && (
+                  <Text size="caption" color="muted">
+                    {picked.email || picked.id}
+                  </Text>
+                )}
+              </Stack>
+              <Button size="sm" variant="outline" onClick={() => setPicked(null)}>
+                Change
+              </Button>
+            </Stack>
+          )}
+          <UserPicker
+            value={id}
+            onChange={(_, person) => setPicked(person)}
+            onDenied={() => setPicked(null)}
+          />
         </SectionHeading>
       }
       reviewSubject={(onEdit) => (
         <Wizard.ReviewCard
           icon="user"
-          title="User"
+          title="Person"
           onEdit={onEdit}
           rows={[
             { label: 'Name', value: name },

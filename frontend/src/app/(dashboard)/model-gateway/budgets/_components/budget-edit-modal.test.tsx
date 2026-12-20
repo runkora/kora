@@ -21,7 +21,7 @@ function renderModal(
   return onSave;
 }
 
-const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save Budget' }));
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save budget' }));
 const spendSwitch = () => screen.getByRole('switch', { name: 'Spend limit' });
 const perRunSwitch = () => screen.getByRole('switch', { name: 'Per-run limit' });
 const spendInput = () => screen.getByLabelText('Spend limit in USD');
@@ -46,13 +46,13 @@ describe('BudgetEditModal', () => {
 
   it('disables Save and says why while no row is on', () => {
     renderModal('grant');
-    expect(screen.getByRole('button', { name: 'Save Budget' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save budget' })).toBeDisabled();
     expect(screen.getByText('Turn on a spend limit or a per-run limit.')).toBeInTheDocument();
   });
 
   it('asks for the spend limit on a role', () => {
     renderModal('role');
-    expect(screen.getByRole('button', { name: 'Save Budget' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save budget' })).toBeDisabled();
     expect(screen.getByText('Turn on the spend limit.')).toBeInTheDocument();
   });
 
@@ -121,10 +121,10 @@ describe('BudgetEditModal', () => {
   it('blocks Save for a row that is on with no amount or a negative one', () => {
     renderModal('grant');
     fireEvent.click(spendSwitch());
-    expect(screen.getByRole('button', { name: 'Save Budget' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save budget' })).toBeDisabled();
     expect(screen.getByText('Enter a spend limit above 0.')).toBeInTheDocument();
     fireEvent.change(spendInput(), { target: { value: '-4' } });
-    expect(screen.getByRole('button', { name: 'Save Budget' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save budget' })).toBeDisabled();
     expect(screen.getByText('Enter an amount above 0.')).toBeInTheDocument();
   });
 

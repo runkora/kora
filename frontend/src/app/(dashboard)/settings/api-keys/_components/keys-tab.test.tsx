@@ -75,6 +75,26 @@ describe('Personal API keys', () => {
     fireEvent.click(button('Edit permissions for laptop-cli'));
     expect(button(/continue/i)).toBeDisabled();
   });
+  it('searches and inspects large keys by action and scope even without assignable permissions', () => {
+    const scopes = Array.from({ length: 144 }, (_, i) => 'agents:runs:agent-' + i + ':read');
+    show(
+      [
+        { ...key, scopes },
+        { ...key, id: 'other', name: 'unrelated' },
+      ],
+      null,
+    );
+    fireEvent.change(screen.getByPlaceholderText('Search keys or scopes…'), {
+      target: { value: 'Read runs' },
+    });
+    expect(screen.queryByText('unrelated')).toBeNull();
+    expect(screen.queryByText(scopes[0])).toBeNull();
+    fireEvent.click(button('Inspect laptop-cli, 144 scopes'));
+    fireEvent.change(screen.getByLabelText('Search scopes'), { target: { value: 'agent-143' } });
+    expect(screen.getByText('1 of 144 scopes')).toBeVisible();
+    expect(screen.getByText(scopes[143])).toBeVisible();
+  });
+
   it('blocks stale edits while allowing revocation for older list responses', () => {
     const legacy = { ...key };
     Reflect.deleteProperty(legacy, 'revision');

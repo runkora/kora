@@ -1,24 +1,42 @@
+import { loadErrorMessage } from '@runkora/lib/load-error';
 import { permissionDirectory } from '../_services/permission-directory';
 import { getSession, isSessionValid } from '@runkora/server/session';
 import {
-  fetchGrants,
+  fetchAllGrants,
   fetchPermissionVocabulary,
   fetchEffectiveScopes,
 } from '../_services/policy-server';
 import { toScopeOption } from '@runkora/components/scope-option';
-import { fetchPATAttribution } from '@runkora/server/services/tokens-server';
+import { hasScopeCovering } from '@runkora/lib/permissions';
+import { fetchPATAttribution, fetchUsersByIDs } from '@runkora/server/services/tokens-server';
 import { resolveUserDisplayNames } from '@runkora/server/services/identity-server';
-import type {
-  PATAttributionEntry,
-  PATGrantAttribution,
-} from '@runkora/server/services/tokens-server';
+import type { PATGrantAttribution } from '@runkora/server/services/tokens-server';
 import { listSources } from '@runkora/server/triggers-client';
 import { GrantsTab } from '../_components/grants-tab';
 import type { Grant } from '../_types';
 import { SOURCE_PRINCIPAL_PREFIX } from '../_utils/grant-identity';
 import type { GrantSource } from '../_utils/grant-identity';
 
-const PAGE_LIMIT = 50;
+import { ASSIGNMENTS_PER_PAGE } from '../_utils/collection-page-size';
+
+async function grantRecipients(token: string, ids: string[], viewerScopes: string[]) {
+  if (hasScopeCovering(viewerScopes, 'identity:users:read')) {
+    const profiles = await fetchUsersByIDs(token, ids);
+    if (profiles.ok) {
+      const wanted = new Set(ids);
+      return Object.fromEntries(
+        profiles.users
+          .filter((u) => wanted.has(u.id))
+          .map((u) => [u.id, { id: u.id, display_name: u.display_name, email: u.email }]),
+      );
+    }
+  }
+  // Readers without directory access may still resolve the names of known IDs.
+  const names = await resolveUserDisplayNames(token, ids);
+  return Object.fromEntries(
+    [...names].map(([id, display_name]) => [id, { id, display_name, email: '' }]),
+  );
+}
 
 /**
  * The trigger source behind each `trigger-source:<id>` principal on the page. Reading sources
@@ -45,11 +63,7 @@ async function loadSourceAttribution(
   }
 }
 
-interface Props {
-  searchParams: Promise<{ page?: string }>;
-}
-
-export default async function GrantsPage({ searchParams }: Props) {
+export default async function GrantsPage() {
   const session = await getSession();
   if (!isSessionValid(session)) {
     return (
@@ -59,43 +73,30 @@ export default async function GrantsPage({ searchParams }: Props) {
         patAttribution={{}}
         userAttribution={{}}
         initialError="Not authenticated"
-        page={1}
-        limit={PAGE_LIMIT}
-        total={0}
+        limit={ASSIGNMENTS_PER_PAGE}
       />
     );
   }
 
-  const { page: pageParam } = await searchParams;
-  const page = Math.max(1, parseInt(pageParam ?? '1', 10) || 1);
-
   const [grantsResult, vocabResult, viewer] = await Promise.all([
-    fetchGrants(session.accessToken, session.tenantId, page, PAGE_LIMIT),
+    fetchAllGrants(session.accessToken, session.tenantId),
     fetchPermissionVocabulary(session.accessToken),
     fetchEffectiveScopes(session.accessToken),
   ]);
 
-  const grants = grantsResult.ok ? (grantsResult.data.grants ?? []) : [];
-  const total = grantsResult.ok ? (grantsResult.data.total ?? 0) : 0;
+  const grants = grantsResult.ok ? grantsResult.data : [];
   const vocabulary = vocabResult.ok ? (vocabResult.data.scopes ?? []) : [];
   const viewerScopes = viewer.ok ? (viewer.data.scopes ?? []) : undefined;
   const scopes = vocabulary.map((s) => s.scope);
   const scopeOptions = vocabulary.map(toScopeOption);
-  const error = !grantsResult.ok
-    ? grantsResult.message
-    : !vocabResult.ok
-      ? 'Failed to load available scopes. Grant creation may be unavailable.'
-      : null;
+  const error = grantsResult.ok ? null : loadErrorMessage(grantsResult.status, 'direct grants');
 
-  // Resolve PAT and HUMAN principal IDs to user profiles in parallel.
-  // With PAGE_LIMIT=50, IDs are safely under the backend's 100-ID cap.
   const patIds = grants.filter((g) => g.principal_type === 'PAT').map((g) => g.principal_id);
   const humanIds = grants.filter((g) => g.principal_type === 'HUMAN').map((g) => g.principal_id);
 
-  // Names come from the by-id lookup, which needs no directory scope (identity:users:read).
-  const [attributionResult, userNames, sourceAttribution, integrations] = await Promise.all([
+  const [attributionResult, userAttribution, sourceAttribution, integrations] = await Promise.all([
     fetchPATAttribution(session.accessToken, patIds),
-    resolveUserDisplayNames(session.accessToken, humanIds),
+    grantRecipients(session.accessToken, humanIds, viewerScopes ?? []),
     loadSourceAttribution(session.accessToken, grants),
     permissionDirectory(session.accessToken, scopes, viewerScopes ?? []),
   ]);
@@ -104,26 +105,21 @@ export default async function GrantsPage({ searchParams }: Props) {
     ? attributionResult.attribution
     : {};
 
-  const userAttribution: Record<string, PATAttributionEntry> = {};
-  for (const [id, displayName] of userNames) {
-    userAttribution[id] = { id, email: '', display_name: displayName };
-  }
-
   return (
     <GrantsTab
       initialGrants={grants}
       availableScopes={scopes}
       integrations={integrations}
-      scopesError={vocabResult.ok ? null : 'Could not load the scope vocabulary.'}
+      scopesError={
+        vocabResult.ok ? null : loadErrorMessage(vocabResult.status, 'the scope vocabulary')
+      }
       viewerScopes={viewerScopes}
       scopeOptions={scopeOptions}
       patAttribution={patAttribution}
       userAttribution={userAttribution}
       sourceAttribution={sourceAttribution}
       initialError={error}
-      page={page}
-      limit={PAGE_LIMIT}
-      total={total}
+      limit={ASSIGNMENTS_PER_PAGE}
     />
   );
 }

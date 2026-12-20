@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { StaticPermissionsProvider } from '../../_components/permissions-provider';
 import type { Grant } from '../_types';
-import { GrantDetailModal } from './grant-detail-modal';
+import { assignmentGroups } from '@runkora/components';
+import { GrantSummary, GrantDetailModal } from './grant-detail-modal';
 
 const agentId = 'spiffe://runkora.test/tenant/kora-tenant-example/agent/ci-failure-investigator';
 
@@ -16,15 +17,18 @@ const grant: Grant = {
   created_at: '2026-09-29T00:00:00Z',
 };
 
+const groups = assignmentGroups([grant, { scopes: ['agents:read'] }], []);
+
 describe('GrantDetailModal', () => {
   it('renders nothing while no grant is selected', () => {
-    render(<GrantDetailModal grant={null} identity={null} onClose={vi.fn()} />);
+    render(<GrantDetailModal groups={groups} grant={null} identity={null} onClose={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows the name, the full principal ID and every scope', () => {
     render(
       <GrantDetailModal
+        groups={groups}
         grant={grant}
         identity={{ primary: 'ci-failure-investigator', rawId: agentId }}
         onClose={vi.fn()}
@@ -35,14 +39,23 @@ describe('GrantDetailModal', () => {
     expect(screen.getByText('Agent')).toBeInTheDocument(); // the type badge beside the title
     expect(screen.queryByText('AGENT grant')).toBeNull(); // no generic subtitle
     expect(screen.getByText(agentId)).toBeInTheDocument();
-    expect(screen.getByText('Scopes (3)')).toBeInTheDocument();
-    expect(screen.getByText('github.com')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Inspect ci-failure-investigator, 3 scopes' }),
+    );
+    const panel = within(
+      screen.getByRole('dialog', { name: 'Permissions for ci-failure-investigator' }),
+    );
+    for (const scope of grant.scopes) {
+      fireEvent.change(panel.getByLabelText('Search scopes'), { target: { value: scope } });
+      expect(panel.getByText(scope)).toBeVisible();
+    }
     expect(screen.getByRole('button', { name: 'Copy principal ID' })).toBeInTheDocument();
   });
 
   it('says an agent grant is managed by its owner and links to it', () => {
     render(
       <GrantDetailModal
+        groups={groups}
         grant={grant}
         identity={{ primary: 'ci-failure-investigator', rawId: agentId }}
         onClose={vi.fn()}
@@ -56,9 +69,27 @@ describe('GrantDetailModal', () => {
     );
   });
 
+  it('identifies the grant and keeps deletion compact even with many permissions', () => {
+    const scopes = Array.from({ length: 144 }, (_, i) => 'agents:runs:agent-' + i + ':read');
+    render(
+      <GrantSummary
+        grant={{ ...grant, principal_type: 'HUMAN', principal_id: 'uid', scopes }}
+        identity={{ primary: 'Maya Chen', email: 'maya@example.test', rawId: 'uid' }}
+        groups={assignmentGroups([{ scopes }], [])}
+      />,
+    );
+    expect(screen.getByText('Maya Chen')).toBeVisible();
+    expect(screen.getByText('maya@example.test')).toBeVisible();
+    expect(screen.getByText('uid')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Copy principal ID' })).toBeVisible();
+    expect(screen.queryByText(scopes[0])).toBeNull();
+    expect(screen.getByRole('button', { name: 'Inspect Maya Chen, 144 scopes' })).toBeVisible();
+  });
+
   it('shows no managed-by section for a person', () => {
     render(
       <GrantDetailModal
+        groups={groups}
         grant={{ ...grant, principal_type: 'HUMAN', principal_id: 'abc' }}
         identity={{ primary: 'Dev', rawId: 'abc' }}
         onClose={vi.fn()}
@@ -71,6 +102,7 @@ describe('GrantDetailModal', () => {
   it('keeps inference limits out of the access review', () => {
     render(
       <GrantDetailModal
+        groups={groups}
         grant={grant}
         identity={{ primary: 'ci-failure-investigator', rawId: agentId }}
         onClose={vi.fn()}
@@ -82,19 +114,21 @@ describe('GrantDetailModal', () => {
   it('shows the email as the subtitle for a person', () => {
     render(
       <GrantDetailModal
+        groups={groups}
         grant={{ ...grant, principal_type: 'HUMAN', principal_id: 'abc' }}
         identity={{ primary: 'Dev', email: 'dev@example.com', rawId: 'abc' }}
         onClose={vi.fn()}
       />,
     );
     expect(screen.getByText('dev@example.com')).toBeInTheDocument();
-    expect(screen.getByText('Human')).toBeInTheDocument();
+    expect(screen.getByText('Person')).toBeInTheDocument();
   });
 
   it('checks a single scope on the same principal and lets an auditor find this grant', () => {
     render(
       <StaticPermissionsProvider scopes={['platform:grants:read', 'events:read']}>
         <GrantDetailModal
+          groups={groups}
           grant={{ ...grant, scopes: ['agents:read'] }}
           identity={{ primary: 'bot' }}
           onClose={vi.fn()}
@@ -120,6 +154,7 @@ describe('GrantDetailModal', () => {
     render(
       <StaticPermissionsProvider scopes={['platform:grants:read']}>
         <GrantDetailModal
+          groups={groups}
           grant={{ ...grant, principal_type: 'PAT' }}
           identity={{ primary: 'personal key' }}
           onClose={vi.fn()}
