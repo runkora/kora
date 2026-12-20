@@ -12,10 +12,12 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
+import { ScopeChipList } from '@runkora/components/scope-chip-list';
 import { AccessReview } from '@runkora/components/permissions/permission-summary';
 import { PermissionComposer } from '@runkora/components/permissions/permission-composer';
 import {
   permissionGroups,
+  coveringScope,
   resolvePermissions,
   type IntegrationInfo,
 } from '@runkora/components/permissions/permission-model';
@@ -24,6 +26,7 @@ import { plural } from '@runkora/utils';
 
 export interface AccessWizardProps {
   availableScopes: string[];
+  viewerScopes?: string[];
   integrations?: IntegrationInfo[];
   scopeOptions?: ScopeOption[];
   scopesError?: string | null;
@@ -53,6 +56,7 @@ export function AccessWizard({
   availableScopes,
   scopeOptions,
   integrations,
+  viewerScopes,
   scopesError,
   save,
   onClose,
@@ -61,19 +65,26 @@ export function AccessWizard({
   const editing = initialScopes !== undefined;
   const grant = kind === 'grant';
   const title = (editing ? 'Edit ' : 'Create ') + kind;
-  const [history, setHistory] = useState<string[][]>(() => [initialScopes ?? []]);
+  const [history, setHistory] = useState<string[][]>(() => [[...new Set(initialScopes)]]);
   const scopes = history[history.length - 1];
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   const added = scopes.filter((scope) => !initialScopes?.includes(scope));
-  const removed = initialScopes?.filter((scope) => !scopes.includes(scope)) ?? [];
-  const scopeHint = !scopes.length
-    ? 'Choose at least one permission before you continue.'
-    : editing && !added.length && !removed.length
-      ? 'Change at least one permission to continue.'
-      : undefined;
+  const removed = [...new Set(initialScopes)].filter((scope) => !scopes.includes(scope));
+  const canAssign = useMemo(() => {
+    const held = viewerScopes && new Set(viewerScopes);
+    return (scope: string) => !held || held.has(scope) || !!coveringScope(scope, held);
+  }, [viewerScopes]);
+  const outside = scopes.filter((s) => !canAssign(s));
+  const scopeHint = outside.length
+    ? 'You can only assign permissions you hold. Remove the unavailable selections or ask another administrator.'
+    : !scopes.length
+      ? 'Choose at least one permission before you continue.'
+      : editing && !added.length && !removed.length
+        ? 'Change at least one permission to continue.'
+        : undefined;
   const rail = [
     ...(editing
       ? []
@@ -113,17 +124,13 @@ export function AccessWizard({
     const extra = initialScopes?.filter((scope) => !known.has(scope)) ?? [];
     return [...vocabulary, ...extra.map((scope) => ({ scope }))];
   }, [availableScopes, initialScopes, scopeOptions, scopesError]);
-  // Policy validates the vocabulary. Qualified grant scopes need not match the key grammar.
-  const canAssign = useMemo(() => {
-    const known = new Set(options.map((o) => o.scope));
-    return (scope: string) => known.has(scope);
-  }, [options]);
   const access = useMemo(
     () => resolvePermissions(options, scopes, canAssign),
     [options, scopes, canAssign],
   );
   const groups = useMemo(() => permissionGroups(options, integrations), [options, integrations]);
-  const missing = access.all.filter((scope) => !canAssign(scope));
+  const known = new Set(options.map((o) => o.scope));
+  const missing = access.all.filter((scope) => !known.has(scope));
   const reviewGroups = missing.length
     ? permissionGroups([...options, ...missing.map((scope) => ({ scope }))], integrations)
     : groups;
@@ -220,6 +227,11 @@ export function AccessWizard({
               {scopesError}
               {editing &&
                 ` Only the ${kind}'s current scopes are listed. Required access may be missing from the preview.`}
+            </Alert>
+          )}
+          {outside.length > 0 && (
+            <Alert variant="warning">
+              <ScopeChipList scopes={outside} maxRows={1} />
             </Alert>
           )}
           {groups.length ? (

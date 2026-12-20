@@ -67,6 +67,7 @@ export const EFFECTIVE_SCOPES = [
 export const PATS: PAT[] = [
   {
     id: KEY_IDS.codeReviewer,
+    revision: 'revision-1',
     name: 'code-reviewer-ci',
     scopes: [...INFERENCE_SCOPES, 'inference:models:read'],
     created_at: ago(41 * DAY),
@@ -75,6 +76,7 @@ export const PATS: PAT[] = [
   },
   {
     id: KEY_IDS.coder,
+    revision: 'revision-2',
     name: 'coder-local-dev',
     scopes: ['inference:chat', 'agents:runs:read', 'agents:runs:write', 'mcp:github:read'],
     created_at: ago(12 * DAY),
@@ -83,6 +85,7 @@ export const PATS: PAT[] = [
   },
   {
     id: KEY_IDS.security,
+    revision: 'revision-3',
     name: 'security-reviewer-nightly',
     scopes: INFERENCE_SCOPES,
     created_at: ago(63 * DAY),
@@ -91,6 +94,7 @@ export const PATS: PAT[] = [
   },
   {
     id: KEY_IDS.evalHarness,
+    revision: 'revision-4',
     name: 'eval-harness',
     scopes: ['inference:chat'],
     created_at: ago(5 * DAY),
@@ -99,6 +103,7 @@ export const PATS: PAT[] = [
   },
   {
     id: KEY_IDS.retired,
+    revision: 'revision-5',
     name: 'coder-prototype',
     scopes: ['inference:chat', 'agents:runs:write'],
     created_at: ago(88 * DAY),
@@ -107,6 +112,7 @@ export const PATS: PAT[] = [
   },
   {
     id: KEY_IDS.expired,
+    revision: 'revision-6',
     name: 'onboarding-demo',
     scopes: ['inference:chat'],
     created_at: ago(130 * DAY),

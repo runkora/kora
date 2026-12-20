@@ -73,6 +73,8 @@ export interface EventFilters {
   principals: string[];
   /** Search text; a search pauses live updates. */
   query: string;
+  /** A resource link limits substring search results to this exact subject until the query changes. */
+  exactSubject?: boolean;
 }
 
 export const NO_FILTERS: EventFilters = {
@@ -81,7 +83,23 @@ export const NO_FILTERS: EventFilters = {
   agents: [],
   principals: [],
   query: '',
+  exactSubject: false,
 };
+
+/** Only the visible tab, search and actor filters can be seeded from a link. */
+export function eventFiltersFromLink(
+  params: Record<string, string | string[] | undefined>,
+): EventFilters {
+  const { tab, principal, q, subject } = params;
+  const resource = typeof subject === 'string' ? subject.trim() : '';
+  return {
+    ...NO_FILTERS,
+    tab: TABS.find((t) => t.value === tab)?.value ?? 'all',
+    query: resource || (typeof q === 'string' ? q.trim() : ''),
+    exactSubject: !!resource,
+    principals: typeof principal === 'string' && principal.trim() ? [principal] : [],
+  };
+}
 
 export function isFiltered(f: EventFilters): boolean {
   return (

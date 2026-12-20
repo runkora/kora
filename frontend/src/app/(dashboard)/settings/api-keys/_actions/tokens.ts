@@ -46,6 +46,13 @@ export async function updateTokenScopes(
   if (!isSessionValid(session)) {
     return { ok: false, status: 401, message: 'Unauthorized' };
   }
+  if (typeof expectedRevision !== 'string') {
+    return {
+      ok: false,
+      status: 409,
+      message: 'Refresh the page to load the latest key permissions.',
+    };
+  }
   return updatePATScopesInIdentity(session.accessToken, id, {
     scopes,
     expected_revision: expectedRevision,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { StaticPermissionsProvider } from '../../_components/permissions-provider';
 import type { Grant } from '../_types';
 import { GrantDetailModal } from './grant-detail-modal';
 
@@ -88,5 +89,44 @@ describe('GrantDetailModal', () => {
     );
     expect(screen.getByText('dev@example.com')).toBeInTheDocument();
     expect(screen.getByText('Human')).toBeInTheDocument();
+  });
+
+  it('checks a single scope on the same principal and lets an auditor find this grant', () => {
+    render(
+      <StaticPermissionsProvider scopes={['platform:grants:read', 'events:read']}>
+        <GrantDetailModal
+          grant={{ ...grant, scopes: ['agents:read'] }}
+          identity={{ primary: 'bot' }}
+          onClose={vi.fn()}
+        />
+      </StaticPermissionsProvider>,
+    );
+    const link = new URL(
+      (screen.getByRole('link', { name: 'Check access' }) as HTMLAnchorElement).href,
+    );
+    expect(link.pathname).toBe('/policy/evaluate');
+    expect(Object.fromEntries(link.searchParams)).toEqual({
+      principal_type: 'AGENT',
+      principal_id: agentId,
+      scope: 'agents:read',
+    });
+    expect(screen.getByRole('link', { name: 'Find events' })).toHaveAttribute(
+      'href',
+      '/events?tab=policy&subject=grants%2Fg1',
+    );
+  });
+
+  it('does not offer a check for a token or expose history without events access', () => {
+    render(
+      <StaticPermissionsProvider scopes={['platform:grants:read']}>
+        <GrantDetailModal
+          grant={{ ...grant, principal_type: 'PAT' }}
+          identity={{ primary: 'personal key' }}
+          onClose={vi.fn()}
+        />
+      </StaticPermissionsProvider>,
+    );
+    expect(screen.queryByRole('link', { name: 'Check access' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Find events' })).toBeNull();
   });
 });

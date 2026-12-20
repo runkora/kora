@@ -52,6 +52,14 @@ describe('Personal API keys', () => {
     fireEvent.click(button('Create key'));
     expect(screen.getByLabelText(/^Name/)).toBeVisible();
   });
+  it('points to My access when there are no assignable permissions', () => {
+    show([], []);
+    expect(screen.getByRole('link', { name: 'Review my access' })).toHaveAttribute(
+      'href',
+      '/settings/my-access',
+    );
+  });
+
   it('links to inference history explicitly and prevents editing expired or revoked keys', () => {
     show([
       key,
@@ -66,6 +74,14 @@ describe('Personal API keys', () => {
     expect(button('Edit permissions for retired')).toBeDisabled();
     fireEvent.click(button('Edit permissions for laptop-cli'));
     expect(button(/continue/i)).toBeDisabled();
+  });
+  it('blocks stale edits while allowing revocation for older list responses', () => {
+    const legacy = { ...key };
+    Reflect.deleteProperty(legacy, 'revision');
+    show([legacy]);
+    expect(button('Edit permissions for laptop-cli')).toBeDisabled();
+    expect(button('Revoke key laptop-cli')).toBeEnabled();
+    expect(screen.getByText(/Refresh the page to edit their permissions/)).toBeVisible();
   });
   it('reviews lost permissions and keeps narrower permissions covered by current access', async () => {
     vi.mocked(updateTokenScopes).mockResolvedValue({ ok: true });
@@ -85,6 +101,7 @@ describe('Personal API keys', () => {
   it('keeps revocation available when permissions fail to load, with confirmation and retry', async () => {
     vi.mocked(revokeToken).mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ ok: true });
     show([key], null);
+    expect(screen.queryByRole('link', { name: 'Review my access' })).toBeNull();
     expect(button('Create key')).toBeDisabled();
     expect(button('Edit permissions for laptop-cli')).toBeDisabled();
     fireEvent.click(button('Revoke key laptop-cli'));

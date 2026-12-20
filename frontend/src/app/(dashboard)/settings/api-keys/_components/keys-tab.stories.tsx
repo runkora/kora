@@ -1,6 +1,11 @@
 import { agentScopes, permissionExample } from '@runkora/storybook/permission-example';
 import type { Meta, StoryObj } from '@storybook/react';
-import { dashboardPage, MOCK_USER } from '@runkora/storybook/dashboard-frame';
+import {
+  dashboardPage,
+  MOCK_USER,
+  sessionRoutes,
+  ALL_NAV_SCOPES,
+} from '@runkora/storybook/dashboard-frame';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { EFFECTIVE_SCOPES, PATS } from '../../../model-gateway/_components/gateway-mock-data';
 import { KeysTab } from './keys-tab';
@@ -12,7 +17,7 @@ const meta: Meta<typeof KeysTab> = {
     layout: 'fullscreen',
     nextjs: { appDirectory: true, navigation: { pathname: APP_ROUTES.apiKeys } },
   },
-  decorators: [dashboardPage({})],
+  decorators: [dashboardPage(sessionRoutes([...ALL_NAV_SCOPES, 'events:read']))],
   args: {
     email: MOCK_USER.email,
     tokens: { ok: true, tokens: PATS },

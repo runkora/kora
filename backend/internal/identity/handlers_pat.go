@@ -193,9 +193,12 @@ func (c *Controller) handleUpdatePATScopes(w http.ResponseWriter, r *http.Reques
 		case errors.As(err, &scopeErr):
 			api.ErrorResponse(ctx, w, c.logger,
 				api.ForbiddenError(api.ErrCodeForbidden, scopeErr.Error(), map[string]any{"scopes": scopeErr.Scopes}), nil)
-		default:
+		case errors.Is(err, ErrPATGrantUnconfirmed):
 			api.ErrorResponse(ctx, w, c.logger,
 				api.InternalError(api.ErrCodeInternalError, "Could not confirm which permissions are active. If you need to remove access immediately, revoke the key and create a replacement.", nil), err)
+		default:
+			api.ErrorResponse(ctx, w, c.logger,
+				api.InternalError(api.ErrCodeInternalError, "Could not update API key permissions.", nil), err)
 		}
 		return
 	}

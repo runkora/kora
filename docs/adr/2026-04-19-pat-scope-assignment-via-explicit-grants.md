@@ -250,6 +250,7 @@ PATCH /api/v1/identity/tokens/{id}/scopes
 Authorization: Bearer <human session token>
 
 {
+  "expected_revision": "<revision from GET /api/v1/identity/tokens>",
   "scopes": ["inference:invoke"]
 }
 ```
@@ -258,7 +259,9 @@ The handler first verifies that the PAT identified by `{id}` belongs to the call
 
 Validation is otherwise identical to creation: the new scope set must be a subset of the caller's current effective scopes at update time. The full scope set is replaced (not merged) — the caller must send the complete desired scope list.
 
-The console sends the key's listed `revision` as `expected_revision`. Identity locks the key row and checks its revision before publishing a replacement grant. A stale edit receives a conflict. Existing clients may omit the revision. Identity checks the full proposed selection against the caller's current permissions on every edit.
+The console sends the key's opaque `revision` from the list response as `expected_revision`. Identity locks the key row and checks its revision before publishing a replacement grant. A stale edit receives a conflict. Existing clients may omit the revision. Identity checks the full proposed selection against the caller's current permissions on every edit.
+
+Policy can apply a replacement grant as soon as it is published for the key’s principal. Checking the revision only after publication would allow a stale edit to take effect. The bounded call to Policy can delay competing edits and revocations while Identity holds the lock.
 
 Identity releases the lock after saving the new reference, then removes the previous grant. If saving fails, Identity attempts to remove the replacement. Policy resolves every grant matching the key's principal ID. A failed cleanup can leave additional permissions active. Identity reports that failure and advises the owner to revoke and replace the key.
 

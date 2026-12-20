@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { Button, Icon } from '@runkora/hades';
+import { Button, Icon, TooltipProvider } from '@runkora/hades';
 import { PermissionHint } from './permission-hint';
 
 /**
@@ -12,13 +12,24 @@ const meta: Meta<typeof PermissionHint> = {
   title: 'App/Molecules/PermissionHint',
   component: PermissionHint,
   tags: ['autodocs'],
+  decorators: [
+    (Story) => (
+      <TooltipProvider>
+        <Story />
+      </TooltipProvider>
+    ),
+  ],
   parameters: { layout: 'padded' },
 };
 export default meta;
 type Story = StoryObj<typeof PermissionHint>;
 
 export const Denied: Story = {
-  args: { allowed: false, action: 'start runs of this agent' },
+  args: {
+    allowed: false,
+    action: 'start runs of this agent',
+    scope: 'agents:runs:release-monitor:write',
+  },
   render: (args) => (
     <PermissionHint {...args}>
       <Button size="sm" disabled={!args.allowed}>

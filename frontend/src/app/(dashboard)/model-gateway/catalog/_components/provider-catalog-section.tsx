@@ -26,7 +26,7 @@ import { fmtCost, fmtDate } from '@runkora/utils';
 import { ApiRoute } from '@runkora/lib/routing';
 import type { ProviderModel, PricingEntry } from '../_types/catalog';
 import { ProviderBadge } from './provider-badge';
-import { providerTitle } from '../_utils/catalog-constants';
+import { CATALOG_WRITE_SCOPE, providerTitle } from '../_utils/catalog-constants';
 import { useHasScope } from '../../../_components/permissions-provider';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -169,7 +169,7 @@ function PricingOverlay({
   onModelChange,
   onToggleEnabled,
 }: PricingOverlayProps) {
-  const canWrite = useHasScope('platform:catalog:write');
+  const canWrite = useHasScope(CATALOG_WRITE_SCOPE);
   const [inputOverride, setInputOverride] = useState(
     model.pricing?.override_input_cost_per_1m != null
       ? String(model.pricing.override_input_cost_per_1m)
@@ -430,7 +430,11 @@ function PricingOverlay({
             <Text size="supporting" color="muted">
               Enabled
             </Text>
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope={CATALOG_WRITE_SCOPE}
+              action="change the model catalog"
+            >
               <Toggle
                 checked={model.enabled}
                 onChange={(v) => void onToggleEnabled(model.provider, model.modelId, v)}
@@ -444,7 +448,11 @@ function PricingOverlay({
       <ModalFooter>
         <Stack direction="horizontal" gap="snug" justify="between" grow>
           {p?.has_override ? (
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope={CATALOG_WRITE_SCOPE}
+              action="change the model catalog"
+            >
               <Button
                 variant="outline"
                 size="sm"
@@ -461,7 +469,11 @@ function PricingOverlay({
             <Button variant="outline" size="sm" onClick={onClose} disabled={saving || clearing}>
               Cancel
             </Button>
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope={CATALOG_WRITE_SCOPE}
+              action="change the model catalog"
+            >
               <Button
                 variant="default"
                 size="sm"
@@ -481,7 +493,7 @@ function PricingOverlay({
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function ProviderCatalogSection({ models: initialModels }: ProviderCatalogSectionProps) {
-  const canWrite = useHasScope('platform:catalog:write');
+  const canWrite = useHasScope(CATALOG_WRITE_SCOPE);
   const [localModels, setLocalModels] = useState(initialModels);
   const [detailModel, setDetailModel] = useState<ProviderModel | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
@@ -699,7 +711,11 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
         locked: true,
         cell: (m) => (
           <Stack onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope={CATALOG_WRITE_SCOPE}
+              action="change the model catalog"
+            >
               <Toggle
                 checked={m.enabled}
                 onChange={(v) => void toggle(m.provider, m.modelId, v)}

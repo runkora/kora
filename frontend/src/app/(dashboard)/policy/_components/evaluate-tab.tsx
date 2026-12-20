@@ -1,52 +1,328 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+/** @tier 3 — Settings access lookup and hypothetical policy checks. */
+import { useMemo, useState } from 'react';
 import {
   Alert,
-  Callout,
   Badge,
   Button,
   Card,
   CardContent,
   CardHeader,
-  CardTitle,
-  Heading,
+  Icon,
   Input,
+  Modal,
+  ModalBody,
+  ModalHeader,
+  PageSectionHeader,
   Select,
   Separator,
   Stack,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Text,
-  Icon,
+  type SelectOption,
 } from '@runkora/hades';
-import type {
-  CheckResponse,
-  CheckSimulateRequest,
-  PrincipalType,
-  ScopesExplainResponse,
-} from '../_types';
+import {
+  EventHistoryLink,
+  PrincipalBadge,
+  ScopeChip,
+  ScopeChipList,
+  principalLabel,
+} from '@runkora/components';
+import { permissionGroups } from '@runkora/components/permissions/permission-model';
+import type { ScopeOption } from '@runkora/components/scope-option';
+import { scopeCovers } from '@runkora/lib/permissions';
+import { useHasScope } from '../../_components/permissions-provider';
+import type { CheckResponse, PrincipalType, ScopesExplainResponse } from '../_types';
 import { fetchPolicyScopesExplain, simulatePolicyCheck } from '../_services/policy-client';
-import { PrincipalBadge, principalLabel, ScopeChip } from '@runkora/components';
+import { UserPicker } from './user-picker';
+
+interface Principal {
+  type: Exclude<PrincipalType, 'PAT'>;
+  id: string;
+  label?: string;
+}
 
 interface EvaluateTabProps {
+  callerId: string;
+  target: Principal;
+  principals: Principal[];
+  principalHint?: string;
+  initialScope?: string;
   initialExplain: ScopesExplainResponse | null;
-  availableScopes: string[];
+  availableScopes: ScopeOption[];
   availableRoles: string[];
   initialError: string | null;
   rolesError?: string;
   scopesError?: string;
 }
 
-function parseScope(scope: string): { resourceType: string; path: string[]; action: string } {
-  const parts = scope.split(':');
-  if (parts.length < 2) return { resourceType: scope, path: [], action: '' };
-  return {
-    resourceType: parts[0],
-    path: parts.slice(1, -1),
-    action: parts[parts.length - 1],
-  };
+function identity({ type, id }: Principal) {
+  return type + ':' + id;
+}
+
+function permissionChoices(options: ScopeOption[]) {
+  const choices: SelectOption[] = [];
+  for (const group of permissionGroups(options)) {
+    for (const section of group.sections) {
+      for (const table of section.tables) {
+        for (const row of table.rows) {
+          for (const [action, entry] of Object.entries(row.cells)) {
+            const context = group.id === 'integrations' ? section.label + ' · ' : '';
+            const task = action + ' · ' + context + row.label;
+            choices.push({
+              value: entry.scope,
+              label: table.id === 'agents' ? task : entry.description || task,
+              group: group.label,
+              description: entry.scope,
+              keywords: [task, section.label, entry.description ?? ''],
+            });
+          }
+        }
+      }
+    }
+  }
+  return choices;
+}
+
+function PrincipalPicker({
+  value,
+  callerId,
+  principals,
+  onChange,
+  disabled,
+}: {
+  value: Principal;
+  callerId: string;
+  principals: Principal[];
+  onChange: (next: Principal) => void;
+  disabled: boolean;
+}) {
+  const directory = useHasScope('identity:users:read');
+  const [manual, setManual] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const choices = new Map(principals.map((person) => [identity(person), person]));
+  if (value.id && !choices.has(identity(value))) choices.set(identity(value), value);
+  const self: Principal = { type: 'HUMAN', id: callerId, label: 'My session' };
+  choices.set(identity(self), self);
+  const options: SelectOption[] = Array.from(choices.values())
+    .sort(
+      (a, b) =>
+        Number(b === self) - Number(a === self) ||
+        a.type.localeCompare(b.type) ||
+        (a.label || a.id).localeCompare(b.label || b.id),
+    )
+    .map((p) => ({
+      value: identity(p),
+      label: p.label || p.id,
+      description: p.label && p.label !== p.id ? p.id : undefined,
+      group: p === self ? 'You' : principalLabel(p.type),
+      icon: p.type === 'AGENT' ? 'bot' : p.type === 'SERVICE' ? 'zap' : 'user',
+    }));
+  return (
+    <Stack gap="snug" grow minWidth="form-field">
+      <Stack direction="horizontal" align="center" justify="between" wrap gap="tight">
+        <Text size="caption" weight="emphasis">
+          Who
+        </Text>
+        <Stack direction="horizontal" gap="tight">
+          {directory && (
+            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => setPicking(true)}>
+              Find person
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            onClick={() => {
+              setManual(!manual);
+              onChange(manual ? self : { type: value.type, id: '' });
+            }}
+          >
+            {manual ? 'Choose by name' : 'Enter ID'}
+          </Button>
+        </Stack>
+      </Stack>
+      {manual ? (
+        <Stack direction="horizontal" gap="snug">
+          <Select
+            value={value.type}
+            onValueChange={(type) => onChange({ type: type as Principal['type'], id: '' })}
+            disabled={disabled}
+            aria-label="Principal type"
+            options={(['HUMAN', 'AGENT', 'SERVICE'] as const).map((type) => ({
+              value: type,
+              label: principalLabel(type),
+            }))}
+          />
+          <Input
+            value={value.id}
+            aria-label="Principal ID"
+            placeholder="Principal ID"
+            disabled={disabled}
+            onChange={(event) => onChange({ type: value.type, id: event.target.value })}
+          />
+        </Stack>
+      ) : (
+        <Select
+          aria-label="Who"
+          value={identity(value)}
+          searchPlaceholder="Search names or IDs…"
+          onValueChange={(next) => onChange(choices.get(next)!)}
+          options={options}
+          disabled={disabled}
+        />
+      )}
+      {directory && picking && (
+        <Modal open onClose={() => setPicking(false)} size="lg">
+          <ModalHeader title="Find a person" />
+          <ModalBody>
+            <UserPicker
+              value={value.type === 'HUMAN' ? value.id : ''}
+              onChange={(id, user) => {
+                onChange({ type: 'HUMAN', id, label: user.display_name || user.email || id });
+                setPicking(false);
+                setManual(false);
+              }}
+            />
+          </ModalBody>
+        </Modal>
+      )}
+    </Stack>
+  );
+}
+
+function AccessEvidence({
+  data,
+  callerId,
+  scope,
+}: {
+  data: ScopesExplainResponse;
+  callerId: string;
+  scope: string;
+}) {
+  const human = data.principal_type === 'HUMAN';
+  const partial = human && data.principal_id !== callerId;
+  const effective = data.effective_scopes ?? [];
+  const matches = effective.filter((s) => !scope || scopeCovers(s, scope));
+  const limited = !!scope && !matches.length && effective.some((s) => scopeCovers(scope, s));
+  const sources = [
+    ...(data.from_roles ?? []).map((r) => ({
+      kind: 'role' as const,
+      id: r.role,
+      scopes: r.scopes,
+    })),
+    ...(data.from_grants ?? []).map((g) => ({
+      kind: 'grant' as const,
+      id: g.grant_id,
+      scopes: g.scopes,
+    })),
+  ]
+    .map((source) => ({
+      ...source,
+      scopes: (source.scopes ?? []).filter(
+        (s) => !scope || (limited ? scopeCovers(scope, s) : scopeCovers(s, scope)),
+      ),
+    }))
+    .filter((source) => source.scopes.length);
+  let heading = partial || !human ? 'Direct permissions' : 'Session permissions';
+  if (scope) {
+    if (matches.length) heading = 'Permission found';
+    else if (limited) heading = 'Limited access';
+    else heading = partial ? 'No direct match' : 'No match';
+  }
+  return (
+    <Card column>
+      <CardHeader
+        leadingIcon="shield-check"
+        title={heading}
+        action={<EventHistoryLink kind="principal" id={data.principal_id} />}
+      />
+      <CardContent>
+        <Stack gap="comfortable" minWidth="none" style={{ overflowWrap: 'anywhere' }}>
+          <Stack direction="horizontal" align="center" gap="snug" wrap>
+            <PrincipalBadge type={data.principal_type} />
+            <Text size="caption" mono color="muted">
+              {data.principal_id}
+            </Text>
+            {scope ? (
+              <ScopeChip scope={scope} />
+            ) : (
+              <Badge variant="secondary" size="sm">
+                {effective.length} {effective.length === 1 ? 'scope' : 'scopes'}
+              </Badge>
+            )}
+          </Stack>
+          {partial && (
+            <Alert variant="info">
+              Only direct grants are visible. Role access is unknown. Check the person’s sign-in
+              roles with your identity provider or simulate an assumed role.
+            </Alert>
+          )}
+          {!human && (
+            <Text size="supporting" color="muted">
+              Delegated runs also depend on the person who started them.
+            </Text>
+          )}
+          {!matches.length && (
+            <Text size="supporting" color="muted">
+              {limited
+                ? 'Only specific resources match. Choose a narrower permission to check an individual resource.'
+                : !scope
+                  ? 'No permissions found in this lookup.'
+                  : partial
+                    ? 'No direct grant covers this permission.'
+                    : human
+                      ? 'Review the role mappings and direct grants for your account.'
+                      : data.principal_type === 'AGENT'
+                        ? 'Review permissions on the agent.'
+                        : 'Review permissions on the trigger or its source.'}
+            </Text>
+          )}
+          {sources.map(({ kind, id, scopes }) => (
+            <Stack key={kind + id} gap="snug">
+              <Separator />
+              <Stack direction="horizontal" align="center" gap="snug" wrap>
+                <Icon
+                  name={kind === 'role' ? 'user-check' : 'shield-check'}
+                  size="sm"
+                  color="muted"
+                />
+                <Text size="supporting" weight="emphasis">
+                  {kind === 'role' ? 'Role' : 'Direct grant'} · {id}
+                </Text>
+                <EventHistoryLink kind={kind} id={id} iconLabel={'Find events for ' + id} />
+              </Stack>
+              <ScopeChipList scopes={scopes} maxRows={1} />
+            </Stack>
+          ))}
+          {matches.length > 0 && !sources.length && <ScopeChipList scopes={matches} maxRows={1} />}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+function decisionReason(reason: string) {
+  if (reason.startsWith('role:')) return 'Matched role · ' + reason.slice('role:'.length);
+  if (reason.startsWith('grant:')) return 'Matched direct grant · ' + reason.slice('grant:'.length);
+  if (reason === 'deny:no_matching_grant')
+    return 'No grant or role in this simulation covers the permission.';
+  if (reason === 'deny:delegation_required')
+    return 'This action requires delegation. A simulation has no initiating user.';
+  return reason;
 }
 
 export function EvaluateTab({
+  target,
+  callerId,
+  principals,
+  principalHint,
+  initialScope = '',
   initialExplain,
   availableScopes,
   availableRoles,
@@ -54,431 +330,211 @@ export function EvaluateTab({
   rolesError,
   scopesError,
 }: EvaluateTabProps) {
-  // ── Lookup state ────────────────────────────────────────────────────────────
-  const [lookupType, setLookupType] = useState<PrincipalType>(
-    (initialExplain?.principal_type as PrincipalType) ?? 'AGENT',
-  );
-  const [lookupId, setLookupId] = useState(initialExplain?.principal_id ?? '');
+  const choices = useMemo(() => permissionChoices(availableScopes), [availableScopes]);
+  const [actor, setActor] = useState(target);
+  const [scope, setScope] = useState(initialScope);
+  const [role, setRole] = useState('');
+  const [mode, setMode] = useState('lookup');
   const [explain, setExplain] = useState(initialExplain);
-  const [lookupError, setLookupError] = useState(initialError);
-  const [lookupLoading, setLookupLoading] = useState(false);
+  const [simulation, setSimulation] = useState<CheckResponse | null>(null);
+  const [error, setError] = useState(initialError);
+  const [busy, setBusy] = useState(false);
+  const simulate = mode === 'simulate';
+  const id = actor.id.trim();
+  const human = actor.type === 'HUMAN';
+  const known = choices.some((c) => c.value === scope);
 
-  // Only the caller's own explanation can include their live OIDC roles.
-  const ownSession =
-    explain &&
-    initialExplain &&
-    explain.principal_type === initialExplain.principal_type &&
-    explain.principal_id === initialExplain.principal_id;
-
-  // ── Simulate state ──────────────────────────────────────────────────────────
-  const [simPrincipalType, setSimPrincipalTypeRaw] = useState<PrincipalType>('AGENT');
-  const [simPrincipalId, setSimPrincipalIdRaw] = useState('');
-  const [simRole, setSimRoleRaw] = useState('');
-  const [simScope, setSimScopeRaw] = useState('');
-  const [simResult, setSimResult] = useState<CheckResponse | null>(null);
-  const [simLoading, setSimLoading] = useState(false);
-  const [simError, setSimError] = useState<string | null>(null);
-
-  // Clear stale result whenever any simulation input changes.
-  const clearSimResult = useCallback(() => {
-    setSimResult(null);
-    setSimError(null);
-  }, []);
-  const setSimPrincipalType = useCallback(
-    (v: PrincipalType) => {
-      setSimPrincipalTypeRaw(v);
-      clearSimResult();
-    },
-    [clearSimResult],
-  );
-  const setSimPrincipalId = useCallback(
-    (v: string) => {
-      setSimPrincipalIdRaw(v);
-      clearSimResult();
-    },
-    [clearSimResult],
-  );
-  const setSimRole = useCallback(
-    (v: string) => {
-      setSimRoleRaw(v);
-      clearSimResult();
-    },
-    [clearSimResult],
-  );
-  const setSimScope = useCallback(
-    (v: string) => {
-      setSimScopeRaw(v);
-      clearSimResult();
-    },
-    [clearSimResult],
-  );
-
-  const scopeGroups = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const s of availableScopes) {
-      const rt = s.split(':')[0];
-      if (!map.has(rt)) map.set(rt, []);
-      map.get(rt)!.push(s);
+  function clear() {
+    setSimulation(null);
+    setError(null);
+  }
+  async function run() {
+    clear();
+    setBusy(true);
+    try {
+      if (simulate) {
+        const parts = scope.split(':');
+        const result = await simulatePolicyCheck({
+          principal_type: actor.type,
+          principal_id: id,
+          roles: human && role ? [role] : undefined,
+          resource: { type: parts[0], path: parts.length > 2 ? parts.slice(1, -1) : undefined },
+          action: parts[parts.length - 1],
+        });
+        setSimulation(result.data);
+        setError(result.error);
+      } else {
+        setExplain(null);
+        const result = await fetchPolicyScopesExplain(actor.type, id);
+        setExplain(result.data);
+        setError(result.error);
+      }
+    } catch {
+      setError('Could not check access. Try again.');
+    } finally {
+      setBusy(false);
     }
-    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
-  }, [availableScopes]);
-
-  const handleLookup = useCallback(async () => {
-    const trimmedId = lookupId.trim();
-    if (!trimmedId) return;
-    setLookupLoading(true);
-    setLookupError(null);
-    const result = await fetchPolicyScopesExplain(lookupType, trimmedId);
-    if (result.data) {
-      setExplain(result.data);
-    } else {
-      setExplain(null);
-      setLookupError(result.error);
-    }
-    setLookupLoading(false);
-  }, [lookupType, lookupId]);
-
-  const handleSimulate = useCallback(async () => {
-    const trimmedId = simPrincipalId.trim();
-    if (!trimmedId || !simScope) return;
-    setSimLoading(true);
-    setSimError(null);
-    setSimResult(null);
-    const parsed = parseScope(simScope);
-    const body: CheckSimulateRequest = {
-      principal_type: simPrincipalType,
-      principal_id: trimmedId,
-      roles: simRole ? [simRole] : undefined,
-      resource: {
-        type: parsed.resourceType,
-        path: parsed.path.length > 0 ? parsed.path : undefined,
-      },
-      action: parsed.action,
-    };
-    const result = await simulatePolicyCheck(body);
-    if (result.data) {
-      setSimResult(result.data);
-    } else {
-      setSimError(result.error);
-    }
-    setSimLoading(false);
-  }, [simPrincipalType, simPrincipalId, simRole, simScope]);
-
+  }
   return (
     <Stack gap="comfortable">
-      <Stack gap="none">
-        <Heading variant="title">Check access</Heading>
-        <Text size="supporting" color="muted">
-          Look up permissions or simulate a scope check without changing access.
-        </Text>
-      </Stack>
-
-      {/* ── Scope Lookup ───────────────────────────────────────────────────────── */}
-      <Card column>
-        <CardHeader compact icon={<Icon name="search" />}>
-          <CardTitle>Scope lookup</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <PageSectionHeader
+        title="Check access"
+        description="Find where a permission comes from or test a policy without changing access."
+      />
+      <Tabs
+        value={mode}
+        onValueChange={(next) => {
+          setMode(next);
+          clear();
+          setRole('');
+        }}
+      >
+        <TabsList>
+          <TabsTrigger value="lookup" disabled={busy}>
+            Permission lookup
+          </TabsTrigger>
+          <TabsTrigger value="simulate" disabled={busy}>
+            Simulation
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value={mode}>
           <Stack gap="comfortable">
-            <Text size="caption" color="muted">
-              Your session includes direct grants and roles. For anyone else, copy the principal ID
-              from Direct grants. Only their direct grants are available here.
-            </Text>
-            <Stack direction="horizontal" align="end" gap="snug" wrap>
-              <Stack gap="tight" minWidth="form-field-sm">
-                <Text size="caption" weight="emphasis">
-                  Type
-                </Text>
-                <Select
-                  value={lookupType}
-                  onValueChange={(next) => {
-                    setLookupType(next as PrincipalType);
-                    setExplain(null);
-                    setLookupError(null);
-                  }}
-                  disabled={lookupLoading}
-                  aria-label="Principal type"
-                  options={(['AGENT', 'HUMAN', 'SERVICE'] as const).map((value) => ({
-                    value,
-                    label: principalLabel(value),
-                  }))}
-                />
-              </Stack>
-              <Stack gap="tight" grow minWidth="form-field">
-                <Text size="caption" weight="emphasis">
-                  Principal ID
-                </Text>
-                <Input
-                  id="scope-lookup-id"
-                  aria-label="Principal ID to look up"
-                  type="text"
-                  placeholder="Principal ID from Direct grants"
-                  value={lookupId}
-                  onChange={(e) => {
-                    setLookupId(e.target.value);
-                    setExplain(null);
-                    setLookupError(null);
-                  }}
-                  disabled={lookupLoading}
-                  compact
-                />
-              </Stack>
-              <Button size="sm" onClick={handleLookup} disabled={lookupLoading || !lookupId.trim()}>
-                {lookupLoading ? 'Looking up...' : 'Look up'}
-              </Button>
-            </Stack>
-
-            {lookupError && (
-              <Alert variant="error">
-                <Icon name="triangle-alert" color="status-error" />
-                <Text size="caption" color="status-error">
-                  {lookupError}
-                </Text>
-              </Alert>
-            )}
-
-            {explain && (
-              <Stack gap="comfortable">
-                <Stack direction="horizontal" align="center" justify="between" gap="snug">
-                  <Stack direction="horizontal" align="center" gap="snug">
-                    <PrincipalBadge type={explain.principal_type as PrincipalType} />
-                    <Text size="caption" mono color="muted">
-                      {explain.principal_id}
-                    </Text>
-                  </Stack>
-                  <Badge variant="secondary" size="sm">
-                    {explain.tenant_id}
-                  </Badge>
-                </Stack>
-
-                {explain.from_roles.length > 0 && (
-                  <Stack gap="snug">
-                    <Text size="caption" weight="emphasis" color="subtle">
-                      From roles
-                    </Text>
-                    {explain.from_roles.map((r) => (
-                      <Card key={r.role} subtle>
-                        <CardContent padded compact>
-                          <Stack gap="snug">
-                            <Stack direction="horizontal" align="center" gap="snug">
-                              <Text size="caption" mono color="accent">
-                                {r.role}
-                              </Text>
-                              <Text size="caption" color="subtle">
-                                → {r.scopes.length} {r.scopes.length === 1 ? 'scope' : 'scopes'}
-                              </Text>
-                            </Stack>
-                            <Stack direction="horizontal" gap="tight" wrap>
-                              {r.scopes.map((s) => (
-                                <ScopeChip key={s} scope={s} />
-                              ))}
-                            </Stack>
-                          </Stack>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </Stack>
-                )}
-
-                {explain.from_grants.length > 0 && (
-                  <Stack gap="snug">
-                    <Text size="caption" weight="emphasis" color="subtle">
-                      From grants
-                    </Text>
-                    {explain.from_grants.map((g) => (
-                      <Card key={g.grant_id}>
-                        <CardContent padded>
-                          <Stack gap="snug">
-                            <Text size="caption" mono color="subtle">
-                              {g.grant_id}
-                            </Text>
-                            <Stack direction="horizontal" gap="tight" wrap>
-                              {g.scopes.map((s) => (
-                                <ScopeChip key={s} scope={s} />
-                              ))}
-                            </Stack>
-                          </Stack>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </Stack>
-                )}
-
-                {(explain.from_roles.length > 0 || explain.from_grants.length > 0) && <Separator />}
-
-                <Stack gap="snug">
-                  <Text size="caption" weight="emphasis" color="subtle">
-                    {ownSession ? 'Your effective scopes' : 'Directly granted scopes'} (
-                    {explain.effective_scopes.length})
-                  </Text>
-                  {explain.effective_scopes.length === 0 ? (
-                    <Card>
-                      <CardContent padded>
-                        <Stack gap="snug" align="center" paddingBlock="spacious">
-                          <Icon name="shield-off" size="md" color="subtle" />
-                          <Text size="caption" color="muted">
-                            {ownSession
-                              ? 'No scopes found for your session.'
-                              : 'No direct grants found for this ID. Role access is unknown.'}
-                          </Text>
-                        </Stack>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Stack direction="horizontal" gap="tight" wrap>
-                      {explain.effective_scopes.map((s) => (
-                        <ScopeChip key={s} scope={s} />
-                      ))}
+            <Card column>
+              <CardContent padded>
+                <Stack gap="comfortable">
+                  <Stack direction="horizontal" gap="comfortable" align="end" wrap>
+                    <PrincipalPicker
+                      callerId={callerId}
+                      principals={principals}
+                      value={actor}
+                      disabled={busy}
+                      onChange={(next) => {
+                        setActor(next);
+                        setRole('');
+                        setExplain(null);
+                        clear();
+                      }}
+                    />
+                    <Stack gap="snug" grow minWidth="form-field">
+                      <Text size="caption" weight="emphasis">
+                        Action and resource
+                      </Text>
+                      <Select
+                        aria-label="Action and resource"
+                        searchPlaceholder="Search actions, resources or scopes…"
+                        value={scope}
+                        placeholder={simulate ? 'Choose a permission…' : 'All permissions'}
+                        onValueChange={(next) => {
+                          setScope(next);
+                          clear();
+                        }}
+                        disabled={busy || !!scopesError}
+                        options={
+                          simulate ? choices : [{ value: '', label: 'All permissions' }, ...choices]
+                        }
+                      />
                     </Stack>
+                    {simulate && human && (
+                      <Stack gap="snug" grow minWidth="form-field-sm">
+                        <Text size="caption" weight="emphasis">
+                          Assumed role
+                        </Text>
+                        <Select
+                          aria-label="Assumed role"
+                          value={role}
+                          onValueChange={(next) => {
+                            setRole(next);
+                            clear();
+                          }}
+                          disabled={busy || !!rolesError}
+                          options={[
+                            {
+                              value: '',
+                              label: id === callerId ? 'My session roles' : 'No assumed role',
+                            },
+                            ...availableRoles.map((value) => ({ value, label: value })),
+                          ]}
+                        />
+                      </Stack>
+                    )}
+                    <Button
+                      disabled={busy || !id || (simulate && (!known || !!scopesError))}
+                      onClick={run}
+                    >
+                      {busy ? 'Checking…' : simulate ? 'Run simulation' : 'Look up'}
+                    </Button>
+                  </Stack>
+                  {principalHint && (
+                    <Text size="caption" color="muted">
+                      {principalHint}
+                    </Text>
+                  )}
+                  {scopesError && <Alert variant="error">{scopesError}</Alert>}
+                  {scope && !known && !scopesError && (
+                    <Text size="caption" color="muted">
+                      This permission is missing from the scope reference. Only lookup is available
+                      for this scope.
+                    </Text>
+                  )}
+                  {simulate && human && rolesError && (
+                    <Text size="caption" color="muted">
+                      {rolesError} You can still check a permission without assuming a role.
+                    </Text>
+                  )}
+                  {simulate && (
+                    <Text size="supporting" color="muted">
+                      {human
+                        ? role
+                          ? 'This uses the selected role in place of sign-in roles. It cannot confirm membership.'
+                          : id === callerId
+                            ? 'This uses your current sign-in roles and direct grants.'
+                            : 'Only direct grants are included. Sign-in roles are unknown.'
+                        : 'Delegated runs also depend on the person who started them.'}{' '}
+                      A simulation cannot explain a past decision.
+                    </Text>
                   )}
                 </Stack>
-              </Stack>
+              </CardContent>
+            </Card>
+            {error && <Alert variant="error">{error}</Alert>}
+            {!simulate && explain && (
+              <AccessEvidence data={explain} callerId={callerId} scope={scope} />
             )}
-          </Stack>
-        </CardContent>
-      </Card>
-
-      {/* ── Policy Check ───────────────────────────────────────────────────────── */}
-      <Card column>
-        <CardHeader compact>
-          <CardTitle>Policy check</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Stack gap="comfortable">
-            <Text size="caption" color="muted">
-              Test a scope with an optional assumed role. The result cannot confirm role membership
-              or explain a past run. Delegated runs also depend on the person who started them.
-            </Text>
-
-            {/* Principal row */}
-            <Stack direction="horizontal" align="start" gap="snug" wrap>
-              <Stack gap="tight" minWidth="form-field-sm">
-                <Text size="caption" weight="emphasis">
-                  Principal type
-                </Text>
-                <Select
-                  value={simPrincipalType}
-                  disabled={simLoading}
-                  onValueChange={(next) => setSimPrincipalType(next as PrincipalType)}
-                  aria-label="Principal type"
-                  options={(['AGENT', 'HUMAN', 'SERVICE'] as const).map((value) => ({
-                    value,
-                    label: principalLabel(value),
-                  }))}
+            {simulate && simulation && (
+              <Card column>
+                <CardHeader
+                  title={simulation.allow ? 'Allowed in simulation' : 'Denied in simulation'}
+                  leadingIcon={simulation.allow ? 'check-circle' : 'x-circle'}
                 />
-              </Stack>
-              <Stack gap="tight" grow minWidth="form-field-sm">
-                <Text size="caption" weight="emphasis">
-                  Principal ID
-                </Text>
-                <Input
-                  id="sim-principal-id"
-                  aria-label="Principal ID to simulate"
-                  type="text"
-                  placeholder="Principal ID from Direct grants"
-                  value={simPrincipalId}
-                  disabled={simLoading}
-                  onChange={(e) => setSimPrincipalId(e.target.value)}
-                  compact
-                />
-              </Stack>
-            </Stack>
-
-            {rolesError && (
-              <Text size="caption" color="muted">
-                {rolesError} You can still check a scope without assuming a role.
-              </Text>
-            )}
-            {scopesError && <Alert variant="error">{scopesError}</Alert>}
-            {/* Role + scope row */}
-            <Stack direction="horizontal" align="end" gap="snug" wrap>
-              <Stack gap="tight" grow minWidth="form-field-sm">
-                <Stack direction="horizontal" align="center" gap="tight">
-                  <Text size="caption" weight="emphasis">
-                    Role
-                  </Text>
-                  <Text size="caption" color="subtle">
-                    (optional)
-                  </Text>
-                </Stack>
-                <Select
-                  value={simRole}
-                  disabled={simLoading || !!rolesError}
-                  onValueChange={setSimRole}
-                  aria-label="Role"
-                  options={[
-                    { value: '', label: 'No assumed role' },
-                    ...availableRoles.map((value) => ({ value, label: value })),
-                  ]}
-                />
-              </Stack>
-              <Stack gap="tight" grow minWidth="form-field">
-                <Text size="caption" weight="emphasis">
-                  Scope to check
-                </Text>
-                <Select
-                  value={simScope}
-                  disabled={simLoading || !!scopesError}
-                  onValueChange={setSimScope}
-                  aria-label="Scope to check"
-                  mono
-                  searchPlaceholder="Search scopes…"
-                  options={[
-                    { value: '', label: 'Select a scope…' },
-                    ...scopeGroups.flatMap(([group, scopes]) =>
-                      scopes.map((value) => ({ value, label: value, group })),
-                    ),
-                  ]}
-                />
-              </Stack>
-              <Button
-                size="sm"
-                onClick={handleSimulate}
-                disabled={simLoading || !simPrincipalId.trim() || !simScope}
-              >
-                {simLoading ? 'Checking...' : 'Run check'}
-              </Button>
-            </Stack>
-
-            {simError && (
-              <Alert variant="error">
-                <Icon name="triangle-alert" color="status-error" />
-                <Text size="caption" color="status-error">
-                  {simError}
-                </Text>
-              </Alert>
-            )}
-
-            {simResult && (
-              <Callout variant={simResult.allow ? 'success' : 'error'}>
-                <Stack gap="snug">
-                  <Stack direction="horizontal" align="center" gap="snug">
-                    {simResult.allow ? (
-                      <Icon name="check-circle" size="md" color="status-healthy" />
-                    ) : (
-                      <Icon name="x-circle" size="md" color="status-error" />
+                <CardContent>
+                  <Stack gap="snug" style={{ overflowWrap: 'anywhere' }}>
+                    <Stack direction="horizontal" gap="snug" align="center" wrap>
+                      <PrincipalBadge type={actor.type} />
+                      <Text size="caption" mono>
+                        {id}
+                      </Text>
+                      {role && (
+                        <Badge variant="secondary" size="sm">
+                          Assuming {role}
+                        </Badge>
+                      )}
+                      <ScopeChip scope={scope} />
+                    </Stack>
+                    <Text size="supporting" color="muted">
+                      {decisionReason(simulation.reason)}
+                    </Text>
+                    {!simulation.allow && (
+                      <Text size="supporting">
+                        Use Permission lookup to review the available sources for this permission.
+                      </Text>
                     )}
-                    <Text size="caption" weight="emphasis">
-                      {simResult.allow ? 'ALLOW' : 'DENY'}
-                    </Text>
                   </Stack>
-                  <Stack direction="horizontal" align="center" gap="snug" wrap>
-                    <Text size="caption" color="subtle">
-                      {principalLabel(simPrincipalType)} {simPrincipalId}
-                      {simRole ? ` as ${simRole}` : ''}
-                      {' → '}
-                    </Text>
-                    <ScopeChip scope={simScope} />
-                  </Stack>
-                  <Text size="caption" color="muted">
-                    {simResult.reason}
-                  </Text>
-                </Stack>
-              </Callout>
+                </CardContent>
+              </Card>
             )}
           </Stack>
-        </CardContent>
-      </Card>
+        </TabsContent>
+      </Tabs>
     </Stack>
   );
 }

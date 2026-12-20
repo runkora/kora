@@ -84,6 +84,10 @@ describe('ChatPage', () => {
     const field = await composer();
     expect(field).toBeDisabled();
     expect(field).toHaveAttribute('placeholder', 'You cannot start runs of Locked');
+    expect(screen.getByRole('link', { name: 'Review my access' })).toHaveAttribute(
+      'href',
+      '/settings/my-access?scope=agents%3Aruns%3Alocked%3Awrite',
+    );
   });
 
   it('starts the run and replaces the page with the run, from=chat, handing over the composer', async () => {

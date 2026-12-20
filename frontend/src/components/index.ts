@@ -6,6 +6,7 @@ export type { PrincipalBadgeProps, PrincipalType } from './principal-badge';
 export { StatusBadge } from './status-badge';
 export type { StatusBadgeProps, KoraStatus } from './status-badge';
 
+export { EventHistoryLink } from './event-history-link';
 export { GrantsPagination, type GrantPage } from './grants-pagination';
 
 /** Syntax-highlighted kora scope chip (resource:path:action). */
@@ -20,6 +21,10 @@ export { scopeColumnFilter } from './scope-column-filter';
 
 export { toScopeOption, scopeOptionsFor } from './scope-option';
 export type { ScopeOption } from './scope-option';
+export { PermissionComposer } from './permissions/permission-composer';
+export { AccessReview } from './permissions/permission-summary';
+export { permissionGroups, resolvePermissions } from './permissions/permission-model';
+export type { PermissionGroup, IntegrationInfo } from './permissions/permission-model';
 
 /**
  * Preference-backed DataTable. Requires PreferencesProvider (dashboard-scoped).
@@ -45,8 +50,13 @@ export { ConnectionCards } from './connection-cards';
 export { RUN_STATE_DISPLAY } from './run-state';
 export type { RunStateDisplay } from './run-state';
 
-/** A disabled control's tooltip naming the missing permission. */
-export { PermissionHint, permissionHintText } from './permission-hint';
+/** Permission help in a popover or inline notice, and a link to review the scope in My access. */
+export {
+  PermissionHint,
+  PermissionNotice,
+  ReviewAccessLink,
+  permissionHintText,
+} from './permission-hint';
 export type { PermissionHintProps } from './permission-hint';
 
 /** Card / list layout switch for collection pages. */

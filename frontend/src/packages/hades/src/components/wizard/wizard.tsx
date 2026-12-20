@@ -649,6 +649,7 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             (child as React.ReactElement<WizardStepProps>).props.fullPage === true)),
     );
 
+    const currentStep = !activeIsFullPage && rail?.props.steps[rail.props.current];
     const headerRail = rail?.props.placement === 'header';
     const footerEl = footer ? (footer as React.ReactElement<WizardFooterProps>) : null;
     const progressValue = footerEl
@@ -664,7 +665,17 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
     const displayProgress = activeIsFullPage ? frozenProgress : progressValue;
 
     return (
-      <Modal open={open} onClose={onClose} size="builder" dismissOnOutsideClick={false}>
+      <Modal
+        open={open}
+        onClose={onClose}
+        size="builder"
+        dismissOnOutsideClick={false}
+        accessibleDescription={
+          currentStep && rail
+            ? `Step ${rail.props.current + 1} of ${rail.props.steps.length}. ${currentStep.title}`
+            : undefined
+        }
+      >
         <ModalAccessibleTitle>{title}</ModalAccessibleTitle>
         <Stack ref={ref} data-slot="wizard" grow overflow="hidden" gap="none">
           <WizardHeader

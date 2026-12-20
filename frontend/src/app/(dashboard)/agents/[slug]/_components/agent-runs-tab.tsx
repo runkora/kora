@@ -2,6 +2,7 @@
 
 /** @tier 3 — agents/[slug]-scoped. The agent detail page's Runs tab: a list of run rows. */
 
+import { agentRunWriteScope } from '@runkora/lib/permissions';
 import { useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -89,6 +90,7 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
   };
 
   const canRun = !!agent?.canRun;
+  const runScope = agent ? agentRunWriteScope(agent.slug) : undefined;
   // The counts cover every run of the agent, not the runs a grade filter reads.
   const counts = gradeFilter ? null : stateCounts;
   const columns = useMemo<DataTableColumn<RunRow>[]>(
@@ -105,7 +107,7 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
             row={row}
             action={
               // The button keeps its width; only the icon shows, on row hover or focus.
-              <PermissionHint allowed={canRun} action="delete runs of this agent">
+              <PermissionHint allowed={canRun} scope={runScope} action="delete runs of this agent">
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -125,7 +127,7 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
         ),
       },
     ],
-    [canRun],
+    [canRun, runScope],
   );
 
   // No paddingTop on the root: Hades' TabsContent already provides the
@@ -157,7 +159,7 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
           title="No runs yet"
           description="Start your first run to execute tasks with this agent."
           action={
-            <PermissionHint allowed={!!agent?.canRun} action="start runs of this agent">
+            <PermissionHint allowed={canRun} scope={runScope} action="start runs of this agent">
               <Button onClick={onStartRun} disabled={!agent?.canRun || agent.state !== 'active'}>
                 Start your first run
               </Button>

@@ -10,6 +10,7 @@
  * Everything about one trigger, in one place.
  */
 
+import { agentRunWriteScope } from '@runkora/lib/permissions';
 import Link from 'next/link';
 import { useCallback, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -114,6 +115,7 @@ import {
   ManagedInGitBadge,
   ManagedInGitNotice,
   PermissionHint,
+  PermissionNotice,
   permissionHintText,
   useIntegrationSummaries,
 } from '@runkora/components';
@@ -716,15 +718,23 @@ function TriggerDetailModalBody({
       </ManagedInGitNotice>
     </Stack>
   ) : !canWrite ? (
-    <Alert variant="info">{permissionHintText('edit triggers')}</Alert>
+    <PermissionNotice scope="triggers:write">
+      {permissionHintText('edit triggers')}
+    </PermissionNotice>
   ) : !canRunAgent ? (
-    <Alert variant="info">
+    <PermissionNotice
+      scope={
+        trigger.agentSlug && !trigger.routing ? agentRunWriteScope(trigger.agentSlug) : undefined
+      }
+    >
       {permissionHintText("run this trigger's agent")} Its prompt, filters, schedule and on or off
       state are read only.
-    </Alert>
+    </PermissionNotice>
   ) : (
     eventLocked && (
-      <Alert variant="info">Event triggers need the events:read permission to edit.</Alert>
+      <PermissionNotice scope="events:read">
+        Event triggers need the events:read permission to edit.
+      </PermissionNotice>
     )
   );
 
@@ -896,10 +906,14 @@ function TriggerDetailModalBody({
                   sourceLocked && source !== undefined ? (
                     <ManagedInGitNotice declared={source.declared} repository={source.repository} />
                   ) : !canWrite ? (
-                    <Alert variant="info">{permissionHintText('edit triggers')}</Alert>
+                    <PermissionNotice scope="triggers:write">
+                      {permissionHintText('edit triggers')}
+                    </PermissionNotice>
                   ) : (
                     !canRunAgent && (
-                      <Alert variant="info">{permissionHintText("run this source's agents")}</Alert>
+                      <PermissionNotice>
+                        {permissionHintText("run this source's agents")}
+                      </PermissionNotice>
                     )
                   )
                 ) : managed ? (

@@ -52,11 +52,15 @@ describe('ScopeGuard', () => {
     expect(screen.getByText('Protected content')).toBeInTheDocument();
   });
 
-  it('renders the Forbidden message when the required scope is absent', () => {
+  it('renders the Access required message when the required scope is absent', () => {
     vi.mocked(useSession).mockReturnValue({ scopes: [], user: null, loaded: true });
     renderGuard('platform:grants:read');
-    expect(screen.getByText('Forbidden')).toBeInTheDocument();
-    expect(screen.getByText('You do not have permission to view this page.')).toBeInTheDocument();
+    expect(screen.getByText('Access required')).toBeInTheDocument();
+    expect(screen.getByText('platform:grants:read')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review my access' })).toHaveAttribute(
+      'href',
+      '/settings/my-access?scope=platform%3Agrants%3Aread',
+    );
   });
 
   it('does not render children when the scope is absent', () => {
@@ -72,7 +76,7 @@ describe('ScopeGuard', () => {
       loaded: true,
     });
     renderGuard('platform:grants:write');
-    expect(screen.getByText('Forbidden')).toBeInTheDocument();
+    expect(screen.getByText('Access required')).toBeInTheDocument();
     expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
   });
 

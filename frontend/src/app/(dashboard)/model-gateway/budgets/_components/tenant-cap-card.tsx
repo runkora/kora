@@ -56,7 +56,11 @@ export function TenantCapCard({ cap, declared = false }: TenantCapCardProps) {
           {declared ? (
             <ManagedInGitBadge />
           ) : (
-            <PermissionHint allowed={canWrite} action="change the tenant cap">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:budgets:write"
+              action="change the tenant cap"
+            >
               <Button
                 variant="ghost"
                 size="sm"

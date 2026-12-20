@@ -611,6 +611,10 @@ describe('permissions', () => {
     await openSection('Event filters');
     expect(screen.getByRole('switch', { name: /Ignore its own runs/ })).toBeDisabled();
     expect(screen.getByText(LOCK_NOTE)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Review my access' })).toHaveAttribute(
+      'href',
+      '/settings/my-access?scope=events%3Aread',
+    );
     await openSection('Prompt');
     expect(screen.getByLabelText('Prompt template').getAttribute('aria-disabled')).toBe('true');
     await openSection('Trigger');

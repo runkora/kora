@@ -4,6 +4,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { Card, Input, Separator, Stack, Text } from '@runkora/hades';
 import { scopeOptionsFor } from '@runkora/components/scope-option';
 import {
+  coveringScope,
   permissionGroups,
   type IntegrationInfo,
 } from '@runkora/components/permissions/permission-model';
@@ -12,7 +13,6 @@ import {
   groupIcon,
   previewLabels,
 } from '@runkora/components/permissions/permission-summary';
-import { scopeCovers } from '@runkora/lib/permissions';
 import type { PermissionSource } from './access-summary';
 
 interface Props {
@@ -28,6 +28,20 @@ export function PermissionLibrary({ scopes, entries, integrations, sources }: Pr
     () => permissionGroups(scopeOptionsFor(scopes, entries ?? []), integrations),
     [scopes, entries, integrations],
   );
+  const labelsByScope = useMemo(() => {
+    const holders = sources.map((source) => ({
+      scopes: new Set(source.scopes),
+      label: (source.kind === 'Grant' ? 'Direct grant · ' : 'Role · ') + source.name,
+    }));
+    return new Map(
+      scopes.map((scope) => [
+        scope,
+        holders
+          .filter((source) => source.scopes.has(scope) || coveringScope(scope, source.scopes))
+          .map((source) => source.label),
+      ]),
+    );
+  }, [scopes, sources]);
   const terms = search.trim().toLowerCase().split(/\s+/);
   if (!scopes.length)
     return (
@@ -41,11 +55,7 @@ export function PermissionLibrary({ scopes, entries, integrations, sources }: Pr
         table.rows.flatMap((row) =>
           Object.entries(row.cells).flatMap(([action, option]) => {
             const { scope, description } = option;
-            const labels = sources
-              .filter((source) => source.scopes.some((s) => scopeCovers(s, scope)))
-              .map(
-                (source) => (source.kind === 'Grant' ? 'Direct grant · ' : 'Role · ') + source.name,
-              );
+            const labels = labelsByScope.get(scope) ?? [];
             const name = [group.id === 'integrations' ? section.label : '', row.label, action]
               .filter(Boolean)
               .join(' · ');

@@ -131,7 +131,6 @@ export function HistoryFooter({
 }: {
   feed: Pick<EventFeed, 'hasMore' | 'loadingMore' | 'loadOlder' | 'events' | 'olderError'>;
 }) {
-  if (feed.events.length === 0) return null;
   if (feed.hasMore)
     return (
       <Stack gap="snug" align="center">
@@ -146,6 +145,7 @@ export function HistoryFooter({
         </Button>
       </Stack>
     );
+  if (feed.events.length === 0) return null;
   return (
     <Text size="caption" color="subtle" align="center">
       That is the start of the history.
@@ -170,7 +170,7 @@ export function FeedEmpty({
   filtered,
   onClearFilters,
 }: {
-  feed: Pick<EventFeed, 'error' | 'retry' | 'stream'>;
+  feed: Pick<EventFeed, 'error' | 'retry' | 'stream' | 'hasMore'>;
   filtered: boolean;
   onClearFilters: () => void;
 }) {
@@ -186,6 +186,14 @@ export function FeedEmpty({
             Try again
           </Button>
         }
+      />
+    );
+  if (feed.stream === 'search' && feed.hasMore)
+    return (
+      <EmptyState
+        icon="search-x"
+        title="No matches in the loaded events"
+        description="Load older events to keep looking."
       />
     );
   if (feed.stream === 'search')

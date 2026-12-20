@@ -20,12 +20,8 @@ export async function upsertRoleAction(
   });
 }
 
-/**
- * Creates a role, refusing a name that is already taken. The upsert behind `upsertRoleAction`
- * replaces an existing role of the same name, so this looks the name up first and fails closed:
- * it saves only on a definite "not found", never on a failed lookup. Names match exactly, as
- * they do in the policy service.
- */
+// Keep the lookup during mixed-version rollouts. Older policy services ignore
+// create_only and would overwrite an existing mapping on a blind upsert.
 export async function createRoleAction(req: UpsertRoleRequest): Promise<ActionResult<RoleEntry>> {
   const session = await getSession();
   if (!isSessionValid(session)) {

@@ -6,7 +6,7 @@ import { useListSize } from '../../_preferences/preferences-context';
 import { useMemo } from 'react';
 import { DataTable, EmptyState, Skeleton, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
-import { PROVIDER_LABEL } from '@runkora/components';
+import { PROVIDER_LABEL, ReviewAccessLink } from '@runkora/components';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { relativeTime } from '@runkora/lib/relative-time';
 import type { IntegrationMember, IntegrationProvider } from '@runkora/shared/api';
@@ -97,7 +97,8 @@ export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabPro
     return (
       <EmptyState
         icon="lock"
-        title="No access"
+        title="Access required"
+        action={<ReviewAccessLink scope="identity:users:read" />}
         description="You need permission to read people to see who linked an account."
       />
     );

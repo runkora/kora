@@ -90,7 +90,11 @@ The key builder shows required access while the grant and role wizards show only
 
 ### Decision
 
-Share permission grouping, selection, review and dependency explanations in the console. Each caller supplies its permitted vocabulary and its own save operation. Preserve explicit choices separately from policy expansion. My access uses the caller's explanation in read-only mode. Use existing lookup and simulation APIs in Check access. Label incomplete evidence and assumed roles. A simulated result cannot establish membership or replay a past decision. Link to Events for history and to My access from access denials. Keep links subject to the viewer's permissions.
+Share permission grouping, selection, review and dependency explanations in the console. Each caller supplies its permitted vocabulary and its own save operation. Preserve explicit choices separately from policy expansion.
+
+My access uses the caller's explanation in read-only mode. Use existing lookup and simulation APIs in Check access. Label incomplete evidence and assumed roles. A simulated result cannot establish membership or replay a past decision.
+
+Link to Events for history and to My access from access denials. Keep links subject to the viewer's permissions.
 
 Use conditional writes for role and personal key edits, following the existing direct grant conflict handling. Check the original selection or revision at the write boundary. Distinguish role creation from editing to avoid overwriting an existing mapping or recreating a removed one. Preserve the existing API contracts for other clients. Reject a stale console write and show how to reload. Keep the key grant replacement and cleanup under Identity.
 

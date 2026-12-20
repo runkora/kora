@@ -226,7 +226,11 @@ export function EnvironmentsPage({
         cell: (row) =>
           managedInGit(row.declared, locked) ? null : (
             <Stack direction="horizontal" gap="tight" justify="end">
-              <PermissionHint allowed={canWrite} action="edit environments">
+              <PermissionHint
+                allowed={canWrite}
+                scope="agents:environments:write"
+                action="edit environments"
+              >
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -240,7 +244,11 @@ export function EnvironmentsPage({
                   <Icon name="edit" size="2xs" />
                 </Button>
               </PermissionHint>
-              <PermissionHint allowed={canWrite} action="delete environments">
+              <PermissionHint
+                allowed={canWrite}
+                scope="agents:environments:write"
+                action="delete environments"
+              >
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -262,7 +270,11 @@ export function EnvironmentsPage({
   );
 
   const createButton = locked ? undefined : (
-    <PermissionHint allowed={canWrite} action="create environments">
+    <PermissionHint
+      allowed={canWrite}
+      scope="agents:environments:write"
+      action="create environments"
+    >
       <Button size="sm" disabled={!canWrite} onClick={() => setFormState({ environment: null })}>
         <Icon name="plus" size="xs" />
         New environment

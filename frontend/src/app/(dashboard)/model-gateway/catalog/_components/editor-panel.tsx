@@ -26,6 +26,7 @@ import {
 import type { VirtualModel, ProviderModel, Provider } from '../_types/catalog';
 import type { VirtualModel as ApiVirtualModel } from '../../_services/catalog-server';
 import { vmFullId, vmPolicyScope, vmToApiPayload, toVirtualModel } from '../_utils/catalog-api';
+import { CATALOG_WRITE_SCOPE } from '../_utils/catalog-constants';
 import { RoutesTab } from './routes-tab';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { managedInGit as isManagedInGit, writeErrorMessage } from '@runkora/lib/declarative';
@@ -51,7 +52,7 @@ export function EditorPanel({
   providers,
   apiAuthoring = true,
 }: EditorPanelProps) {
-  const canWrite = useHasScope('platform:catalog:write');
+  const canWrite = useHasScope(CATALOG_WRITE_SCOPE);
   const [draft, setDraft] = useState<VirtualModel | null>(model);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -267,7 +268,11 @@ export function EditorPanel({
       <SidePanelFooter justify="between">
         <Stack direction="horizontal" align="center" gap="snug">
           {!isNew && !managedInGit && (
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope={CATALOG_WRITE_SCOPE}
+              action="change the model catalog"
+            >
               <Button
                 variant="ghost"
                 size="sm"
@@ -279,7 +284,11 @@ export function EditorPanel({
               </Button>
             </PermissionHint>
           )}
-          <PermissionHint allowed={canWrite} action="change the model catalog">
+          <PermissionHint
+            allowed={canWrite}
+            scope={CATALOG_WRITE_SCOPE}
+            action="change the model catalog"
+          >
             <Toggle
               checked={draft.enabled}
               onChange={(v) => setDraft({ ...draft, enabled: v })}
@@ -296,7 +305,11 @@ export function EditorPanel({
             Cancel
           </Button>
           {!managedInGit && (
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope={CATALOG_WRITE_SCOPE}
+              action="change the model catalog"
+            >
               <Button onClick={() => void handleSave()} disabled={!canWrite || saving}>
                 {saving ? 'Saving…' : 'Save Changes'}
               </Button>

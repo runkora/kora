@@ -1,6 +1,10 @@
 import { permissionDirectory } from '../_services/permission-directory';
 import { getSession, isSessionValid } from '@runkora/server/session';
-import { fetchGrants, fetchVocabulary } from '../_services/policy-server';
+import {
+  fetchGrants,
+  fetchPermissionVocabulary,
+  fetchEffectiveScopes,
+} from '../_services/policy-server';
 import { toScopeOption } from '@runkora/components/scope-option';
 import { fetchPATAttribution } from '@runkora/server/services/tokens-server';
 import { resolveUserDisplayNames } from '@runkora/server/services/identity-server';
@@ -65,14 +69,16 @@ export default async function GrantsPage({ searchParams }: Props) {
   const { page: pageParam } = await searchParams;
   const page = Math.max(1, parseInt(pageParam ?? '1', 10) || 1);
 
-  const [grantsResult, vocabResult] = await Promise.all([
+  const [grantsResult, vocabResult, viewer] = await Promise.all([
     fetchGrants(session.accessToken, session.tenantId, page, PAGE_LIMIT),
-    fetchVocabulary(session.accessToken, session.tenantId),
+    fetchPermissionVocabulary(session.accessToken),
+    fetchEffectiveScopes(session.accessToken),
   ]);
 
   const grants = grantsResult.ok ? (grantsResult.data.grants ?? []) : [];
   const total = grantsResult.ok ? (grantsResult.data.total ?? 0) : 0;
   const vocabulary = vocabResult.ok ? (vocabResult.data.scopes ?? []) : [];
+  const viewerScopes = viewer.ok ? (viewer.data.scopes ?? []) : undefined;
   const scopes = vocabulary.map((s) => s.scope);
   const scopeOptions = vocabulary.map(toScopeOption);
   const error = !grantsResult.ok
@@ -91,7 +97,7 @@ export default async function GrantsPage({ searchParams }: Props) {
     fetchPATAttribution(session.accessToken, patIds),
     resolveUserDisplayNames(session.accessToken, humanIds),
     loadSourceAttribution(session.accessToken, grants),
-    permissionDirectory(session.accessToken, scopes),
+    permissionDirectory(session.accessToken, scopes, viewerScopes ?? []),
   ]);
 
   const patAttribution: Record<string, PATGrantAttribution> = attributionResult.ok
@@ -109,6 +115,7 @@ export default async function GrantsPage({ searchParams }: Props) {
       availableScopes={scopes}
       integrations={integrations}
       scopesError={vocabResult.ok ? null : 'Could not load the scope vocabulary.'}
+      viewerScopes={viewerScopes}
       scopeOptions={scopeOptions}
       patAttribution={patAttribution}
       userAttribution={userAttribution}

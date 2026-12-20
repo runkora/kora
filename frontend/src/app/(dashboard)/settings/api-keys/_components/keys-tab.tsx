@@ -16,7 +16,13 @@ import {
   Text,
   type DataTableColumn,
 } from '@runkora/hades';
-import { ScopeChipList, scopeColumnFilter, type ScopeOption } from '@runkora/components';
+import {
+  PermissionNotice,
+  ScopeChipList,
+  scopeColumnFilter,
+  type ScopeOption,
+  EventHistoryLink,
+} from '@runkora/components';
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
@@ -110,6 +116,7 @@ export function KeysTab({
   function actions(key: PAT) {
     return (
       <Stack direction="horizontal" gap="tight" align="center">
+        <EventHistoryLink kind="key" id={key.id} iconLabel={'Find events for ' + key.name} />
         <Button asChild variant="ghost" size="icon-sm">
           <Link
             href={APP_ROUTES.modelGateway.logs + '?key=' + encodeURIComponent(key.id)}
@@ -134,7 +141,7 @@ export function KeysTab({
           size="icon-sm"
           title="Edit permissions"
           aria-label={'Edit permissions for ' + key.name}
-          disabled={!canAssign || keyStatus(key) !== 'Active'}
+          disabled={!canAssign || keyStatus(key) !== 'Active' || typeof key.revision !== 'string'}
           onClick={() => setWizard({ editing: key })}
         >
           <Icon name="edit" size="2xs" />
@@ -228,7 +235,7 @@ export function KeysTab({
           sortAccessor: (key) => key.expires_at,
           cell: (key) => fmtExpiry(key.expires_at),
         },
-        { id: 'actions', header: '', gridWidth: '10rem', cell: actions },
+        { id: 'actions', header: '', gridWidth: '12rem', cell: actions },
       ];
 
   return (
@@ -250,13 +257,23 @@ export function KeysTab({
           </Text>
         )}
       </Stack>
-      {!canAssign && (
-        <Alert variant={effectiveScopes ? 'info' : 'error'}>
-          {effectiveScopes
-            ? 'You need at least one permission to create a key or edit its permissions.'
-            : 'Could not load your permissions. Reload the page to create or edit a key.'}
-        </Alert>
-      )}
+      {!canAssign &&
+        (effectiveScopes ? (
+          <PermissionNotice>
+            You need at least one permission to create a key or edit its permissions.
+          </PermissionNotice>
+        ) : (
+          <Alert variant="error">
+            Could not load your permissions. Reload the page to create or edit a key.
+          </Alert>
+        ))}
+      {canAssign &&
+        keys.some((key) => keyStatus(key) === 'Active' && typeof key.revision !== 'string') && (
+          <Alert variant="info">
+            Some keys are missing their current revision. Refresh the page to edit their
+            permissions.
+          </Alert>
+        )}
       {!tokens.ok ? (
         <Alert variant="error">{loadErrorMessage(tokens.status, 'API keys')}</Alert>
       ) : !keys.length ? (

@@ -5,6 +5,7 @@
  * Runs tab `grader`, `question` and `verdict` filter runs by grade, and on the Grades tab
  * `grader` opens that Grader. */
 
+import { agentRunWriteScope } from '@runkora/lib/permissions';
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentOverviewResponse } from '@runkora/shared/api';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -233,7 +234,11 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
             <Icon name="sliders-horizontal" size="xs" />
             Configure
           </Button>
-          <PermissionHint allowed={agent.canRun} action="start runs of this agent">
+          <PermissionHint
+            allowed={agent.canRun}
+            scope={agentRunWriteScope(agent.slug)}
+            action="start runs of this agent"
+          >
             <Button
               variant="default"
               size="sm"

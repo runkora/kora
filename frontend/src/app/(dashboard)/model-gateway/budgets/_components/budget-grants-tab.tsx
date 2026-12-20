@@ -127,7 +127,11 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
         gridWidth: '4rem',
         cell: (g) =>
           isGrantEditable(g) ? (
-            <PermissionHint allowed={canWrite} action="change grant budgets">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:budgets:write"
+              action="change grant budgets"
+            >
               <Button
                 variant="ghost"
                 size="icon-sm"

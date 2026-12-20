@@ -515,7 +515,7 @@ function ActionTable({
                             </Text>
                             {!canAssign(cell.scope) && (
                               <Text size="caption" color="muted">
-                                This scope cannot be assigned directly to a key.
+                                You cannot assign this permission directly.
                               </Text>
                             )}
                             {coveringScope(cell.scope, access) && (

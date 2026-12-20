@@ -15,6 +15,7 @@ it.each(['key-a', 'other'])('shows inference stats only for the selected key (%s
       initialPats={[
         {
           id: 'key-a',
+          revision: 'revision-1',
           name: 'laptop-cli',
           created_at: '2026-01-01',
           expires_at: '2099-01-01',

@@ -2,6 +2,7 @@
 
 /** @tier 3 — agents-scoped. One agent in the grid: identity, status, description, spend share and run controls. */
 
+import { agentRunWriteScope } from '@runkora/lib/permissions';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -124,7 +125,11 @@ export function AgentCard({
                   : 'Idle'}
             </Text>
             <Stack direction="horizontal" align="center" gap="tight">
-              <PermissionHint allowed={agent.canRun} action="start runs of this agent">
+              <PermissionHint
+                allowed={agent.canRun}
+                scope={agentRunWriteScope(agent.slug)}
+                action="start runs of this agent"
+              >
                 <Button
                   size="sm"
                   disabled={!runnable || !agent.canRun}

@@ -71,7 +71,14 @@ async function request<T>(
     // Swallow JSON parse failures on error responses — fall back to statusText.
     const errJson = await response.json().catch(() => ({}));
     const err = errJson as BackendError;
-    throw new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);
+    const hasMessage = typeof err?.message === 'string' && err.message.trim().length > 0;
+    throw new ApiError(
+      response.status,
+      err?.code ?? 'UNKNOWN',
+      hasMessage ? err.message : response.statusText,
+      undefined,
+      hasMessage,
+    );
   }
 
   // 204 No Content (and any response with an explicit empty body) has no JSON

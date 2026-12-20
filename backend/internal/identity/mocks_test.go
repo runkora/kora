@@ -408,11 +408,15 @@ func (m *mockPATRepository) GetOwnersByIDs(_ context.Context, tenantID string, i
 // ── mockPolicyClient ──────────────────────────────────────────────────────────
 
 type mockPolicyClient struct {
+	onCreateGrant  func(context.Context)
 	createGrantErr error
 	deleteGrantErr error
 }
 
-func (m *mockPolicyClient) CreateGrant(_ context.Context, _, _, _ string, _ []string, _ *clientpolicy.BudgetAssignment, _ bool) (string, error) {
+func (m *mockPolicyClient) CreateGrant(ctx context.Context, _, _, _ string, _ []string, _ *clientpolicy.BudgetAssignment, _ bool) (string, error) {
+	if m.onCreateGrant != nil {
+		m.onCreateGrant(ctx)
+	}
 	if m.createGrantErr != nil {
 		return "", m.createGrantErr
 	}

@@ -22,7 +22,7 @@ import {
   ConfirmDialog,
 } from '@runkora/hades';
 import { useBrand } from '@runkora/theme/brand-provider';
-import { SmartTable } from '@runkora/components';
+import { EventHistoryLink, SmartTable } from '@runkora/components';
 import type { DataTableColumn } from '@runkora/components';
 import type { RoleEntry } from '../_types';
 import { deleteRoleAction } from '../_actions/roles';
@@ -40,8 +40,10 @@ import { ManagedInGitBadge, ManagedInGitCallout, PermissionHint } from '@runkora
 interface RolesTabProps {
   initialRoles: RoleEntry[];
   availableScopes: string[];
-  /** The vocabulary entries behind `availableScopes`, for grouping and descriptions. */
+  /** Effective permissions of the administrator making the change. */
+  viewerScopes?: string[];
   integrations?: IntegrationInfo[];
+  /** The vocabulary entries behind `availableScopes`, for grouping and descriptions. */
   scopeOptions?: ScopeOption[];
   /** Set when the scope vocabulary failed to load. The editor shows it in place of a full picker. */
   scopesError?: string | null;
@@ -55,6 +57,7 @@ export function RolesTab({
   availableScopes,
   scopeOptions,
   integrations,
+  viewerScopes,
   scopesError = null,
   initialError,
 }: RolesTabProps) {
@@ -110,7 +113,7 @@ export function RolesTab({
   );
 
   const createButton = locked ? undefined : (
-    <PermissionHint allowed={canWrite} action="create roles">
+    <PermissionHint allowed={canWrite} scope="platform:roles:write" action="create roles">
       <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
         <Icon name="plus" />
         Create Role
@@ -222,6 +225,7 @@ export function RolesTab({
           role={editingRole ?? undefined}
           availableScopes={availableScopes}
           scopeOptions={scopeOptions}
+          viewerScopes={viewerScopes}
           integrations={integrations}
           scopesError={scopesError}
           existingRoleNames={roles.map((r) => r.role)}
@@ -296,9 +300,18 @@ function RoleCardGrid({
                       Created {fmtDate(role.created_at)}
                     </Text>
                   )}
+                  <EventHistoryLink
+                    kind="role"
+                    id={role.role}
+                    iconLabel={'Find events for ' + role.role}
+                  />
                   {editable && (
                     <>
-                      <PermissionHint allowed={canWrite} action="edit roles">
+                      <PermissionHint
+                        allowed={canWrite}
+                        scope="platform:roles:write"
+                        action="edit roles"
+                      >
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -309,7 +322,11 @@ function RoleCardGrid({
                           <Icon name="edit" size="2xs" />
                         </Button>
                       </PermissionHint>
-                      <PermissionHint allowed={canWrite} action="delete roles">
+                      <PermissionHint
+                        allowed={canWrite}
+                        scope="platform:roles:write"
+                        action="delete roles"
+                      >
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -406,40 +423,52 @@ function RoleTable({
         header: '',
         pinEnd: true,
         locked: true,
-        gridWidth: '5rem',
+        gridWidth: '7rem',
         cell: (r) => {
-          // Reserved roles and roles managed in git offer no controls at all.
-          if (r.reserved === true || managedInGit(isDeclared(r), locked)) return null;
+          if (r.reserved === true) return null;
           return (
             <Stack direction="horizontal" gap="tight">
-              <PermissionHint allowed={canWrite} action="edit roles">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={!canWrite}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEdit(r);
-                  }}
-                  aria-label="Edit role"
-                >
-                  <Icon name="edit" size="2xs" />
-                </Button>
-              </PermissionHint>
-              <PermissionHint allowed={canWrite} action="delete roles">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={!canWrite}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(r);
-                  }}
-                  aria-label="Delete role"
-                >
-                  <Icon name="trash" size="2xs" />
-                </Button>
-              </PermissionHint>
+              <EventHistoryLink kind="role" id={r.role} iconLabel={'Find events for ' + r.role} />
+              {!managedInGit(isDeclared(r), locked) && (
+                <>
+                  <PermissionHint
+                    allowed={canWrite}
+                    scope="platform:roles:write"
+                    action="edit roles"
+                  >
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={!canWrite}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEdit(r);
+                      }}
+                      aria-label="Edit role"
+                    >
+                      <Icon name="edit" size="2xs" />
+                    </Button>
+                  </PermissionHint>
+                  <PermissionHint
+                    allowed={canWrite}
+                    scope="platform:roles:write"
+                    action="delete roles"
+                  >
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={!canWrite}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(r);
+                      }}
+                      aria-label="Delete role"
+                    >
+                      <Icon name="trash" size="2xs" />
+                    </Button>
+                  </PermissionHint>
+                </>
+              )}
             </Stack>
           );
         },

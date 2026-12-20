@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
@@ -184,6 +186,16 @@ func requirePerson(span trace.Span, claims *PlatformClaims) error {
 	return nil
 }
 
+// A replacement holds the key row lock during publication. Limit how long a
+// policy call can delay a concurrent revocation.
+const patGrantPublishTimeout = 3 * time.Second
+
+// A lost or unreadable response may follow a successful grant publication.
+func grantPublicationUncertain(err error) bool {
+	var transport net.Error
+	return errors.As(err, &transport) || errors.Is(err, context.Canceled) || errors.Is(err, httpclient.ErrDecodeBody)
+}
+
 // UpdatePATScopes replaces the scope set on an existing PAT.
 // The new scopes must be a subset of the calling user's current effective scopes.
 // The PAT must belong to the calling user — returns ErrPATNotFound otherwise.
@@ -222,23 +234,30 @@ func (s *Service) UpdatePATScopes(ctx context.Context, tenantID, userID, patID s
 	// revision may publish a replacement, even briefly.
 	var newGrantID string
 	createGrant := func(ctx context.Context) (string, error) {
-		id, createErr := s.policyClient.CreateGrant(ctx, tenantID, string(token.PrincipalTypePAT), patID, req.Scopes, nil, false)
+		publishCtx, cancel := context.WithTimeout(ctx, patGrantPublishTimeout)
+		defer cancel()
+		id, createErr := s.policyClient.CreateGrant(publishCtx, tenantID, string(token.PrincipalTypePAT), patID, req.Scopes, nil, false)
 		if createErr != nil {
 			observability.RecordFailure(span, createErr, errSpanCreateNewGrantFailed)
+			if grantPublicationUncertain(createErr) {
+				return "", fmt.Errorf("%w: %w", ErrPATGrantUnconfirmed, createErr)
+			}
 			return "", fmt.Errorf("create new PAT grant: %w", createErr)
+		}
+		if id == "" {
+			return "", ErrPATGrantUnconfirmed
 		}
 		newGrantID = id
 		return id, nil
 	}
 	err = s.pats.UpdateScopes(ctx, tenantID, userID, patID, pat.revision(), req.Scopes, createGrant)
 	if err != nil {
-		if newGrantID != "" {
-			if cleanupErr := s.cleanupPATGrant(ctx, patID, newGrantID); cleanupErr != nil {
-				return cleanupErr
-			}
-		}
 		observability.RecordFailure(span, err, ErrPATUpdateFailed)
-		return fmt.Errorf("update PAT scopes: %w", err)
+		if newGrantID == "" {
+			return fmt.Errorf("update PAT scopes: %w", err)
+		}
+		cleanupErr := s.cleanupPATGrant(ctx, patID, newGrantID)
+		return errors.Join(fmt.Errorf("%w: save PAT scopes: %w", ErrPATGrantUnconfirmed, err), cleanupErr)
 	}
 	if pat.GrantID != nil {
 		if err = s.cleanupPATGrant(ctx, patID, *pat.GrantID); err != nil {

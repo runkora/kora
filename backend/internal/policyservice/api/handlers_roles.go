@@ -140,9 +140,8 @@ func (c *Controller) refuseRoleWrite(ctx context.Context, w http.ResponseWriter,
 	return declared && declarative.WriteRefusal(ctx, w, c.logger, declarative.ErrManagedByResource)
 }
 
-// authorizedRoleBudget lets a role write change the role's budget only when
-// the caller holds platform:budgets:write. A write that keeps the stored budget
-// needs only platform:roles:write. It writes the error response otherwise.
+// authorizedRoleBudget returns the budget to write, or nil to preserve the stored limit.
+// It writes an error response and returns false when the change is refused.
 func (c *Controller) authorizedRoleBudget(ctx context.Context, w http.ResponseWriter, claims *token.PlatformClaims, tenantID, role string, budget *roles.BudgetAssignment) (*roles.BudgetAssignment, bool) {
 	// Upsert preserves the current budget atomically when none is supplied.
 	// Only the separately authorized budget PATCH can clear it.

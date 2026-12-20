@@ -107,7 +107,7 @@ export interface ModelsListResponse {
  */
 export interface PAT {
   /** Opaque edit revision from Identity. */
-  revision?: string;
+  revision: string;
   id: string;
   name: string;
   scopes: string[];

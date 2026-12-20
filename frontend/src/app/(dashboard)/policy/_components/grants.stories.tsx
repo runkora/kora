@@ -19,6 +19,7 @@ import { policyParameters, withPolicy } from './policy-story-setup';
 const meta: Meta<typeof GrantsTab> = {
   title: 'Pages/Policy/Grants',
   component: GrantsTab,
+  // Storybook needs an object literal here to retain the Next.js app router mocks.
   parameters: { ...policyParameters('/policy/grants') },
   decorators: withPolicy(),
   args: {
