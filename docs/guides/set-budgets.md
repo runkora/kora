@@ -26,6 +26,7 @@ Budget changes reach the inference gateway within about 30 seconds.
 | What | Happens |
 | --- | --- |
 | A model call | Refused with `403 BUDGET_EXCEEDED`, naming the budget that was reached |
+| A model call when spend cannot be read | Refused with `503 BUDGET_UNAVAILABLE` when the tenant has a tenant cap, otherwise allowed |
 | An agent run | Stops with the state `budget_exhausted`, and its sandbox is deleted |
 | A weekly budget | Resets on Monday at 00:00 UTC |
 | A monthly budget | Resets on the 1st at 00:00 UTC |

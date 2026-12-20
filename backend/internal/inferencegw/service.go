@@ -47,7 +47,6 @@ type principal struct {
 // Auth is handled upstream by AuthMiddleware — the service reads
 // the verified principal from context, never from raw headers.
 type Service struct {
-	commitments   *commitmentLedger
 	health        routeHealth
 	policy        policy.Evaluator
 	router        *RoutingEngine
@@ -171,10 +170,13 @@ func (s *Service) ChatCompletion(
 	start := time.Now()
 
 	// ── 1. Extract principal from context ─────────────────────────────────────
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -312,11 +314,14 @@ func (s *Service) ChatCompletionStream(
 	start := time.Now()
 
 	// ── 1. Extract principal ───────────────────────────────────────────────────
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
 		span.End()
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -403,19 +408,7 @@ func (s *Service) ChatCompletionStream(
 			totalTokens = promptTokens + completionTokens
 		}
 
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectOpenAI, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
-			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectOpenAI, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
-			return
-		}
-
-		span.SetStatus(codes.Ok, "")
+		status, errorCode, details := s.streamOutcome(writeCtx, span, params.Model, streamErr)
 
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
 		uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
@@ -446,7 +439,9 @@ func (s *Service) ChatCompletionStream(
 			EffectiveOutputCostPer1M:     pricing.outputCostPer1M,
 			EffectiveCacheReadCostPer1M:  pricing.cacheReadCostPer1M,
 			EffectiveCacheWriteCostPer1M: pricing.cacheWriteCostPer1M,
-			Status:                       UsageStatusSuccess,
+			Status:                       status,
+			ErrorCode:                    storage.NullIfZero(errorCode),
+			FailureDetails:               details,
 			RetryCount:                   streamRetryCount,
 			LatencyMS:                    latencyMS,
 			CreatedAt:                    start.UTC(),
@@ -472,6 +467,22 @@ func (s *Service) ChatCompletionStream(
 // disconnected rather than an upstream provider error, so usage can be recorded
 // as canceled rather than as a provider failure.
 var errClientDisconnected = errors.New("client disconnected")
+
+// streamOutcome classifies how a stream ended. A stream that ends early still
+// records the usage the drain observed, because the provider charges for it.
+func (s *Service) streamOutcome(ctx context.Context, span trace.Span, model string, streamErr error) (UsageStatus, string, *FailureDetails) {
+	switch {
+	case streamErr == nil:
+		span.SetStatus(codes.Ok, "")
+		return UsageStatusSuccess, "", nil
+	case errors.Is(streamErr, errClientDisconnected):
+		span.SetStatus(codes.Ok, "client disconnected")
+		return UsageStatusCanceled, "CLIENT_DISCONNECTED", nil
+	}
+	observability.RecordFailure(span, streamErr, ErrProviderError)
+	s.logProviderError(ctx, model, streamErr)
+	return UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr)
+}
 
 // drainOpenAIStream forwards chunks from upstream to out, accumulating token
 // usage counts. Both the outer receive and inner forward check ctx so a
@@ -737,8 +748,6 @@ func (s *Service) writeUsage(ctx context.Context, rec InferenceUsageRecord) erro
 		rec.DelegatorPrincipalType = &delegatorType
 	}
 	s.metrics.observe(ctx, rec)
-	// The provider charge is independent of a failed usage insert.
-	s.settleMetered(ctx, rec)
 	if err := s.usage.Create(ctx, rec); err != nil {
 		return err
 	}
@@ -928,8 +937,8 @@ func (e *budgetEvalError) Unwrap() error { return e.err }
 // checkBudget evaluates the kora.budget hierarchical ceilings via the policy
 // evaluator. It reads every applicable canonical counter (principal windows,
 // role pools, tenant cap, run), then delegates the decision to OPA, which
-// denies if ANY ceiling is met. Fails open on any infrastructure error so
-// that Redis or OPA unavailability never blocks inference traffic.
+// denies if ANY ceiling is met. Fails open on an infrastructure error, except
+// that a tenant with a spending ceiling is refused when Redis spend is unreadable.
 //
 // Note: enforcement is soft — check and increment are not atomic. Concurrent
 // requests near a limit may both pass and briefly overspend before the counter
@@ -955,14 +964,23 @@ func (s *Service) checkBudget(ctx context.Context, p principal) error {
 		if errors.As(err, &evalErr) {
 			reason = evalErr.reason
 		}
+		event := "budget.fail_open"
 		if reason == reasonSpendCounter {
 			log = s.logger.Error
+			// A tenant ceiling is read from the local bundle. Without recorded spend it cannot be enforced.
+			if tb, _ := s.policy.GetTenantBudget(ctx, p.TenantID); tb != nil {
+				event = "budget.fail_closed"
+			}
 		}
-		log(ctx, "budget.fail_open",
+		log(ctx, event,
 			logging.Field{Key: "reason", Value: reason},
 			logging.Field{Key: "error", Value: err.Error()},
 			logging.Field{Key: "principal_id", Value: p.PrincipalID},
 		)
+		if event == "budget.fail_closed" {
+			observability.RecordFailure(span, err, ErrBudgetUnavailable)
+			return ErrBudgetUnavailable
+		}
 		span.RecordError(err)
 		return nil
 	}
@@ -1430,17 +1448,6 @@ func utilization(s BudgetPrincipalStatus) float64 {
 	return s.EffectiveSpendUSD / s.EffectiveLimitUSD
 }
 
-// Resolve the verified caller and initialize admission before any dispatch.
-func (s *Service) inferencePrincipal(ctx context.Context, span trace.Span) (context.Context, principal, error) {
-	p, err := principalFromClaims(ctx)
-	if err != nil {
-		observability.RecordFailure(span, err, ErrTokenParseFailed)
-		return ctx, p, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
-	}
-	setPrincipalAttributes(span, p)
-	return s.withAdmission(ctx, p), p, nil
-}
-
 // setPrincipalAttributes records the caller's type, and for an agent its slug, so
 // span metrics can split model calls per agent.
 func setPrincipalAttributes(span trace.Span, p principal) {
@@ -1607,11 +1614,6 @@ func (s *Service) writeFailedUsage(
 	failureDetails *FailureDetails,
 	latencyMS int,
 ) {
-	if errorCode == "BUDGET_EXCEEDED" && status == UsageStatusProviderError && s.commitments != nil {
-		if _, ok := s.commitments.tenants[p.TenantID]; ok {
-			status = UsageStatusBudgetExceeded
-		}
-	}
 	var errCodePtr *string
 	if errorCode != "" {
 		errCodePtr = &errorCode
@@ -1702,12 +1704,6 @@ func (s *Service) logProviderError(ctx context.Context, model string, err error)
 }
 
 func extractErrorCode(err error) string {
-	switch {
-	case errors.Is(err, ErrBudgetExceeded):
-		return "BUDGET_EXCEEDED"
-	case errors.Is(err, errCommitmentUnavailable):
-		return "COMMITMENT_UNAVAILABLE"
-	}
 	if err == nil {
 		return ""
 	}
@@ -1793,7 +1789,7 @@ func retryAttempts[T any](
 			retryCount = attempts
 			attempts++
 			requestFidelity(ctx).reset()
-			result, callErr = dispatchAttempt(ctx, s, connector, target, fn)
+			result, callErr = fn(connector, target)
 			callErr = attemptError(ctx, callErr)
 			if !streaming || callErr != nil {
 				s.health.finish(key, time.Now(), callErr)
@@ -1863,10 +1859,13 @@ func (s *Service) Embeddings(
 
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -1967,10 +1966,13 @@ func (s *Service) SystemOne(ctx context.Context, model string, body []byte, time
 
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: model}
 
@@ -2079,10 +2081,13 @@ func (s *Service) Responses(
 
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2199,11 +2204,14 @@ func (s *Service) ResponsesStream(
 	)
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
 		span.End()
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2261,19 +2269,7 @@ func (s *Service) ResponsesStream(
 		s.health.finish(healthKey(ctx, *usedTarget, CapabilityChat), time.Now(), attemptError(ctx, streamErr))
 		latencyMS := int(time.Since(start).Milliseconds())
 
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectResponses, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
-			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectResponses, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
-			return
-		}
-
-		span.SetStatus(codes.Ok, "")
+		status, errorCode, details := s.streamOutcome(writeCtx, span, params.Model, streamErr)
 
 		totalTokens := inputTokens + outputTokens
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
@@ -2305,7 +2301,9 @@ func (s *Service) ResponsesStream(
 			EffectiveOutputCostPer1M:     pricing.outputCostPer1M,
 			EffectiveCacheReadCostPer1M:  pricing.cacheReadCostPer1M,
 			EffectiveCacheWriteCostPer1M: pricing.cacheWriteCostPer1M,
-			Status:                       UsageStatusSuccess,
+			Status:                       status,
+			ErrorCode:                    storage.NullIfZero(errorCode),
+			FailureDetails:               details,
 			RetryCount:                   streamRetryCount,
 			LatencyMS:                    latencyMS,
 			CreatedAt:                    start.UTC(),
@@ -2348,10 +2346,13 @@ func drainResponsesStream(
 				sendStreamError(ctx, out, result)
 				return
 			}
-			// Extract token counts from the terminal event. Both response.completed
-			// and response.incomplete carry a fully-populated Response.Usage field.
-			if result.Event.Type == "response.completed" || result.Event.Type == "response.incomplete" {
+			// Extract token counts from the terminal event. response.completed,
+			// response.incomplete and response.failed carry Response.Usage.
+			switch result.Event.Type {
+			case "response.completed", "response.incomplete":
 				stopped = true
+				fallthrough
+			case "response.failed":
 				inputTokens = int(result.Event.Response.Usage.InputTokens)
 				outputTokens = int(result.Event.Response.Usage.OutputTokens)
 				cacheReadTokens = int(result.Event.Response.Usage.InputTokensDetails.CachedTokens)
@@ -2412,10 +2413,13 @@ func (s *Service) AnthropicMessages(
 
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2537,11 +2541,14 @@ func (s *Service) AnthropicMessagesStream(
 	)
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
 		span.End()
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2612,19 +2619,7 @@ func (s *Service) AnthropicMessagesStream(
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectAnthropic, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
-			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectAnthropic, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
-			return
-		}
-
-		span.SetStatus(codes.Ok, "")
+		status, errorCode, details := s.streamOutcome(writeCtx, span, params.Model, streamErr)
 
 		promptTokens := int(usage.InputTokens)
 		completionTokens := int(usage.OutputTokens)
@@ -2658,7 +2653,9 @@ func (s *Service) AnthropicMessagesStream(
 			EffectiveOutputCostPer1M:     pricing.outputCostPer1M,
 			EffectiveCacheReadCostPer1M:  pricing.cacheReadCostPer1M,
 			EffectiveCacheWriteCostPer1M: pricing.cacheWriteCostPer1M,
-			Status:                       UsageStatusSuccess,
+			Status:                       status,
+			ErrorCode:                    storage.NullIfZero(errorCode),
+			FailureDetails:               details,
 			RetryCount:                   streamRetryCount,
 			LatencyMS:                    latencyMS,
 			CreatedAt:                    start.UTC(),

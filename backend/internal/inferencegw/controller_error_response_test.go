@@ -122,6 +122,15 @@ func TestInferenceErrorResponse_BudgetExceeded(t *testing.T) {
 	}
 }
 
+// ErrBudgetUnavailable wraps ErrBudgetExceeded, so its case must come first.
+func TestInferenceErrorResponse_BudgetUnavailable(t *testing.T) {
+	t.Parallel()
+	resp := inferenceErrorResponse(ErrBudgetUnavailable)
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Code != "BUDGET_UNAVAILABLE" {
+		t.Errorf("response = %d %q, want 503 BUDGET_UNAVAILABLE", resp.StatusCode, resp.Code)
+	}
+}
+
 func TestInferenceErrorResponse_ConnectorClientErrorTakesPriority(t *testing.T) {
 	t.Parallel()
 	// A ConnectorError with a client-error code must resolve to its 4xx even

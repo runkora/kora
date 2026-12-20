@@ -888,26 +888,30 @@ func TestIncrementSpend_RoleCategoriesMergedForAttribution(t *testing.T) {
 	}
 }
 
-// checkBudget fails open: a counter failure logs at error, a policy failure at warn, each with its reason.
+// checkBudget fails open, except for a tenant ceiling without readable spend. A
+// counter failure logs at error, a policy failure at warn, each with its reason.
 func TestCheckBudget_FailOpenLogging(t *testing.T) {
 	tests := []struct {
-		name, level, reason string
-		eval                *stubEvaluator
-		counter             *mockSpendCounter
+		name, level, reason, event string
+		eval                       *stubEvaluator
+		counter                    *mockSpendCounter
+		want                       error
 	}{
-		{"spend counter failure", "error", "spend counter get failed", &stubEvaluator{}, &mockSpendCounter{getSpendErr: errors.New("redis down")}},
-		{"policy failure", "warn", "OPA budget check failed", &stubEvaluator{budgetErr: errors.New("OPA unavailable")}, &mockSpendCounter{}},
+		{"spend counter failure", "error", "spend counter get failed", "budget.fail_open", &stubEvaluator{}, &mockSpendCounter{getSpendErr: errors.New("redis down")}, nil},
+		{"policy failure", "warn", "OPA budget check failed", "budget.fail_open", &stubEvaluator{budgetErr: errors.New("OPA unavailable")}, &mockSpendCounter{}, nil},
+		{"tenant ceiling without spend", "error", "spend counter get failed", "budget.fail_closed",
+			&stubEvaluator{tenantBudget: &policy.TenantBudget{LimitUSD: 10, ResetCadence: "monthly"}}, &mockSpendCounter{getSpendErr: errors.New("redis down")}, ErrBudgetUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			svc := NewService(tt.eval, buildTestRouter(nil), NewNopPricingCache(), nil, tt.counter, logging.NewLoggerWithOutput(&buf))
-			if err := svc.checkBudget(ctxWithClaims(t), principal{TenantID: "tenant-1", PrincipalID: "user-1", PrincipalType: "HUMAN"}); err != nil {
-				t.Fatalf("checkBudget = %v, want nil (fail open)", err)
+			if err := svc.checkBudget(ctxWithClaims(t), principal{TenantID: "tenant-1", PrincipalID: "user-1", PrincipalType: "HUMAN"}); !errors.Is(err, tt.want) || (tt.want == nil && err != nil) {
+				t.Fatalf("checkBudget = %v, want %v", err, tt.want)
 			}
 			out := buf.String()
-			if !strings.Contains(out, `"level":"`+tt.level+`"`) || !strings.Contains(out, `"reason":"`+tt.reason+`"`) || !strings.Contains(out, "budget.fail_open") {
-				t.Errorf("log = %s, want budget.fail_open at %s with reason %q", out, tt.level, tt.reason)
+			if !strings.Contains(out, `"level":"`+tt.level+`"`) || !strings.Contains(out, `"reason":"`+tt.reason+`"`) || !strings.Contains(out, tt.event) {
+				t.Errorf("log = %s, want %s at %s with reason %q", out, tt.event, tt.level, tt.reason)
 			}
 		})
 	}
