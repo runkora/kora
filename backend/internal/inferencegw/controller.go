@@ -103,10 +103,10 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	GET    /budgets/principals    Per-principal budget status (requires platform:budgets:read)
 //	GET    /budgets/runs/{runID}  The ceiling that stopped a run (kora-agents only)
 func (c *Controller) Boot(mux *api.Mux) {
-	mux.Handle("POST /chat/completions", c.handleChatCompletions)
-	mux.Handle("POST /messages", c.handleMessages)
+	mux.Handle("POST /chat/completions", c.translation(c.handleChatCompletions))
+	mux.Handle("POST /messages", c.translation(c.handleMessages))
 	mux.Handle("POST /embeddings", c.handleEmbeddings)
-	mux.Handle("POST /responses", c.handleResponses)
+	mux.Handle("POST /responses", c.translation(c.handleResponses))
 	mux.Handle("POST /systemone", c.handleSystemOne)
 	mux.Handle("GET /models", c.handleListModels)
 	mux.Handle("GET /usage/stats", c.handleUsageStats)

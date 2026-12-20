@@ -34,6 +34,10 @@ func unsupported(field string) error {
 	return &convert.TranslationError{Message: "cannot translate " + field + " to the upstream API"}
 }
 
+func unavailable(field string) error {
+	return &convert.TranslationError{TargetSpecific: true, Message: "cannot translate " + field + " to the upstream API"}
+}
+
 type pendingCalls map[string]bool
 
 func (p pendingCalls) add(id, name string) error {
@@ -90,11 +94,11 @@ type messageOptions struct {
 func options(p *anthropic.MessageNewParams) (messageOptions, error) {
 	var o messageOptions
 	if p.TopK.Valid() {
-		return o, unsupported("top_k")
+		return o, unavailable("top_k")
 	}
 	for _, t := range p.Tools {
 		if t.OfTool == nil {
-			return o, unsupported("hosted tool")
+			return o, unavailable("hosted tool")
 		}
 	}
 	if p.Temperature.Valid() {
@@ -226,7 +230,7 @@ func appendChatUser(q *openai.ChatCompletionNewParams, m anthropic.MessageParam,
 			}
 			for _, part := range t.Content {
 				if part.OfText == nil {
-					return unsupported("non-text Chat tool result")
+					return unavailable("non-text Chat tool result")
 				}
 				result.WriteString(part.OfText.Text)
 			}
@@ -283,7 +287,7 @@ func responseTool(f shared.FunctionDefinitionParam) responses.ToolUnionParam {
 func messagesResponsesRequest(p anthropic.MessageNewParams) (responses.ResponseNewParams, error) {
 	var q responses.ResponseNewParams
 	if len(p.StopSequences) > 0 {
-		return q, unsupported("stop sequences")
+		return q, unavailable("stop sequences")
 	}
 	o, err := options(&p)
 	if err != nil {

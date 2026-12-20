@@ -32,6 +32,9 @@ func invalidReply(provider inferencegw.ProviderName, err error) error {
 }
 
 func MessagesViaChat(ctx context.Context, c chatTarget, p anthropic.MessageNewParams) (*anthropic.Message, error) {
+	if err := convert.CheckMessages(ctx, c.Name(), &p); err != nil {
+		return nil, err
+	}
 	q, err := messagesRequest(p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
@@ -106,6 +109,9 @@ func chatMessage(r *openai.ChatCompletion) (anthropic.Message, error) {
 }
 
 func MessagesViaResponses(ctx context.Context, c responsesTarget, p anthropic.MessageNewParams) (*anthropic.Message, error) {
+	if err := convert.CheckMessages(ctx, c.Name(), &p); err != nil {
+		return nil, err
+	}
 	q, err := messagesResponsesRequest(p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
@@ -163,7 +169,7 @@ func responseMessage(r *responses.Response) (anthropic.Message, error) {
 }
 
 func ChatViaResponses(ctx context.Context, c responsesTarget, p openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
-	q, err := chatRequest(p)
+	q, err := chatRequestForRoute(ctx, c, p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
 	}

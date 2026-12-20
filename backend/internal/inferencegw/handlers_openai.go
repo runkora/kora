@@ -64,6 +64,7 @@ func (c *Controller) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 	}
 
 	resp, err := c.svc.ChatCompletion(ctx, params)
+	publishLosses(ctx, w)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
 		return
@@ -88,6 +89,7 @@ func (c *Controller) handleChatCompletionsStream(
 	ctx := r.Context()
 
 	chunks, err := c.svc.ChatCompletionStream(ctx, params)
+	publishLosses(ctx, w)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
 		return

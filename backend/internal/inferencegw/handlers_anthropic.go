@@ -493,6 +493,7 @@ func (c *Controller) handleMessagesNonStreaming(
 	select {
 	case res := <-ch:
 		cancelGen()
+		publishLosses(ctx, w)
 		c.writeNonStreamingResult(ctx, w, res.msg, res.err)
 		return
 	case <-time.After(nonStreamingCommitDelay):
@@ -508,6 +509,7 @@ func (c *Controller) handleMessagesNonStreaming(
 	select {
 	case res := <-ch:
 		cancelGen()
+		publishLosses(ctx, w)
 		c.writeNonStreamingResult(ctx, w, res.msg, res.err)
 		return
 	case <-accepted:
@@ -519,6 +521,7 @@ func (c *Controller) handleMessagesNonStreaming(
 	// Anthropic-format error bodies with a 200 status (better than a timeout).
 	// Flush() implicitly sends an OK status if none has been written yet, so
 	// headers reach the client immediately without an explicit WriteHeader call.
+	publishLosses(ctx, w)
 	w.Header().Set("Content-Type", "application/json")
 	flusher, canFlush := w.(http.Flusher)
 	if canFlush {
@@ -571,6 +574,7 @@ func (c *Controller) handleMessagesStream(
 	ctx := r.Context()
 
 	events, err := c.svc.AnthropicMessagesStream(ctx, params)
+	publishLosses(ctx, w)
 	if err != nil {
 		c.writeAnthropicError(ctx, w, inferenceErrorResponse(err), err)
 		return
