@@ -17,6 +17,7 @@ cmd/inference-gateway:
   providers:
     namespace: {{ include "kora.systemNamespace" . | toJson }}
     maxDecisionTimeoutSecs: {{ .Values.inferenceGateway.maxDecisionTimeoutSecs }}
+    bufferedTimeoutSecs: {{ .Values.inferenceGateway.bufferedTimeoutSecs }}
   catalog:
     apiAuthoring: {{ .Values.inferenceGateway.catalog.apiAuthoring }}
 {{ include "kora.observabilityConfigModule" . }}

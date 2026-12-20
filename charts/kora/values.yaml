@@ -433,6 +433,11 @@ inferenceGateway:
   # with the X-Kora-Decision-Timeout header. Callers that do not set it get 15,
   # and a value below 15 acts as 15.
   maxDecisionTimeoutSecs: 60
+  # -- Most seconds a buffered upstream call may take when it reads no upstream
+  # stream. Buffered calls that read a stream use the 2 minute first-event and
+  # 90 second idle deadlines instead. Zero or less uses 300. A timed-out call
+  # fails over to the next target without retrying the same one.
+  bufferedTimeoutSecs: 300
   # Created only when replicas > 1, as for the OPA gateway.
   podDisruptionBudget:
     enabled: true

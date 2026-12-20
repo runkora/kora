@@ -34,7 +34,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 		return bridge.MessagesViaChat(ctx, c, params)
 	}
 
-	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.messageService(params.Model).NewStreaming(ctx, params), inferencegw.ProviderBedrock)
+	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, func() convert.AnthropicStream { return c.messageService(params.Model).NewStreaming(ctx, params) }, inferencegw.ProviderBedrock)
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: AnthropicMessages stream error",
 			logging.Field{Key: "error", Value: err.Error()},

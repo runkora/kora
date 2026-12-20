@@ -55,6 +55,8 @@ type Service struct {
 	budgetCounter SpendCounter
 	roleCache     *roleCache
 	logger        logging.Logger
+	// bufferedTimeout bounds a buffered attempt that reads no upstream stream.
+	bufferedTimeout time.Duration
 	// events records budget events. Nil records nothing.
 	events *storage.Pool
 	// metrics counts persisted usage. Nil records nothing.
@@ -71,14 +73,21 @@ func NewService(
 	logger logging.Logger,
 ) *Service {
 	return &Service{
-		policy:        pol,
-		router:        router,
-		pricing:       pricing,
-		usage:         usage,
-		budgetCounter: budgetCounter,
-		roleCache:     newRoleCache(roleCacheTTL),
-		logger:        logger,
+		policy:          pol,
+		router:          router,
+		pricing:         pricing,
+		usage:           usage,
+		budgetCounter:   budgetCounter,
+		roleCache:       newRoleCache(roleCacheTTL),
+		logger:          logger,
+		bufferedTimeout: DefaultBufferedTimeout,
 	}
+}
+
+// WithBufferedTimeout replaces DefaultBufferedTimeout for buffered calls.
+func (s *Service) WithBufferedTimeout(d time.Duration) *Service {
+	s.bufferedTimeout = d
+	return s
 }
 
 // ─── ListModels ───────────────────────────────────────────────────────────────
@@ -1720,9 +1729,13 @@ func retryTargets[T any](
 	targets []RouteTarget,
 	route ModelCapability,
 	logMsg string,
-	fn func(ProviderConnector, RouteTarget) (T, error),
+	fn func(context.Context, ProviderConnector, RouteTarget) (T, error),
 ) (T, *RouteTarget, int, error) {
-	return retryAttempts(ctx, s, targets, route, logMsg, false, fn)
+	return retryAttempts(ctx, s, targets, route, logMsg, false, func(c ProviderConnector, target RouteTarget) (T, error) {
+		return boundBuffered(ctx, target.Provider, s.bufferedTimeout, func(callCtx context.Context) (T, error) {
+			return fn(callCtx, c, target)
+		})
+	})
 }
 
 // A successful stream only reports its health after the drain sees the terminal event.
@@ -1819,10 +1832,10 @@ func (s *Service) callWithFailover(
 	params openai.ChatCompletionNewParams,
 ) (*OpenAIResult, *RouteTarget, int, error) {
 	return retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
-		func(c ProviderConnector, target RouteTarget) (*OpenAIResult, error) {
+		func(callCtx context.Context, c ProviderConnector, target RouteTarget) (*OpenAIResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.ChatCompletion(ctx, q)
+			return c.ChatCompletion(callCtx, q)
 		})
 }
 
@@ -1891,10 +1904,10 @@ func (s *Service) Embeddings(
 	nameModelSpan(span, "embeddings", params.Model)
 
 	resp, usedTarget, retryCount, callErr := retryTargets(ctx, s, targets, CapabilityEmbedding, "retrying after retryable provider error",
-		func(c ProviderConnector, target RouteTarget) (*openai.CreateEmbeddingResponse, error) {
+		func(callCtx context.Context, c ProviderConnector, target RouteTarget) (*openai.CreateEmbeddingResponse, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.Embeddings(ctx, q)
+			return c.Embeddings(callCtx, q)
 		})
 
 	latencyMS := int(time.Since(start).Milliseconds())
@@ -1998,8 +2011,8 @@ func (s *Service) SystemOne(ctx context.Context, model string, body []byte, time
 	nameModelSpan(span, "chat", model)
 
 	result, usedTarget, retryCount, callErr := retryTargets(ctx, s, targets, CapabilityDecision, "retrying after retryable provider error",
-		func(c ProviderConnector, target RouteTarget) (*SystemOneResult, error) {
-			return c.SystemOne(ctx, SystemOneRequest{Body: body, Model: target.ModelID, Timeout: timeout})
+		func(callCtx context.Context, c ProviderConnector, target RouteTarget) (*SystemOneResult, error) {
+			return c.SystemOne(callCtx, SystemOneRequest{Body: body, Model: target.ModelID, Timeout: timeout})
 		})
 
 	latencyMS := int(time.Since(start).Milliseconds())
@@ -2113,10 +2126,10 @@ func (s *Service) Responses(
 	nameModelSpan(span, "chat", params.Model)
 
 	result, usedTarget, retryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
-		func(c ProviderConnector, target RouteTarget) (*ResponsesResult, error) {
+		func(callCtx context.Context, c ProviderConnector, target RouteTarget) (*ResponsesResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.Responses(ctx, q)
+			return c.Responses(callCtx, q)
 		})
 
 	latencyMS := int(time.Since(start).Milliseconds())
@@ -2457,10 +2470,10 @@ func (s *Service) AnthropicMessages(
 	}
 
 	msg, usedTarget, retryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable anthropic provider error",
-		func(c ProviderConnector, target RouteTarget) (*anthropic.Message, error) {
+		func(callCtx context.Context, c ProviderConnector, target RouteTarget) (*anthropic.Message, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.AnthropicMessages(ctx, q)
+			return c.AnthropicMessages(callCtx, q)
 		})
 
 	latencyMS := int(time.Since(start).Milliseconds())

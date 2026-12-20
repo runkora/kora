@@ -12,9 +12,12 @@ import (
 const (
 	firstEventTimeout = 2 * time.Minute
 	streamIdleTimeout = 90 * time.Second
-	maxHealthEntries  = 4096
-	breakerThreshold  = 5
-	breakerCooldown   = 30 * time.Second
+	// DefaultBufferedTimeout is half the 10 minute /v1/messages request cap,
+	// so a timed-out target leaves time for one failover.
+	DefaultBufferedTimeout = 5 * time.Minute
+	maxHealthEntries       = 4096
+	breakerThreshold       = 5
+	breakerCooldown        = 30 * time.Second
 	// Allow sequential stalls to count together, even at the first-event deadline.
 	failureTTL    = 2 * firstEventTimeout
 	minBackoff    = 250 * time.Millisecond
@@ -202,6 +205,59 @@ func forwardStream[T any](ctx context.Context, in <-chan T, out chan<- T, idle t
 			}
 			t.Reset(idle)
 		}
+	}
+}
+
+// bufferedDeadline cancels a buffered attempt whose upstream stops answering.
+// The overall deadline applies until a connector opens an upstream stream.
+type bufferedDeadline struct {
+	mu    sync.Mutex
+	timer *time.Timer
+}
+
+type bufferedDeadlineKey struct{}
+
+// boundBuffered runs one buffered attempt. An expired deadline becomes a
+// non-retryable stream timeout: the next target is tried, not the same one again.
+func boundBuffered[T any](ctx context.Context, provider ProviderName, overall time.Duration, call func(context.Context) (T, error)) (T, error) {
+	attempt, cancel := context.WithCancel(ctx)
+	defer cancel()
+	d := &bufferedDeadline{timer: time.AfterFunc(overall, cancel)}
+	result, err := call(context.WithValue(attempt, bufferedDeadlineKey{}, d))
+	d.mu.Lock()
+	expired := !d.timer.Stop()
+	d.mu.Unlock()
+	// Keep an upstream rejection that lands as the deadline fires.
+	if ce, ok := errors.AsType[*ConnectorError](err); ok && ce.RequestRejected {
+		return result, err
+	}
+	if err != nil && expired && ctx.Err() == nil {
+		return result, streamTimeout(provider, false)
+	}
+	return result, err
+}
+
+// BufferedStreamOpening reports that a buffered call is about to open an
+// upstream stream. The first-event deadline replaces the overall one.
+func BufferedStreamOpening(ctx context.Context) {
+	restartDeadline(ctx, firstEventTimeout)
+}
+
+// BufferedStreamEvent reports an event on that stream and restarts the idle deadline.
+func BufferedStreamEvent(ctx context.Context) {
+	restartDeadline(ctx, streamIdleTimeout)
+}
+
+func restartDeadline(ctx context.Context, after time.Duration) {
+	d, ok := ctx.Value(bufferedDeadlineKey{}).(*bufferedDeadline)
+	if !ok {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	// A fired timer has already cancelled the attempt.
+	if d.timer.Stop() {
+		d.timer.Reset(after)
 	}
 }
 
