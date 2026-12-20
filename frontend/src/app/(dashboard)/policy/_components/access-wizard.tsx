@@ -1,7 +1,7 @@
 'use client';
 
 /** @tier 3 — Shared selection and review for direct grants and roles. */
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   Alert,
   Button,
@@ -12,12 +12,19 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
-import { ScopeReview } from '@runkora/components/scope-review';
-import { ScopePicker, type ScopeOption } from '@runkora/components';
+import { AccessReview } from '@runkora/components/permissions/permission-summary';
+import { PermissionComposer } from '@runkora/components/permissions/permission-composer';
+import {
+  permissionGroups,
+  resolvePermissions,
+  type IntegrationInfo,
+} from '@runkora/components/permissions/permission-model';
+import type { ScopeOption } from '@runkora/components/scope-option';
 import { plural } from '@runkora/utils';
 
 export interface AccessWizardProps {
   availableScopes: string[];
+  integrations?: IntegrationInfo[];
   scopeOptions?: ScopeOption[];
   scopesError?: string | null;
   onClose: () => void;
@@ -45,6 +52,7 @@ export function AccessWizard({
   resetSubject,
   availableScopes,
   scopeOptions,
+  integrations,
   scopesError,
   save,
   onClose,
@@ -53,7 +61,8 @@ export function AccessWizard({
   const editing = initialScopes !== undefined;
   const grant = kind === 'grant';
   const title = (editing ? 'Edit ' : 'Create ') + kind;
-  const [scopes, setScopes] = useState<string[]>(initialScopes ?? []);
+  const [history, setHistory] = useState<string[][]>(() => [initialScopes ?? []]);
+  const scopes = history[history.length - 1];
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -61,9 +70,9 @@ export function AccessWizard({
   const added = scopes.filter((scope) => !initialScopes?.includes(scope));
   const removed = initialScopes?.filter((scope) => !scopes.includes(scope)) ?? [];
   const scopeHint = !scopes.length
-    ? 'Choose at least one scope before you continue.'
+    ? 'Choose at least one permission before you continue.'
     : editing && !added.length && !removed.length
-      ? 'Add or remove a scope to continue.'
+      ? 'Change at least one permission to continue.'
       : undefined;
   const rail = [
     ...(editing
@@ -75,7 +84,7 @@ export function AccessWizard({
         ]),
     {
       id: 'scopes',
-      title: 'Scopes',
+      title: 'Permissions',
       sub: grant ? 'Choose what they can do' : 'Choose what it grants',
     },
     {
@@ -94,13 +103,30 @@ export function AccessWizard({
   });
 
   // Keep qualified scopes visible even when only their base scope is in the vocabulary.
-  const options = scopesError
-    ? []
-    : scopeOptions?.length
-      ? scopeOptions
-      : availableScopes.map((scope) => ({ scope }));
-  const known = new Set(options.map((option) => option.scope));
-  const extra = initialScopes?.filter((scope) => !known.has(scope)) ?? [];
+  const options = useMemo(() => {
+    const vocabulary: ScopeOption[] = scopesError
+      ? []
+      : scopeOptions?.length
+        ? scopeOptions
+        : availableScopes.map((scope) => ({ scope }));
+    const known = new Set(vocabulary.map((o) => o.scope));
+    const extra = initialScopes?.filter((scope) => !known.has(scope)) ?? [];
+    return [...vocabulary, ...extra.map((scope) => ({ scope }))];
+  }, [availableScopes, initialScopes, scopeOptions, scopesError]);
+  // Policy validates the vocabulary. Qualified grant scopes need not match the key grammar.
+  const canAssign = useMemo(() => {
+    const known = new Set(options.map((o) => o.scope));
+    return (scope: string) => known.has(scope);
+  }, [options]);
+  const access = useMemo(
+    () => resolvePermissions(options, scopes, canAssign),
+    [options, scopes, canAssign],
+  );
+  const groups = useMemo(() => permissionGroups(options, integrations), [options, integrations]);
+  const missing = access.all.filter((scope) => !canAssign(scope));
+  const reviewGroups = missing.length
+    ? permissionGroups([...options, ...missing.map((scope) => ({ scope }))], integrations)
+    : groups;
 
   async function submit() {
     setSubmitting(true);
@@ -125,12 +151,12 @@ export function AccessWizard({
   function reset() {
     steps.reset();
     resetSubject();
-    setScopes([]);
+    setHistory([[]]);
     setError(null);
     setSaved(false);
   }
 
-  const count = plural(scopes.length, 'scope', 'scopes');
+  const count = plural(scopes.length, 'selected permission', 'selected permissions');
   return (
     <Wizard
       open
@@ -141,6 +167,7 @@ export function AccessWizard({
       rail={
         <Wizard.Rail
           label={title}
+          placement="header"
           steps={rail}
           current={steps.step}
           maxVisited={steps.maxVisited}
@@ -155,7 +182,7 @@ export function AccessWizard({
           onNext={steps.next}
           nextDisabled={steps.nextDisabled}
           onSubmit={steps.isLast ? () => void submit() : undefined}
-          submitLabel={editing ? 'Save' : title}
+          submitLabel={editing ? 'Save permissions' : title}
           pendingLabel={editing ? 'Saving…' : 'Creating…'}
           pending={submitting}
         />
@@ -186,57 +213,80 @@ export function AccessWizard({
             </>
           }
         />
+      ) : steps.step === scopeStep ? (
+        <>
+          {scopesError && (
+            <Alert variant={editing ? 'warning' : 'error'}>
+              {scopesError}
+              {editing &&
+                ` Only the ${kind}'s current scopes are listed. Required access may be missing from the preview.`}
+            </Alert>
+          )}
+          {groups.length ? (
+            <PermissionComposer
+              kind={kind}
+              subject={subject}
+              detail={grant ? 'Direct grant' : 'Role mapping'}
+              canAssign={canAssign}
+              options={options}
+              groups={groups}
+              access={access}
+              selected={scopes}
+              apply={(next) => setHistory((h) => [...h.slice(-20), next])}
+              undo={history.length > 1 ? () => setHistory((h) => h.slice(0, -1)) : undefined}
+            />
+          ) : (
+            !scopesError && (
+              <Text size="supporting" color="muted">
+                No permissions available.
+              </Text>
+            )
+          )}
+        </>
       ) : (
-        <Stack grow overflowY="auto" padding="relaxed" gap="relaxed">
+        <Stack
+          grow
+          overflowY="auto"
+          padding="comfortable"
+          gap="relaxed"
+          style={{
+            overflowWrap: 'anywhere',
+            width: '100%',
+            maxWidth: '50rem',
+            marginInline: 'auto',
+          }}
+        >
           {steps.step < scopeStep ? (
             firstStep
-          ) : steps.step === scopeStep ? (
-            <SectionHeading
-              icon="shield-check"
-              title="Scopes"
-              description={
-                grant
-                  ? 'Choose what this user is allowed to do.'
-                  : 'Choose what members of this role are allowed to do.'
-              }
-            >
-              {scopesError && !editing ? (
-                <Alert variant="error">{scopesError}</Alert>
-              ) : (
-                <>
-                  {scopesError && (
-                    <Text size="caption" color="subtle">
-                      {scopesError} Only the {kind}&apos;s current scopes are listed.
-                    </Text>
-                  )}
-                  <ScopePicker
-                    options={[...options, ...extra.map((scope) => ({ scope }))]}
-                    selected={scopes}
-                    onChange={setScopes}
-                  />
-                </>
-              )}
-            </SectionHeading>
           ) : (
             <SectionHeading
               icon="rocket"
               title="Review"
               description={
                 editing
-                  ? 'Check the scope changes before saving.'
+                  ? 'Check the permission changes before saving.'
                   : `Check the details below, then create the ${kind}.`
               }
             >
               {error && <Alert variant="error">{error}</Alert>}
+              {scopesError && (
+                <Alert variant="warning">
+                  Required access may be missing because the scope vocabulary is unavailable.
+                </Alert>
+              )}
               <Wizard.ReviewStep>
                 {reviewSubject(editing ? undefined : () => steps.goTo(0))}
                 <Wizard.ReviewCard
                   icon="shield-check"
-                  title="Scopes"
+                  title="Permissions"
                   onEdit={() => steps.goTo(scopeStep)}
-                  rows={[{ label: 'Selected', value: count }]}
                 >
-                  <ScopeReview scopes={scopes} editing={editing} added={added} removed={removed} />
+                  <AccessReview
+                    groups={reviewGroups}
+                    access={access}
+                    selected={scopes}
+                    changes={editing ? { added, removed } : undefined}
+                  />
                 </Wizard.ReviewCard>
               </Wizard.ReviewStep>
             </SectionHeading>

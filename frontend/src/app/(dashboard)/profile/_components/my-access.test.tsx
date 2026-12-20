@@ -38,3 +38,29 @@ it('avoids invented denials if the breakdown is unavailable', () => {
   expect(screen.getByText(/Last known session/)).toBeVisible();
   expect(screen.queryByText('No match')).toBeNull();
 });
+
+it('finds a specific resource by source and displays all matching roles without edit controls', () => {
+  renderWithProviders(<MyAccess explain={{ ok: true, data: EXPLAIN }} />);
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search permissions' }), {
+    target: { value: 'ci-bot agent-operator' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Agents 1 scope' }));
+  expect(screen.getByText('agents:runs:ci-bot:write')).toBeVisible();
+  expect(screen.getByText('Role · platform-admin, Role · agent-operator')).toBeVisible();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+});
+
+it('distinguishes partial, exact and unrelated requests from denied actions', () => {
+  const data = { ...EXPLAIN_EMPTY, effective_scopes: ['agents:runs:ci:write'] };
+  for (const [scope, result] of [
+    ['agents:runs:write', 'Limited'],
+    ['agents:runs:ci:write', 'Granted'],
+    ['agents:runs:docs:write', 'No match'],
+  ]) {
+    const view = renderWithProviders(
+      <MyAccess explain={{ ok: true, data }} requestedScope={scope} />,
+    );
+    expect(screen.getByText(result)).toBeVisible();
+    view.unmount();
+  }
+});

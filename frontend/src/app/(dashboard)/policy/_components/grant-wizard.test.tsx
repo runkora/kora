@@ -35,7 +35,8 @@ async function pickUser() {
   fireEvent.click(await screen.findByRole('radio', { name: /Maya Chen/ }));
 }
 
-const pickScope = () => fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+const pickScope = () =>
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Read · All agents' }));
 const createButton = () => screen.getByRole('button', { name: 'Create grant' });
 
 /** Fills user and a scope, then lands on review. */
@@ -64,7 +65,9 @@ describe('GrantWizard', () => {
     const { onSaved } = renderWizard();
     await pickUser();
     next();
-    expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Choose at least one permission before you continue.'),
+    ).toBeInTheDocument();
     pickScope();
     next(); // review
     expect(screen.queryByText(/budget|spend limit/i)).toBeNull();
@@ -73,7 +76,7 @@ describe('GrantWizard', () => {
     expect(createGrantAction).toHaveBeenCalledWith({
       principal_type: 'HUMAN',
       principal_id: 'usr_1',
-      scopes: SCOPES,
+      scopes: [SCOPES[0]],
     });
     expect(await screen.findByText('Grant created')).toBeInTheDocument();
     expect(onSaved).toHaveBeenCalledTimes(1);
@@ -107,7 +110,9 @@ describe('GrantWizard', () => {
     expect(createButton()).toBeEnabled();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]!); // the scopes card
     pickScope(); // unchecks the only selection
-    expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Choose at least one permission before you continue.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
   });
 
@@ -121,7 +126,9 @@ describe('GrantWizard', () => {
     expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
     await pickUser();
     next();
-    expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Choose at least one permission before you continue.'),
+    ).toBeInTheDocument();
     pickScope();
     next();
     fireEvent.click(createButton());
@@ -151,7 +158,7 @@ describe('GrantWizard', () => {
       renderWizard();
       await pickUser();
       next();
-      expect(banner()).toHaveTextContent('Choose at least one scope before you continue.');
+      expect(banner()).toHaveTextContent('Choose at least one permission before you continue.');
       pickScope();
       expect(banner()).toBeNull();
     });
@@ -166,4 +173,32 @@ describe('GrantWizard', () => {
       expect(banner()).toBeNull();
     });
   });
+});
+
+it('keeps a qualified grant editable when the vocabulary only lists its family', () => {
+  const qualified = 'egress:api.example.com:connect';
+  render(
+    <TooltipProvider>
+      <GrantWizard
+        availableScopes={['egress:connect']}
+        grant={{
+          id: 'g1',
+          tenant_id: 'tenant',
+          principal_type: 'HUMAN',
+          principal_id: 'u1',
+          scopes: [qualified, 'egress:connect'],
+          created_at: '',
+        }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </TooltipProvider>,
+  );
+  const cell = screen.getByRole('checkbox', { name: /Api.example.com/ });
+  expect(cell).toBeChecked();
+  fireEvent.click(cell);
+  expect(cell).toBeEnabled();
+  next();
+  expect(screen.getByText('Removed')).toBeVisible();
+  expect(screen.getByText('These permissions will still apply.')).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { agentScopes, permissionExample } from '@runkora/storybook/permission-example';
 import type { Meta, StoryObj } from '@storybook/react';
 import { dashboardPage, MOCK_USER } from '@runkora/storybook/dashboard-frame';
 import { APP_ROUTES } from '@runkora/lib/routing';
@@ -29,55 +30,6 @@ export const Unavailable: Story = {
 };
 export const PermissionsUnavailable: Story = { args: { effectiveScopes: null } };
 
-const teams = ['release', 'billing', 'security', 'platform', 'support', 'data'];
-const jobs = [
-  'auditor',
-  'build-monitor',
-  'change-reviewer',
-  'coordinator',
-  'dependency-check',
-  'incident-triage',
-  'notes-writer',
-  'pipeline-watch',
-  'qa-assistant',
-  'risk-analyst',
-  'rollout-monitor',
-  'test-runner',
-];
-const agentScopes = teams.flatMap((team) =>
-  jobs.flatMap((job) => {
-    const slug = team + '-' + job;
-    return [
-      'agents:types:' + slug + ':read',
-      'agents:runs:' + slug + ':read',
-      'agents:runs:' + slug + ':write',
-    ];
-  }),
-);
-const metadata = 'connection:github:metadata:read';
-const github = ['issues:read', 'pulls:read', 'pulls:write', 'ci:read'].map(
-  (s) => 'connection:github:' + s,
-);
-const tool = 'mcp:github:review_pull_request:use';
-const scopes = [
-  ...agentScopes,
-  metadata,
-  ...github,
-  tool,
-  'mcp:github:list_issues:use',
-  'connection:github:read',
-  'connection:slack:channels:read',
-  'connection:slack:messages:write',
-  'mcp:slack:send_message:use',
-  'connection:billing:invoices:read',
-  'mcp:search:find_documents:use',
-  'egress:internal:connect',
-  'trigger:fire',
-  'triggers:read',
-  'platform:integrations:read',
-  ...EFFECTIVE_SCOPES.filter((s) => !/^(connection|mcp|egress):/.test(s)),
-];
-
 export const ManyPermissions: Story = {
   args: {
     tokens: {
@@ -93,33 +45,8 @@ export const ManyPermissions: Story = {
         ...PATS.slice(1),
       ],
     },
-    integrations: [
-      {
-        name: 'github',
-        provider: 'github',
-        display_name: 'runkora',
-        connection: 'github',
-        mcp_server: 'github',
-      },
-      {
-        name: 'slack',
-        provider: 'slack',
-        display_name: 'Engineering',
-        connection: 'slack',
-        mcp_server: 'slack',
-      },
-    ],
-    effectiveScopes: scopes,
-    scopeOptions: scopes.map((scope) => ({
-      scope,
-      requires:
-        scope === tool
-          ? ['connection:github:pulls:write']
-          : scope === 'mcp:github:list_issues:use'
-            ? ['connection:github:issues:read']
-            : github.includes(scope)
-              ? [metadata]
-              : undefined,
-    })),
+    integrations: permissionExample.integrations,
+    scopeOptions: permissionExample.scopeOptions,
+    effectiveScopes: permissionExample.availableScopes,
   },
 };

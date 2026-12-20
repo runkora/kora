@@ -24,7 +24,7 @@ import type { ListPATsResult } from '@runkora/server/services/identity-server';
 import type { PAT } from '@runkora/shared/api';
 import { fmtExpiry, isExpired } from '@runkora/utils';
 import { revokeToken } from '../_actions/tokens';
-import type { IntegrationInfo } from './permission-model';
+import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
 import { ApiKeyWizard } from './api-key-wizard';
 
 interface KeysTabProps {

@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — Filter and inspect the resources and actions available to a personal key. */
+/** @tier 2 — Shared permission selection and review. Used by: API keys, direct grants and roles. */
 import { Fragment, useState } from 'react';
 import {
   Button,
@@ -27,7 +27,6 @@ import {
 import { ProviderLogo } from '@runkora/components/provider-logo';
 import { ScopeNames } from './permission-changes';
 import {
-  assignable,
   coveringScope,
   type PermissionGroup,
   type PermissionTable,
@@ -41,6 +40,7 @@ interface Props {
   requiredBy: Map<string, string[]>;
   compact: boolean;
   initialSelected: boolean;
+  canAssign: (scope: string) => boolean;
   apply: (next: string[]) => void;
 }
 
@@ -329,6 +329,7 @@ function ActionTable({
   requiredBy,
   compact,
   apply,
+  canAssign,
 }: TableProps) {
   const [expanded, setExpanded] = useState<string>();
   const explicit = new Set(selected);
@@ -341,7 +342,7 @@ function ActionTable({
     // requirement, clear a locked selection or modify a filtered-out row.
     const names = rows.flatMap((row) => {
       const scope = row.cells[action]?.scope;
-      return scope && !requiredBy.has(scope) && assignable(scope) ? [scope] : [];
+      return scope && !requiredBy.has(scope) && canAssign(scope) ? [scope] : [];
     });
     const count = names.filter((name) => explicit.has(name)).length;
     const checked = count > 0 && count === names.length;
@@ -480,7 +481,7 @@ function ActionTable({
                             }
                             checked={access.has(cell.scope)}
                             disabled={
-                              !!reasons || (!assignable(cell.scope) && !explicit.has(cell.scope))
+                              !!reasons || (!canAssign(cell.scope) && !explicit.has(cell.scope))
                             }
                             onChange={() => toggle(cell.scope)}
                           />
@@ -512,7 +513,7 @@ function ActionTable({
                             <Text size="caption" mono>
                               {cell.scope}
                             </Text>
-                            {!assignable(cell.scope) && (
+                            {!canAssign(cell.scope) && (
                               <Text size="caption" color="muted">
                                 This scope cannot be assigned directly to a key.
                               </Text>
@@ -534,7 +535,7 @@ function ActionTable({
                                 </Text>
                                 <ScopeNames names={reasons} />
                                 <Checkbox
-                                  disabled={!assignable(cell.scope) && !explicit.has(cell.scope)}
+                                  disabled={!canAssign(cell.scope) && !explicit.has(cell.scope)}
                                   checked={explicit.has(cell.scope)}
                                   onChange={() => toggle(cell.scope)}
                                 >

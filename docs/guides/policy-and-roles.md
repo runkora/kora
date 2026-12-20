@@ -154,6 +154,10 @@ PUT /api/v1/policy/roles
 
 The `scopes` list replaces the role's scopes in full. Every scope must be in the vocabulary. A repository-qualified connection scope such as `connection:github-example-org:issues:kora:write` is accepted when its unqualified base is registered. A role accepts `egress:connect` and rejects per-host (`egress:<host>:connect`) and connector egress scopes. Those scopes belong in agent grants.
 
+**Set a limit before first use**
+
+Settings saves access separately from Model Gateway → Budgets. A new permission can take effect before a second save. If a spending cap must apply from the first request, create the role or human grant with its budget in one API write, or declare the role with its budget. The API caller needs both the corresponding access write permission and `platform:budgets:write`. Personal API key usage counts against the owner's human budget.
+
 **Change a Role's Budget:**
 
 Omitting `budget` in a role `PUT` preserves the stored limit. A scope edit needs `platform:roles:write`. Supplying a new or changed budget also requires `platform:budgets:write`. Use the budget endpoint to change only the limit or to clear it.

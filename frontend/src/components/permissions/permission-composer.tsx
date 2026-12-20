@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — Compose personal key access from the caller's effective scope vocabulary. */
+/** @tier 2 — Shared permission selection and review. Used by: API keys, direct grants and roles. */
 import { useState } from 'react';
 import {
   Button,
@@ -17,7 +17,7 @@ import {
   Stack,
   Text,
 } from '@runkora/hades';
-import type { ScopeOption } from '@runkora/components';
+import type { ScopeOption } from '../scope-option';
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import type { PAT } from '@runkora/shared/api';
 import { PermissionChanges, ScopeNames, type Change } from './permission-changes';
@@ -31,9 +31,11 @@ interface Props {
   options: ScopeOption[];
   selected: string[];
   access: Access;
-  keys: PAT[];
-  keyName: string;
-  expiry: string;
+  kind: 'key' | 'role' | 'grant';
+  canAssign: (scope: string) => boolean;
+  keys?: PAT[];
+  subject: string;
+  detail: string;
   apply: (next: string[]) => void;
   undo?: () => void;
 }
@@ -44,11 +46,15 @@ export function PermissionComposer({
   selected,
   access,
   keys,
-  keyName,
-  expiry,
+  kind,
+  canAssign,
+  subject,
+  detail,
   apply,
   undo,
 }: Props) {
+  const accessLabel =
+    kind === 'key' ? 'Key access' : kind === 'role' ? 'Role access' : 'Grant access';
   const { ref, compact } = useCompactTable(960);
   const [view, setView] = useState({ id: groups[0].id, only: false, revision: 0 });
   const [panel, setPanel] = useState<'access' | 'groups' | 'exact'>();
@@ -108,16 +114,18 @@ export function PermissionComposer({
         <Stack paddingInline="cozy">
           <Eyebrow>Add permissions</Eyebrow>
         </Stack>
-        <Button
-          variant="ghost"
-          size="sm"
-          style={{ justifyContent: 'flex-start' }}
-          disabled={!keys.length}
-          onClick={() => preview({ kind: 'copy', keys })}
-        >
-          <Icon name="copy" size="xs" />
-          Copy from key
-        </Button>
+        {keys && (
+          <Button
+            variant="ghost"
+            size="sm"
+            style={{ justifyContent: 'flex-start' }}
+            disabled={!keys.length}
+            onClick={() => preview({ kind: 'copy', keys })}
+          >
+            <Icon name="copy" size="xs" />
+            Copy from key
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"
@@ -131,13 +139,18 @@ export function PermissionComposer({
       <Separator />
       <Stack paddingInline="cozy" gap="snug">
         <Stack direction="horizontal" gap="snug" align="center">
-          <Icon name="key" size="xs" color="muted" shrink={false} />
-          <Text size="supporting" weight="strong" truncate title={keyName}>
-            {keyName}
+          <Icon
+            name={kind === 'key' ? 'key' : kind === 'grant' ? 'user' : 'user-check'}
+            size="xs"
+            color="muted"
+            shrink={false}
+          />
+          <Text size="supporting" weight="strong" truncate title={subject}>
+            {subject}
           </Text>
         </Stack>
         <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
-          {expiry}
+          {detail}
         </Text>
       </Stack>
     </Stack>
@@ -145,7 +158,7 @@ export function PermissionComposer({
   const summary = (
     <Stack gap="comfortable">
       <Stack direction="horizontal" align="center" justify="between">
-        <Text weight="strong">Key access</Text>
+        <Text weight="strong">{accessLabel}</Text>
         <Button size="xs" variant="muted" disabled={!undo} onClick={undo}>
           Undo
         </Button>
@@ -313,7 +326,7 @@ export function PermissionComposer({
             </Show>
             {compact && (
               <Button variant="outline" size="xs" onClick={() => setPanel('access')}>
-                Key access ({all.size})
+                {accessLabel} ({all.size})
               </Button>
             )}
           </Stack>
@@ -321,6 +334,7 @@ export function PermissionComposer({
         </Stack>
         <PermissionMatrix
           key={view.revision}
+          canAssign={canAssign}
           group={active}
           initialSelected={view.only}
           selected={selected}
@@ -375,6 +389,7 @@ export function PermissionComposer({
       )}
       {change && (
         <PermissionChanges
+          canAssign={canAssign}
           change={change}
           options={options}
           selected={selected}

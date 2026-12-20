@@ -7,7 +7,6 @@ export { StatusBadge } from './status-badge';
 export type { StatusBadgeProps, KoraStatus } from './status-badge';
 
 export { GrantsPagination, type GrantPage } from './grants-pagination';
-export { ScopeReview } from './scope-review';
 
 /** Syntax-highlighted kora scope chip (resource:path:action). */
 export { ScopeChip } from './scope-chip';

@@ -1,3 +1,4 @@
+import { permissionDirectory } from '../_services/permission-directory';
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { fetchGrants, fetchVocabulary } from '../_services/policy-server';
 import { toScopeOption } from '@runkora/components/scope-option';
@@ -86,10 +87,11 @@ export default async function GrantsPage({ searchParams }: Props) {
   const humanIds = grants.filter((g) => g.principal_type === 'HUMAN').map((g) => g.principal_id);
 
   // Names come from the by-id lookup, which needs no directory scope (identity:users:read).
-  const [attributionResult, userNames, sourceAttribution] = await Promise.all([
+  const [attributionResult, userNames, sourceAttribution, integrations] = await Promise.all([
     fetchPATAttribution(session.accessToken, patIds),
     resolveUserDisplayNames(session.accessToken, humanIds),
     loadSourceAttribution(session.accessToken, grants),
+    permissionDirectory(session.accessToken, scopes),
   ]);
 
   const patAttribution: Record<string, PATGrantAttribution> = attributionResult.ok
@@ -105,6 +107,8 @@ export default async function GrantsPage({ searchParams }: Props) {
     <GrantsTab
       initialGrants={grants}
       availableScopes={scopes}
+      integrations={integrations}
+      scopesError={vocabResult.ok ? null : 'Could not load the scope vocabulary.'}
       scopeOptions={scopeOptions}
       patAttribution={patAttribution}
       userAttribution={userAttribution}

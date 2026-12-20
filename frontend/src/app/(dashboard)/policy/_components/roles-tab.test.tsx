@@ -60,11 +60,11 @@ describe('RolesTab permissions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit role' }));
     expect(screen.queryByText(/budget|spend limit/i)).toBeNull();
     expect(screen.queryByLabelText(/Role name/)).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select agents:read' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Read · All agents' }));
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
     expect(screen.getByText('Added')).toBeVisible();
     expect(upsertRoleAction).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
     expect(upsertRoleAction).toHaveBeenCalledWith({
       role: role.role,
       scopes: [...role.scopes, 'agents:read'],
@@ -123,8 +123,10 @@ describe('RolesTab without the scope vocabulary', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit role' }));
     const dialog = screen.getByRole('dialog');
     expect(
-      within(dialog).getByText(`${vocabError} Only the role's current scopes are listed.`),
+      within(dialog).getByText(
+        `${vocabError} Only the role's current scopes are listed. Required access may be missing from the preview.`,
+      ),
     ).toBeTruthy();
-    expect(within(dialog).getAllByText(/agents:types:read|types:read/).length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole('checkbox', { name: 'Read · Types' })).toBeChecked();
   });
 });

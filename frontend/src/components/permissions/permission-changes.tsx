@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — Preview and apply changes to the explicit permissions on a personal API key. */
+/** @tier 2 — Shared permission selection and review. Used by: API keys, direct grants and roles. */
 import { useState } from 'react';
 import {
   Alert,
@@ -24,10 +24,10 @@ import {
   Textarea,
 } from '@runkora/hades';
 import { useCompactTable } from '@runkora/components/use-compact-table';
-import type { ScopeOption } from '@runkora/components';
+import type { ScopeOption } from '../scope-option';
 import type { PAT } from '@runkora/shared/api';
 import { fmtDate, plural } from '@runkora/utils';
-import { assignable, coveringScope, resolvePermissions } from './permission-model';
+import { coveringScope, resolvePermissions } from './permission-model';
 
 export const countScopes = (n: number) => plural(n, 'scope', 'scopes');
 
@@ -165,6 +165,7 @@ export type Change =
   | { kind: 'remove'; names: string[]; label: string };
 
 interface Props {
+  canAssign: (scope: string) => boolean;
   change: Change;
   options: ScopeOption[];
   selected: string[];
@@ -173,7 +174,15 @@ interface Props {
   onClose: () => void;
 }
 
-export function PermissionChanges({ change, options, selected, current, onApply, onClose }: Props) {
+export function PermissionChanges({
+  canAssign,
+  change,
+  options,
+  selected,
+  current,
+  onApply,
+  onClose,
+}: Props) {
   const [actions, setActions] = useState<string[]>([]);
   const remove = change.kind === 'remove';
   const copying = change.kind === 'copy';
@@ -210,7 +219,7 @@ export function PermissionChanges({ change, options, selected, current, onApply,
     case 'suggestions':
       title = 'Suggested permissions';
       description =
-        'These permissions can help the selected actions work. Only add the ones your key needs.';
+        'These permissions can help the selected actions work. Add only the ones you need.';
       controls = (
         <Stack gap="snug">
           {change.names.map((n) => (
@@ -235,14 +244,14 @@ export function PermissionChanges({ change, options, selected, current, onApply,
       candidates = change.names;
   }
   const unique = [...new Set(candidates)];
-  const unavailable = unique.filter((s) => !allowed.has(s) || (!remove && !assignable(s)));
+  const unavailable = unique.filter((s) => !allowed.has(s) || (!remove && !canAssign(s)));
   const changes = unique.filter(
-    (s) => allowed.has(s) && (remove || assignable(s)) && chosen.has(s) === remove,
+    (s) => allowed.has(s) && (remove || canAssign(s)) && chosen.has(s) === remove,
   );
   const overlap = unique.length - changes.length - unavailable.length;
   const targets = new Set(changes);
   const next = remove ? selected.filter((s) => !targets.has(s)) : [...selected, ...changes];
-  const after = resolvePermissions(options, next);
+  const after = resolvePermissions(options, next, canAssign);
   const pinned = remove ? [] : changes.filter((s) => current.has(s) || after.requiredBy.has(s));
   return (
     <Modal open onClose={onClose} size={copying ? 'xl' : 'lg'}>
@@ -254,7 +263,7 @@ export function PermissionChanges({ change, options, selected, current, onApply,
             <Stack aria-live="polite" gap="snug">
               <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
                 <Text size="supporting" weight="strong">
-                  {copying ? 'After copying' : 'Key access after applying'}
+                  {copying ? 'After copying' : 'Access after applying'}
                 </Text>
                 <Text size="supporting" weight="emphasis" tabular>
                   {current.size} → {countScopes(after.all.length)}
@@ -288,8 +297,8 @@ export function PermissionChanges({ change, options, selected, current, onApply,
           {!!pinned.length && (
             <Alert variant="info">
               <Stack gap="snug">
-                The key will keep these permissions independently even if the scopes that require
-                them are removed.
+                These permissions will stay selected if you remove the permissions that require
+                them.
                 <ScopeNames names={pinned} />
               </Stack>
             </Alert>
@@ -323,7 +332,7 @@ export function RemainingAccess({ removed, all }: { removed: string[]; all: stri
   return remaining.length ? (
     <Alert variant="warning">
       <Stack gap="snug">
-        The key will still have this access.
+        These permissions will still apply.
         <ScopeDetails label="Still covered" names={remaining} />
       </Stack>
     </Alert>

@@ -72,9 +72,13 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
         gridWidth: '9rem',
         minWidth: '7rem',
         sortable: true,
-        sortAccessor: (g) => g.budget?.limit_usd ?? 0,
+        sortAccessor: (g) => (g.principal_type === 'PAT' ? 0 : (g.budget?.limit_usd ?? 0)),
         cell: (g) =>
-          g.budget ? (
+          g.principal_type === 'PAT' ? (
+            <Text size="caption" color="muted">
+              Owner’s budget
+            </Text>
+          ) : g.budget ? (
             <Text size="caption" mono>
               {[
                 g.budget.limit_usd
@@ -121,8 +125,6 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
         pinEnd: true,
         locked: true,
         gridWidth: '4rem',
-        // Only a person's grant can be re-budgeted here; the agent, trigger or token that owns
-        // any other grant sets its budget.
         cell: (g) =>
           isGrantEditable(g) ? (
             <PermissionHint allowed={canWrite} action="change grant budgets">
@@ -149,15 +151,14 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
     <Stack gap="comfortable">
       <PageSectionHeader
         title="Grant Budgets"
-        description="Window and per-run limits carried by individual grants: humans, agents, triggers, and tokens."
+        description="Review spending limits by grant and edit limits for people."
       />
 
       <Callout>
         <Text size="caption" color="muted">
-          Editing a budget here keeps the grant (and its spend attribution) intact. You can edit
-          budgets for people here. Agent, trigger and token grants are managed by the agent, trigger
-          or token they belong to. Manage grants on the Settings → Access control → Direct grants
-          page.
+          Personal API keys share their owner’s budget. Manage agent and trigger limits on the
+          corresponding agent or trigger. Changing a budget here preserves permissions and spend
+          history.
         </Text>
       </Callout>
 

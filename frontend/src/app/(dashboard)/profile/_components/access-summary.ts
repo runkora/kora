@@ -55,15 +55,16 @@ export interface Capability {
 export function accessSummary(
   data: ScopesExplainResponse,
   entries: { scope: string; description?: string }[] = [],
+  requestedScope?: string,
 ): Capability[] {
   const descriptions = new Map(entries.map((e) => [e.scope, e.description]));
   const sources = permissionSources(data);
   const effective = [...new Set(data.effective_scopes)];
-  const categories = [...tasks.keys()];
+  const categories = requestedScope ? [requestedScope] : [...tasks.keys()];
   // Every scope not explained by a task still appears in the summary.
-  const other = effective.filter(
-    (s) => !categories.some((c) => scopeCovers(c, s) || scopeCovers(s, c)),
-  );
+  const other = requestedScope
+    ? []
+    : effective.filter((s) => !categories.some((c) => scopeCovers(c, s) || scopeCovers(s, c)));
   return [...categories, ...other]
     .map<Capability>((scope) => {
       const full = effective.filter((s) => scopeCovers(s, scope));

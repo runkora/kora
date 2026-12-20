@@ -17,3 +17,5 @@ type Story = StoryObj<typeof MyAccess>;
 export const Default: Story = {};
 export const Empty: Story = { args: { explain: { ok: true, data: EXPLAIN_EMPTY } } };
 export const Unavailable: Story = { args: { explain: EXPLAIN_FAILED } };
+
+export const RequestedPermission: Story = { args: { requestedScope: 'platform:roles:write' } };
