@@ -157,7 +157,7 @@ PUT /api/v1/policy/roles
 }
 ```
 
-Omitting `description` preserves the existing text. An empty string clears it. Set `spec.description` on a declared PolicyRole.
+Omit `description` to keep the existing text or send an empty string to clear it. For a declared `PolicyRole`, set `spec.description`.
 
 The `scopes` list replaces the role's scopes in full. Every scope must be in the vocabulary. A repository-qualified connection scope such as `connection:github-example-org:issues:kora:write` is accepted when its unqualified base is registered. A role accepts `egress:connect` and rejects per-host (`egress:<host>:connect`) and connector egress scopes. Those scopes belong in agent grants.
 

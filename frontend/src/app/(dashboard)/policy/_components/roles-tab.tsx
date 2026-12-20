@@ -1,6 +1,7 @@
 'use client';
 
-import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
+import type { IntegrationInfo, PermissionGroup } from '@runkora/components';
+import { assignmentGroups, PermissionPreview } from './permission-preview';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -17,7 +18,7 @@ import {
   EmptyState,
   ConfirmDialog,
 } from '@runkora/hades';
-import { EventHistoryLink, PermissionPreview, SmartTable } from '@runkora/components';
+import { EventHistoryLink, SmartTable } from '@runkora/components';
 import type { DataTableColumn } from '@runkora/components';
 import type { RoleEntry } from '../_types';
 import { deleteRoleAction } from '../_actions/roles';
@@ -87,6 +88,15 @@ export function RolesTab({
     setRoles(initialRoles);
   }, [initialRoles]);
 
+  const groups = useMemo(
+    () =>
+      assignmentGroups(
+        roles,
+        scopeOptions?.length ? scopeOptions : availableScopes.map((scope) => ({ scope })),
+        integrations,
+      ),
+    [roles, availableScopes, scopeOptions, integrations],
+  );
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return q ? roles.filter((role) => roleMatches(role, q)) : roles;
@@ -171,8 +181,7 @@ export function RolesTab({
           )
         ) : (
           <RoleCardGrid
-            scopeOptions={scopeOptions}
-            integrations={integrations}
+            groups={groups}
             roles={filtered}
             onEdit={setEditingRole}
             onDelete={setDeleteCandidate}
@@ -182,8 +191,7 @@ export function RolesTab({
         )
       ) : (
         <RoleTable
-          scopeOptions={scopeOptions}
-          integrations={integrations}
+          groups={groups}
           roles={roles}
           onEdit={setEditingRole}
           onDelete={setDeleteCandidate}
@@ -237,8 +245,7 @@ export function RolesTab({
 
 interface RoleViewProps {
   roles: RoleEntry[];
-  scopeOptions?: ScopeOption[];
-  integrations?: IntegrationInfo[];
+  groups: PermissionGroup[];
   onEdit: (role: RoleEntry) => void;
   onDelete: (role: RoleEntry) => void;
   canWrite: boolean;
@@ -286,7 +293,7 @@ function RoleActions({
   );
 }
 
-function RoleCardGrid({ roles, scopeOptions, integrations, ...actions }: RoleViewProps) {
+function RoleCardGrid({ roles, groups, ...actions }: RoleViewProps) {
   return (
     <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
       {roles.map((role) => {
@@ -315,11 +322,10 @@ function RoleCardGrid({ roles, scopeOptions, integrations, ...actions }: RoleVie
                 </Text>
               )}
               <PermissionPreview
-                scopeOptions={scopeOptions}
+                groups={groups}
                 name={role.role}
                 scopes={role.scopes ?? []}
                 description={role.description}
-                integrations={integrations}
               />
             </Stack>
           </Card>
@@ -333,8 +339,7 @@ function RoleCardGrid({ roles, scopeOptions, integrations, ...actions }: RoleVie
 
 function RoleTable({
   roles,
-  scopeOptions,
-  integrations,
+  groups,
   onEdit,
   onDelete,
   canWrite,
@@ -384,11 +389,10 @@ function RoleTable({
         filter: scopeColumnFilter(roles, (r) => r.scopes ?? []),
         cell: (r) => (
           <PermissionPreview
-            scopeOptions={scopeOptions}
+            groups={groups}
             name={r.role}
             description={r.description}
             scopes={r.scopes ?? []}
-            integrations={integrations}
           />
         ),
       },
@@ -425,7 +429,7 @@ function RoleTable({
         ),
       },
     ],
-    [onEdit, onDelete, canWrite, locked, roles, integrations, scopeOptions],
+    [onEdit, onDelete, canWrite, locked, roles, groups],
   );
 
   return (

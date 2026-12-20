@@ -1,6 +1,7 @@
 'use client';
 
-import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
+import type { IntegrationInfo, PermissionGroup } from '@runkora/components';
+import { assignmentGroups, PermissionPreview } from './permission-preview';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -19,7 +20,7 @@ import {
   ConfirmDialog,
 } from '@runkora/hades';
 import { GrantsPagination } from '@runkora/components/grants-pagination';
-import { PermissionPreview, SmartTable } from '@runkora/components';
+import { SmartTable } from '@runkora/components';
 import type { DataTableColumn, ScopeOption } from '@runkora/components';
 import type {
   PATAttributionEntry,
@@ -136,6 +137,15 @@ export function GrantsTab({
     return counts;
   }, [grants]);
 
+  const groups = useMemo(
+    () =>
+      assignmentGroups(
+        grants,
+        scopeOptions?.length ? scopeOptions : availableScopes.map((scope) => ({ scope })),
+        integrations,
+      ),
+    [grants, availableScopes, scopeOptions, integrations],
+  );
   const filtered = useMemo(() => {
     let result = grants;
     if (typeFilter !== 'all') {
@@ -270,8 +280,7 @@ export function GrantsTab({
           )
         ) : (
           <GrantCardGrid
-            scopeOptions={scopeOptions}
-            integrations={integrations}
+            groups={groups}
             grants={filtered}
             patAttribution={patAttribution}
             userAttribution={userAttribution}
@@ -283,8 +292,7 @@ export function GrantsTab({
         )
       ) : (
         <GrantTable
-          scopeOptions={scopeOptions}
-          integrations={integrations}
+          groups={groups}
           grants={grants}
           patAttribution={patAttribution}
           userAttribution={userAttribution}
@@ -422,27 +430,27 @@ function GrantActions({
 
 // ── Card grid view ──────────────────────────────────────────────────────────
 
-function GrantCardGrid({
-  grants,
-  scopeOptions,
-  integrations,
-  patAttribution,
-  userAttribution,
-  sources,
-  onEdit,
-  onDelete,
-  canWrite,
-}: {
+interface GrantViewProps {
   grants: Grant[];
-  scopeOptions?: ScopeOption[];
-  integrations?: IntegrationInfo[];
+  groups: PermissionGroup[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
   sources: Record<string, GrantSource>;
   onEdit: (grant: Grant) => void;
   onDelete: (grant: Grant) => void;
   canWrite: boolean;
-}) {
+}
+
+function GrantCardGrid({
+  grants,
+  groups,
+  patAttribution,
+  userAttribution,
+  sources,
+  onEdit,
+  onDelete,
+  canWrite,
+}: GrantViewProps) {
   return (
     <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
       {grants.map((grant) => {
@@ -484,12 +492,7 @@ function GrantCardGrid({
                   />
                 )}
               </Stack>
-              <PermissionPreview
-                scopeOptions={scopeOptions}
-                scopes={grant.scopes}
-                name={identity.primary}
-                integrations={integrations}
-              />
+              <PermissionPreview groups={groups} scopes={grant.scopes} name={identity.primary} />
               <Stack direction="horizontal" justify="between" gap="snug" align="center" wrap>
                 <GrantReviewLinks grant={grant} />
                 {!isGrantEditable(grant) && (
@@ -514,8 +517,7 @@ const TYPE_OPTIONS = PRINCIPAL_TYPES.map((value) => ({ value, label: principalLa
 
 function GrantTable({
   grants,
-  scopeOptions,
-  integrations,
+  groups,
   patAttribution,
   userAttribution,
   sources,
@@ -524,19 +526,7 @@ function GrantTable({
   onDelete,
   canWrite,
   viewToggle,
-}: {
-  grants: Grant[];
-  scopeOptions?: ScopeOption[];
-  integrations?: IntegrationInfo[];
-  patAttribution: Record<string, PATGrantAttribution>;
-  userAttribution: Record<string, PATAttributionEntry>;
-  sources: Record<string, GrantSource>;
-  onSelect: (grant: Grant) => void;
-  onEdit: (grant: Grant) => void;
-  onDelete: (grant: Grant) => void;
-  canWrite: boolean;
-  viewToggle: React.ReactNode;
-}) {
+}: GrantViewProps & { onSelect: (grant: Grant) => void; viewToggle: React.ReactNode }) {
   const columns = useMemo<DataTableColumn<Grant>[]>(
     () => [
       {
@@ -616,10 +606,9 @@ function GrantTable({
         filter: scopeColumnFilter(grants, (g) => g.scopes),
         cell: (g) => (
           <PermissionPreview
-            scopeOptions={scopeOptions}
+            groups={groups}
             name={resolveGrantIdentity(g, patAttribution, userAttribution, sources).primary}
             scopes={g.scopes}
-            integrations={integrations}
           />
         ),
       },
@@ -656,17 +645,7 @@ function GrantTable({
           ),
       },
     ],
-    [
-      onEdit,
-      onDelete,
-      canWrite,
-      patAttribution,
-      userAttribution,
-      sources,
-      grants,
-      integrations,
-      scopeOptions,
-    ],
+    [onEdit, onDelete, canWrite, patAttribution, userAttribution, sources, grants, groups],
   );
 
   return (

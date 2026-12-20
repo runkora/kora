@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '@runkora/test-utils';
-import { PermissionPreview } from './permission-preview';
+import { assignmentGroups, PermissionPreview } from './permission-preview';
 
 describe('PermissionPreview', () => {
   it('counts assigned actions independently and keeps retired scopes searchable', () => {
@@ -11,7 +11,10 @@ describe('PermissionPreview', () => {
       <PermissionPreview
         name="Operations"
         scopes={[view, runs, view]}
-        scopeOptions={[{ scope: view, requires: ['agents:types:second:read'] }]}
+        groups={assignmentGroups(
+          [{ scopes: [view, runs] }],
+          [{ scope: view, requires: ['agents:types:second:read'] }],
+        )}
       />,
     );
     expect(screen.getByText('View agent (1) · Read runs (1)')).toBeVisible();
@@ -34,24 +37,38 @@ describe('PermissionPreview', () => {
     expect(screen.getByLabelText('Search scopes')).toHaveValue('');
   });
 
-  it('uses integration ownership from the builder when grouping API and MCP access', () => {
-    renderWithProviders(
-      <PermissionPreview
-        name="Support"
-        integrations={[
-          {
-            name: 'team',
-            provider: 'github',
-            display_name: 'Engineering',
-            connection: 'repo',
-            mcp_server: 'tools',
-          },
-        ]}
-        scopes={['connection:repo:issues:read', 'mcp:tools:search:use']}
-      />,
-    );
+  it('keeps the builder label for broad access without showing unassigned scopes', () => {
+    const scopes = ['trigger:fire'];
+    const vocabulary = ['trigger:fire', 'triggers:read', 'agents:read'].map((scope) => ({ scope }));
+    const groups = assignmentGroups([{ scopes }], vocabulary);
+    renderWithProviders(<PermissionPreview name="Support" groups={groups} scopes={scopes} />);
+    expect(screen.getByText('All triggers')).toBeVisible();
+    expect(screen.queryByText('Agents')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Inspect Support' })).toHaveTextContent('1 scope');
+  });
+
+  it('uses the builder’s integration ownership and disambiguates equal display names', () => {
+    const scopes = ['connection:repo:issues:read', 'mcp:tools:search:use'];
+    const vocabulary = [...scopes, 'mcp:other:search:use'].map((scope) => ({ scope }));
+    const groups = assignmentGroups([{ scopes }], vocabulary, [
+      {
+        name: 'team',
+        provider: 'github',
+        display_name: 'Engineering',
+        connection: 'repo',
+        mcp_server: 'tools',
+      },
+      {
+        name: 'second',
+        provider: 'github',
+        display_name: 'Engineering',
+        connection: '',
+        mcp_server: 'other',
+      },
+    ]);
+    renderWithProviders(<PermissionPreview name="Support" groups={groups} scopes={scopes} />);
     expect(screen.getByText('Integrations')).toBeVisible();
-    expect(screen.getByText('GitHub · Engineering')).toBeVisible();
+    expect(screen.getByText('GitHub · Engineering (team)')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Inspect Support' })).toHaveTextContent('2 scopes');
   });
 });

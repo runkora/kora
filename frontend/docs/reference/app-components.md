@@ -71,7 +71,7 @@ Import `PermissionComposer`, `AccessReview`, `permissionGroups` and `resolvePerm
 
 Use these together in the API key, direct grant and role wizards. Group the available scope options with `permissionGroups`. Pass the explicit selection and the result of `resolvePermissions` to the composer. Recompute that preview on every change and use it again in `AccessReview`. Save only explicit selections. Policy resolves the required permissions when saving.
 
-Use `PermissionPreview` from `@runkora/components` for role and direct grant cards and table cells. Pass the stored scopes, vocabulary and integration directory. Only roles have a description. The scope count opens a searchable breakdown, including any scope missing from the current vocabulary. The popover supplies the hover gutter. Its header and each row supply their own inset, so keep the list wrapper unpadded.
+For role and direct grant cards and table cells, the policy feature uses its own `PermissionPreview` with the same `permissionGroups` and review rows. Only assigned scopes contribute to the counts. The popover supplies the hover gutter and the header and rows supply their own insets. Leave the list wrapper unpadded.
 
 Use `ScopeChipList` for a compact read-only list of raw scope names in a table.
 

@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 2 — Inspect the permissions assigned to roles and direct grants. */
+/** @tier 3 — Inspect the permissions assigned to roles and direct grants. */
 import { useMemo, useState } from 'react';
 import {
   Badge,
@@ -15,35 +15,54 @@ import {
   Text,
   Show,
 } from '@runkora/hades';
-import { ClampedList } from '../clamped-list';
-import type { ScopeOption } from '../scope-option';
-import { permissionGroups, type IntegrationInfo } from './permission-model';
-import { breakdown, groupIcon, actionPreview, ReviewRow } from './permission-summary';
-import { countScopes, ScopeNames } from './permission-changes';
+import {
+  ClampedList,
+  permissionGroups,
+  type PermissionGroup,
+  type IntegrationInfo,
+  type ScopeOption,
+} from '@runkora/components';
+import {
+  breakdown,
+  groupIcon,
+  actionPreview,
+  ReviewRow,
+} from '@runkora/components/permissions/permission-summary';
+import { countScopes, ScopeNames } from '@runkora/components/permissions/permission-changes';
+
+// The builder uses the full vocabulary to label broad access and disambiguate
+// integrations. Include retired and qualified names so every assignment is inspectable.
+export function assignmentGroups(
+  assignments: { scopes?: string[] | null }[],
+  vocabulary: ScopeOption[],
+  integrations?: IntegrationInfo[],
+) {
+  const options = new Map(vocabulary.map((option) => [option.scope, option]));
+  for (const assignment of assignments) {
+    for (const scope of assignment.scopes ?? []) {
+      if (!options.has(scope)) options.set(scope, { scope });
+    }
+  }
+  return permissionGroups([...options.values()], integrations);
+}
 
 export function PermissionPreview({
   name,
   scopes: assigned,
-  scopeOptions,
-  integrations,
+  groups: available,
   description,
 }: {
   name: string;
   scopes: string[];
-  scopeOptions?: ScopeOption[] | undefined;
-  integrations?: IntegrationInfo[] | undefined;
+  groups: PermissionGroup[];
   description?: string | undefined;
 }) {
   const [query, setQuery] = useState('');
-  // Inspect stored scopes, including retired names. Never add requirements from today's policy.
   const scopes = useMemo(() => [...new Set(assigned)], [assigned]);
-  const groups = useMemo(() => {
-    const selected = new Map<string, ScopeOption>(scopes.map((scope) => [scope, { scope }]));
-    for (const option of scopeOptions ?? []) {
-      if (selected.has(option.scope)) selected.set(option.scope, option);
-    }
-    return breakdown(permissionGroups([...selected.values()], integrations), scopes);
-  }, [scopes, scopeOptions, integrations]);
+  const groups = useMemo(
+    () => breakdown(available, scopes).filter((g) => g.names.length),
+    [available, scopes],
+  );
   const term = query.trim().toLowerCase();
   const results = term ? scopes.filter((s) => s.toLowerCase().includes(term)) : [];
   const first = groups[0];

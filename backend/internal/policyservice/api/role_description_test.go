@@ -39,6 +39,8 @@ func TestRoleDescription(t *testing.T) {
 		{"trim", new(" \t Auditors \n"), "Auditors", http.StatusOK},
 		{"unicode at limit", new(limit), limit, http.StatusOK},
 		{"too long", new(limit + "a"), "", http.StatusBadRequest},
+		{"trim BOM", new("\ufeffReview"), "Review", http.StatusOK},
+		{"control prefix", new("\u0085Review"), "", http.StatusBadRequest},
 		{"multiple lines", new("first\nsecond"), "", http.StatusBadRequest},
 		{"line separator", new("first\u2028second"), "", http.StatusBadRequest},
 		{"null character", new("a\x00b"), "", http.StatusBadRequest},
@@ -74,5 +76,23 @@ func TestRoleDescription(t *testing.T) {
 				t.Fatalf("unexpected role response %s: %v", w.Body, err)
 			}
 		})
+	}
+}
+
+func TestRoleDescriptionAfterScopePurge(t *testing.T) {
+	req := upsertRoleRequest{
+		Role: "reviewer", Scopes: []string{}, Description: new("For reviewers"),
+		WriteCondition: roles.WriteCondition{ExpectedID: "id", ExpectedScopes: []string{}, ExpectedDescription: new("")},
+	}
+	if err := validateRoleWrite(req); err != nil {
+		t.Fatalf("keeping an empty role: %v", err)
+	}
+	req.ExpectedScopes = []string{"inference:list"}
+	if validateRoleWrite(req) == nil {
+		t.Fatal("allowed clearing the role's permissions")
+	}
+	req.WriteCondition = roles.WriteCondition{CreateOnly: true}
+	if validateRoleWrite(req) == nil {
+		t.Fatal("allowed creating an empty role")
 	}
 }

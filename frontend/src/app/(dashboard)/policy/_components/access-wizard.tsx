@@ -82,9 +82,11 @@ export function AccessWizard({
     return (scope: string) => !held || held.has(scope) || !!coveringScope(scope, held);
   }, [viewerScopes]);
   const outside = scopes.filter((s) => !canAssign(s));
+  // Policy may have pruned the last scope when a model was deleted.
+  const keepEmpty = !grant && editing && !initialScopes.length && detailsChanged;
   const scopeHint = outside.length
     ? 'You can only assign permissions you hold. Remove the unavailable selections or ask another administrator.'
-    : !scopes.length
+    : !scopes.length && !keepEmpty
       ? 'Choose at least one permission before you continue.'
       : editing && !detailsChanged && !scopesChanged
         ? grant

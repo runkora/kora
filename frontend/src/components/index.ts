@@ -22,7 +22,6 @@ export { scopeColumnFilter } from './scope-column-filter';
 export { toScopeOption, scopeOptionsFor } from './scope-option';
 export type { ScopeOption } from './scope-option';
 export { PermissionComposer } from './permissions/permission-composer';
-export { PermissionPreview } from './permissions/permission-preview';
 export { AccessReview } from './permissions/permission-summary';
 export { permissionGroups, resolvePermissions } from './permissions/permission-model';
 export type { PermissionGroup, IntegrationInfo } from './permissions/permission-model';

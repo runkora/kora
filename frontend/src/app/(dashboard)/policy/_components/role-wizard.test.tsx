@@ -131,6 +131,19 @@ describe('RoleWizard', () => {
     },
   );
 
+  it('allows a description change after policy prunes the last scope', async () => {
+    upsertRoleAction.mockResolvedValue({ ok: true });
+    renderWizard({ role: { ...role, scopes: [] } });
+    fillDescription('On call');
+    next();
+    next();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Role updated');
+    expect(upsertRoleAction).toHaveBeenCalledWith(
+      expect.objectContaining({ scopes: [], expected_scopes: [], description: 'On call' }),
+    );
+  });
+
   it('rejects a whitespace-only change and lets the reviewer return to Details', () => {
     renderWizard({ role });
     fillDescription('  Original  ');

@@ -116,4 +116,4 @@ Use the API key builder’s permission groups, action labels and counts to summa
 
 ### Consequences
 
-This helps administrators understand what a principal can access. Descriptions can become outdated. The assigned permissions remain visible and authoritative. The change leaves identity, credential handling and budget ownership intact.
+Descriptions can become outdated. Administrators can inspect the assigned permissions to check what a role or grant allows. Identity, credential handling and budget ownership stay unchanged.

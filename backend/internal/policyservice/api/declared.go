@@ -50,7 +50,7 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 	if bundle.IsReservedRole(entry.Role) {
 		return invalidRole((&ReservedRoleError{Role: entry.Role}).Error()), nil
 	}
-	if apiErr := validateRole(entry.Role, entry.Scopes, &entry.Description); apiErr != nil {
+	if apiErr := validateRole(entry.Role, entry.Scopes, &entry.Description, false); apiErr != nil {
 		return invalidRole(apiErr.Message), nil
 	}
 	if b := spec.Budget; b != nil {
