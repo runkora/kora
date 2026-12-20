@@ -198,9 +198,9 @@ Role-appropriate views surface cost data from the existing analytics endpoints. 
 
 #### Tenant Admin — Budget Management Flow
 
-1. Admin navigates to **Policy → Roles** (`/policy/roles`) to set a monthly budget cap on an OIDC role (e.g. "engineer" → $50/month).
-2. Admin navigates to **Policy → Grants** (`/policy/grants`) to set a monthly budget cap on an individual grant, raising the effective limit for that principal above their role budget.
-3. Budget configuration is part of the role/grant editing UX — no separate Quotas page.
+1. Open **Model Gateway → Budgets → Role Budgets** to set a cap on an OIDC role.
+2. Use **Grant Budgets** to set a limit on a direct human grant.
+3. Manage the scopes separately in **Settings → Access control**.
 4. Admin can view per-principal spend, effective budget limit, and utilisation from the **Model Gateway → Analytics → Principals** tab.
 
 #### Developer / Agent Operator Flow
@@ -220,7 +220,7 @@ Role-appropriate views surface cost data from the existing analytics endpoints. 
 - **Budget Check Gate**: A step in `Service.{ChatCompletion, AnthropicMessages, Embed, ...}` that reads current spend from Redis, injects it into OPA input, and evaluates `kora.budget.budget_allow`. Rejects with HTTP 429 and `error_code = "BUDGET_EXCEEDED"` if the result is `false`. Recorded with `status = "policy_denied"`. Fails open on OPA or Redis unavailability.
 - **Budget API**: Returns `{ monthly_budget_usd, current_spend_usd, spend_limit_reached: bool }` for the authenticated principal. `spend_limit_reached` is derived from the OPA evaluation result. The frontend uses this flag directly to show or hide the banner — no client-side threshold logic.
 - **Cost Dashboards (Frontend)**: Three surfaces: (1) new `/model-gateway/platform-usage` page for platform operators (cross-tenant aggregate + per-tenant breakdown, default 30-day range); (2) enhancements to the existing `/model-gateway/analytics` page for tenant admins (Principals tab with per-principal spend leaderboard, default 30-day range); (3) enhancements to the existing `/model-gateway/my-usage` page for developers (accurate cost data + budget alert banner).
-- **Budget Management UI**: Budget configuration is part of the existing **Policy → Roles** and **Policy → Grants** pages — no separate Quotas page. The Roles edit form gains a `Monthly budget (USD)` field with a `reset_cadence` selector. The Grant edit form gains the same fields. Per-principal spend and effective budget utilisation is visible from the **Model Gateway → Analytics → Principals** tab.
+- **Model Gateway → Budgets** manages role and grant spend limits. Access editors in Settings preserve existing limits.
 - **Provider Catalog pricing enhancements**: The existing Provider Catalog tab gains an **Effective Price** column (override indicator / synced indicator / price-unknown warning) and a sync status banner on the Catalog page. The detail overlay surfaces read-only sync metadata, override price inputs with a clear action, and mirrors the enable/disable toggle. A price-over-time chart sourced from `inference_usage` is included as an experimental feature delivered as a dedicated atomic commit — only models with actual usage data appear.
 
 ---

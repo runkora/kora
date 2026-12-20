@@ -19,31 +19,21 @@ import {
   EmptyState,
   ConfirmDialog,
 } from '@runkora/hades';
+import { GrantsPagination } from '@runkora/components/grants-pagination';
 import { SmartTable } from '@runkora/components';
 import type { DataTableColumn, ScopeOption } from '@runkora/components';
 import type {
   PATAttributionEntry,
   PATGrantAttribution,
 } from '../../model-gateway/_services/tokens-server';
-import type { BudgetAssignment, Grant, PrincipalType } from '../_types';
+import type { Grant, PrincipalType } from '../_types';
 import { resolveGrantIdentity } from '../_utils/grant-identity';
 import type { GrantSource } from '../_utils/grant-identity';
 import { isGrantEditable } from '../_utils/grant-owner';
 
-// budgetSummary renders "$50.00/mo · $5.00/run" for a grant budget.
-function budgetSummary(budget: BudgetAssignment): string {
-  const parts: string[] = [];
-  if (budget.limit_usd) {
-    parts.push(`${fmtUsd(budget.limit_usd)}${fmtWindowSuffix(budget.reset_cadence)}`);
-  }
-  if (budget.per_run_limit_usd) {
-    parts.push(`${fmtUsd(budget.per_run_limit_usd)}/run`);
-  }
-  return parts.join(' · ');
-}
 import { deleteGrantAction } from '../_actions/grants';
 import { useHasScope } from '../../_components/permissions-provider';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@runkora/utils';
+import { fmtDate } from '@runkora/utils';
 import {
   PrincipalBadge,
   principalLabel,
@@ -179,8 +169,8 @@ export function GrantsTab({
     <Stack gap="comfortable">
       {/* Header */}
       <PageSectionHeader
-        title="Grants"
-        description="Permission grants assigned to principals in your tenant."
+        title="Direct grants"
+        description="Review permissions assigned directly to people, agents, triggers and tokens."
         action={
           <PermissionHint allowed={canWrite} action="create grants">
             <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
@@ -194,10 +184,9 @@ export function GrantsTab({
       {/* Info box */}
       <Callout>
         <Text size="caption" color="muted">
-          Grants assign specific scopes directly to a principal. Unlike roles (which map OIDC claims
-          to scopes), grants are explicit: they apply regardless of how the principal authenticates.
           You create and delete grants for people here. Agent, trigger and token grants are managed
           by the agent, trigger or token they belong to.
+          {total > limit && ' Search and filters apply to the current page only.'}
         </Text>
       </Callout>
 
@@ -297,13 +286,17 @@ export function GrantsTab({
       )}
 
       {/* Pagination */}
-      {total > limit && <GrantsPagination page={page} limit={limit} total={total} />}
+      <GrantsPagination page={page} limit={limit} total={total} />
 
       {/* Delete confirmation modal */}
       <ConfirmDialog
         open={!!deleteCandidate}
         title="Delete Grant"
-        description="Remove this grant? This action cannot be undone."
+        description={
+          deleteCandidate?.budget
+            ? 'Removing this grant also removes the attached inference limit. This action cannot be undone.'
+            : 'Remove this grant? This action cannot be undone.'
+        }
         confirmLabel="Delete"
         size="md"
         confirming={deletingId === deleteCandidate?.id}
@@ -359,46 +352,6 @@ export function GrantsTab({
           onCreated={() => router.refresh()}
         />
       )}
-    </Stack>
-  );
-}
-
-// ── Pagination ───────────────────────────────────────────────────────────────
-
-function GrantsPagination({ page, limit, total }: { page: number; limit: number; total: number }) {
-  const router = useRouter();
-  const totalPages = Math.ceil(total / limit);
-  const start = (page - 1) * limit + 1;
-  const end = Math.min(page * limit, total);
-
-  return (
-    <Stack direction="horizontal" align="center" justify="between">
-      <Text size="caption" color="subtle">
-        {start}–{end} of {total} grants
-      </Text>
-      <Stack direction="horizontal" gap="snug">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={page <= 1}
-          onClick={() => router.push(`?page=${page - 1}`)}
-        >
-          Previous
-        </Button>
-        <Stack align="center" paddingInline="snug">
-          <Text size="caption" color="muted">
-            Page {page} of {totalPages}
-          </Text>
-        </Stack>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={page >= totalPages}
-          onClick={() => router.push(`?page=${page + 1}`)}
-        >
-          Next
-        </Button>
-      </Stack>
     </Stack>
   );
 }
@@ -465,11 +418,6 @@ function GrantCardGrid({
                 <Text size="caption" color="subtle">
                   {grant.scopes.length} {grant.scopes.length === 1 ? 'scope' : 'scopes'}
                 </Text>
-                {grant.budget && (
-                  <Text size="caption" color="muted">
-                    {budgetSummary(grant.budget)}
-                  </Text>
-                )}
               </Stack>
               <Stack direction="horizontal" align="center" gap="snug">
                 <Text size="caption" color="subtle">
@@ -600,22 +548,6 @@ function GrantTable({
         wrap: true,
         filter: scopeColumnFilter(grants, (g) => g.scopes),
         cell: (g) => <ScopeChipList scopes={g.scopes} maxRows={2} />,
-      },
-      {
-        id: 'budget',
-        header: 'Budget',
-        minWidth: '5.5rem',
-        gridWidth: '6rem',
-        cell: (g) =>
-          g.budget ? (
-            <Text size="caption" color="muted">
-              {budgetSummary(g.budget)}
-            </Text>
-          ) : (
-            <Text size="caption" color="subtle">
-              —
-            </Text>
-          ),
       },
       {
         id: 'created',

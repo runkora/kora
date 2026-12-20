@@ -15,7 +15,7 @@
  *   the same href — this mock makes that distinction testable.
  *
  * Default state (empty scopes) renders Control Plane and Model Gateway groups.
- * Policy group requires `platform:grants:read` and is hidden by default.
+ * Settings replace both groups for account and policy routes.
  * Security and System groups have been removed (no built features behind them yet).
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -112,14 +112,15 @@ describe('DashboardSidebar', () => {
       expect(screen.queryByText('Policy')).not.toBeInTheDocument();
     });
 
-    it('shows the Policy group when the user holds platform:grants:read', () => {
+    it('keeps policy tools out of everyday navigation even for administrators', () => {
       vi.mocked(useSession).mockReturnValueOnce({
         scopes: ['platform:grants:read'],
         user: null,
         loaded: true,
       });
       renderSidebar();
-      expect(screen.getByText('Policy')).toBeInTheDocument();
+      expect(screen.queryByText('Policy')).toBeNull();
+      expect(screen.queryByText('Direct grants')).toBeNull();
     });
   });
 
@@ -201,13 +202,50 @@ describe('DashboardSidebar', () => {
       expect(screen.getByRole('link', { name: /environments/i })).toBeInTheDocument();
     });
 
+    it('shows only personal settings to a member', () => {
+      vi.mocked(usePathname).mockReturnValueOnce(APP_ROUTES.profile);
+      renderSidebar();
+      expect(screen.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByRole('link', { name: 'Back to console' })).toHaveAttribute(
+        'href',
+        APP_ROUTES.runs,
+      );
+      expect(screen.queryByText('Access control')).toBeNull();
+      expect(screen.queryByText('Diagnostics')).toBeNull();
+      expect(screen.queryByText('Control Plane')).toBeNull();
+      expect(screen.queryByText('Model Gateway')).toBeNull();
+    });
+
+    it('separates access from diagnostics and respects independent role permissions', () => {
+      vi.mocked(usePathname).mockReturnValueOnce(APP_ROUTES.policy.evaluate);
+      vi.mocked(useSession).mockReturnValueOnce({
+        scopes: ['platform:grants:read'],
+        user: null,
+        loaded: true,
+      });
+      renderSidebar();
+      expect(screen.getByRole('link', { name: 'Check access' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(screen.getByText('Access control')).toBeVisible();
+      expect(screen.getByText('Diagnostics')).toBeVisible();
+      expect(screen.getByText('Direct grants')).toBeVisible();
+      expect(screen.getByText('Bundle status')).toBeVisible();
+      expect(screen.queryByText('Roles')).toBeNull();
+    });
+
     it('shows Roles to a roles-only admin', () => {
+      vi.mocked(usePathname).mockReturnValueOnce(APP_ROUTES.policy.roles);
       vi.mocked(useSession).mockReturnValueOnce({
         scopes: ['platform:roles:read'],
         user: null,
         loaded: true,
       });
       renderSidebar();
+      expect(screen.queryByText('Direct grants')).toBeNull();
+      expect(screen.queryByText('Diagnostics')).toBeNull();
       expect(screen.getByRole('link', { name: /roles/i })).toHaveAttribute(
         'href',
         APP_ROUTES.policy.roles,

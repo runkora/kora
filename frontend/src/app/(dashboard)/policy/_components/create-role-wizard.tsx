@@ -1,9 +1,9 @@
 'use client';
 
-/** @tier 3 — policy-scoped. Creates a role: name, scopes, an optional budget, then review. Editing
+/** @tier 3 — policy-scoped. Creates a role: name, scopes, then review. Editing
  * an existing role stays in the roles tab's edit modal. */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert,
   Button,
@@ -16,17 +16,9 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
-import {
-  BudgetLimitFields,
-  EMPTY_BUDGET_LIMIT_VALUES,
-  ScopeChipList,
-  ScopePicker,
-  budgetFromLimitValues,
-  budgetLimitProblem,
-  budgetLimitsAnyOn,
-} from '@runkora/components';
-import type { BudgetLimitValues, ScopeOption } from '@runkora/components';
-import { fmtUsd, plural } from '@runkora/utils';
+import { ScopeChipList, ScopePicker } from '@runkora/components';
+import type { ScopeOption } from '@runkora/components';
+import { plural } from '@runkora/utils';
 import { createRoleAction } from '../_actions/roles';
 
 interface CreateRoleWizardProps {
@@ -46,14 +38,12 @@ interface CreateRoleWizardProps {
 const STEPS = [
   { id: 'name', title: 'Name', sub: 'Name the role' },
   { id: 'scopes', title: 'Scopes', sub: 'Choose what it grants' },
-  { id: 'budget', title: 'Budget', sub: 'Optionally cap spend' },
   { id: 'review', title: 'Review', sub: 'Check and create the role' },
 ];
 
 const NAME = 0;
 const SCOPES = 1;
-const BUDGET = 2;
-const REVIEW = 3;
+const REVIEW = 2;
 
 export function CreateRoleWizard({
   availableScopes,
@@ -69,26 +59,9 @@ export function CreateRoleWizard({
 
   const [roleName, setRoleName] = useState('');
   const [scopes, setScopes] = useState<string[]>([]);
-  const [limits, setLimits] = useState<BudgetLimitValues>(EMPTY_BUDGET_LIMIT_VALUES);
-
   const name = roleName.trim();
   // Role names are case-sensitive in the policy service, so `Engineer` is not `engineer`.
   const nameTaken = existingRoleNames.includes(name);
-
-  // A role budget is a spend limit, so the spend row off means no budget.
-  const budgetAsked = budgetLimitsAnyOn(limits, 'role');
-  const budget = useMemo(() => budgetFromLimitValues(limits, 'role'), [limits]);
-  const budgetProblem = budgetAsked ? budgetLimitProblem(limits, 'role') : null;
-
-  const budgetRows = budget?.limit_usd
-    ? [
-        {
-          label: 'Spend limit',
-          value: `${fmtUsd(budget.limit_usd)} per ${budget.reset_cadence === 'weekly' ? 'week' : 'month'}`,
-        },
-        { label: 'Applies to', value: budget.pooled ? 'One pool for all members' : 'Each member' },
-      ]
-    : [{ label: 'Budget', value: 'No budget' }];
 
   const nameHint = !name
     ? 'Name the role before you continue.'
@@ -99,7 +72,6 @@ export function CreateRoleWizard({
   const hints: (string | undefined)[] = [
     nameHint,
     scopes.length === 0 ? 'Choose at least one scope before you continue.' : undefined,
-    budgetProblem ?? undefined,
     undefined,
   ];
   const steps = useWizardSteps({
@@ -114,7 +86,7 @@ export function CreateRoleWizard({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const result = await createRoleAction({ role: name, scopes, budget });
+      const result = await createRoleAction({ role: name, scopes });
       if (!result.ok) {
         setSubmitError(result.message);
         return;
@@ -127,13 +99,12 @@ export function CreateRoleWizard({
     } finally {
       setSubmitting(false);
     }
-  }, [name, scopes, budget, onCreated]);
+  }, [name, scopes, onCreated]);
 
   const createAnother = () => {
     steps.reset();
     setRoleName('');
     setScopes([]);
-    setLimits(EMPTY_BUDGET_LIMIT_VALUES);
     setSubmitError(null);
     setCreated(false);
   };
@@ -177,20 +148,6 @@ export function CreateRoleWizard({
             )}
           </SectionHeading>
         );
-      case BUDGET:
-        return (
-          <SectionHeading
-            icon="dollar-sign"
-            title="Budget"
-            description="Optional. Turn on the spend limit to cap what this role can spend. With it off, the role has no budget."
-          >
-            <BudgetLimitFields
-              mode="role"
-              values={limits}
-              onChange={(patch) => setLimits((v) => ({ ...v, ...patch }))}
-            />
-          </SectionHeading>
-        );
       default:
         return (
           <SectionHeading
@@ -216,12 +173,6 @@ export function CreateRoleWizard({
                   <ScopeChipList scopes={scopes} max={8} />
                 </Stack>
               </Wizard.ReviewCard>
-              <Wizard.ReviewCard
-                icon="dollar-sign"
-                title="Budget"
-                onEdit={() => steps.goTo(BUDGET)}
-                rows={budgetRows}
-              />
             </Wizard.ReviewStep>
           </SectionHeading>
         );

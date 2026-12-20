@@ -12,6 +12,7 @@ import {
   TabsTrigger,
   Text,
 } from '@runkora/hades';
+import { GrantsPagination, type GrantPage } from '@runkora/components/grants-pagination';
 import type { Grant, RoleEntry } from '../../../policy/_types/api';
 import type { BudgetPrincipalsView, PrincipalIdentity } from '../../_types';
 import { BudgetPrincipalsTab } from './budget-principals-tab';
@@ -22,6 +23,8 @@ interface BudgetsShellProps {
   principals: BudgetPrincipalsView | null;
   roles: RoleEntry[];
   grants: Grant[];
+  grantPage?: GrantPage;
+  openGrants?: boolean;
   identities: Record<string, PrincipalIdentity>;
   initialError: string | null;
   /** Why the roles or grants could not be read; shown in that tab instead of an empty table. */
@@ -35,6 +38,8 @@ export function BudgetsShell({
   principals,
   roles,
   grants,
+  grantPage,
+  openGrants,
   identities,
   initialError,
   rolesError = null,
@@ -52,7 +57,7 @@ export function BudgetsShell({
         </Alert>
       )}
 
-      <Tabs defaultValue="principals">
+      <Tabs defaultValue={openGrants ? 'grants' : 'principals'}>
         <TabsList>
           <TabsTrigger value="principals">Principals</TabsTrigger>
           <TabsTrigger value="roles">Role Budgets</TabsTrigger>
@@ -75,7 +80,21 @@ export function BudgetsShell({
           {grantsError ? (
             <EmptyState icon="lock" title="Grant budgets unavailable" description={grantsError} />
           ) : (
-            <BudgetGrantsTab grants={grants} identities={identities} />
+            <Stack gap="comfortable">
+              {grantPage && grants.length > 0 && grantPage.total > grantPage.limit && (
+                <Text size="caption" color="muted">
+                  Search and sorting apply to this page of grants.
+                </Text>
+              )}
+              {grantPage && grantPage.page > 1 && grants.length === 0 ? (
+                <Text size="supporting" color="muted">
+                  This page of grants is no longer available.
+                </Text>
+              ) : (
+                <BudgetGrantsTab grants={grants} identities={identities} />
+              )}
+              {grantPage && <GrantsPagination {...grantPage} parameter="grantPage" />}
+            </Stack>
           )}
         </TabsContent>
       </Tabs>

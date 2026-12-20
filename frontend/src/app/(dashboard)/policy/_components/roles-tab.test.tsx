@@ -5,6 +5,7 @@ import { renderWithProviders } from '@runkora/test-utils';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock('../_actions/roles', () => ({ upsertRoleAction: vi.fn(), deleteRoleAction: vi.fn() }));
 
+import { upsertRoleAction } from '../_actions/roles';
 import { RolesTab } from './roles-tab';
 import type { RoleEntry } from '../_types/api';
 
@@ -43,6 +44,19 @@ describe('RolesTab permissions', () => {
     for (const edit of screen.getAllByRole('button', { name: 'Edit role' })) {
       expect(edit).toBeEnabled();
     }
+  });
+
+  it('omits spend limits on an access-only update, preserving the current limit', () => {
+    const role = { ...ROLES[1]!, budget: { limit_usd: 25, reset_cadence: 'monthly' as const } };
+    vi.mocked(upsertRoleAction).mockResolvedValueOnce({ ok: true, data: role });
+    renderWithProviders(
+      <RolesTab initialRoles={[role]} availableScopes={role.scopes} initialError={null} />,
+      { scopes: ['platform:roles:read', 'platform:roles:write'] },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit role' }));
+    expect(screen.queryByText(/budget|spend limit/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Update Role' }));
+    expect(upsertRoleAction).toHaveBeenCalledWith({ role: role.role, scopes: role.scopes });
   });
 
   it('never offers edit on the reserved role', () => {

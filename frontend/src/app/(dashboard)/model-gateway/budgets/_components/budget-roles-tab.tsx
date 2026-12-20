@@ -135,7 +135,8 @@ export function BudgetRolesTab({ roles }: BudgetRolesTabProps) {
       <Callout>
         <Text size="caption" color="muted">
           A role budget applies to all principals the IDP asserts the role for at login. Editing
-          here preserves the role&apos;s scope mappings. Manage scopes on the Policy → Roles page.
+          here preserves the role&apos;s scope mappings. Manage scopes on the Settings → Access
+          control → Roles page.
         </Text>
       </Callout>
 
@@ -148,7 +149,7 @@ export function BudgetRolesTab({ roles }: BudgetRolesTabProps) {
         searchFn={(r, q) => r.role.toLowerCase().includes(q)}
         defaultSortId="budget"
         defaultSortDir="desc"
-        emptyMessage="No roles configured. Create roles on the Policy → Roles page."
+        emptyMessage="No roles configured. Create roles on the Settings → Access control → Roles page."
         filteredEmptyMessage="No roles match your search."
       />
 

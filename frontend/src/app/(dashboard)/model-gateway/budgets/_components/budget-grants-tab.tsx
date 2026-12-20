@@ -156,8 +156,8 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
         <Text size="caption" color="muted">
           Editing a budget here keeps the grant (and its spend attribution) intact. Grant scopes are
           immutable. Budgets can be edited on human grants only; agent, trigger and token grants are
-          managed by the agent, trigger or token they belong to. Manage grants on the Policy →
-          Grants page.
+          managed by the agent, trigger or token they belong to. Manage grants on the Settings →
+          Access control → Direct grants page.
         </Text>
       </Callout>
 
@@ -182,7 +182,7 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
         }}
         defaultSortId="budget"
         defaultSortDir="desc"
-        emptyMessage="No grants configured. Create grants on the Policy → Grants page."
+        emptyMessage="No grants configured. Create grants on the Settings → Access control → Direct grants page."
         filteredEmptyMessage="No grants match your search."
       />
 

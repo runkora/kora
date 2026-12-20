@@ -1,0 +1,29 @@
+# Console settings
+
+**Status:** Accepted
+**Date:** 2026-12-17
+**PRD:** [Console settings](../prd/console-settings.md)
+
+## Context
+
+The [original dashboard](2026-04-15-policy-administration-dashboard.md) predates resource-owned grants. Authors manage access for individual agents and integrations on those resources. Administrators need a tenant-wide view of roles and direct grants. The people who manage access and the people who set inference budgets can have different permissions.
+
+## Options
+
+1. Collapse Policy in place. This keeps administration mixed into daily navigation.
+2. Add a new settings route hierarchy and migrate every bookmark and callback. This adds churn and risks breaking integration sign-ins.
+3. Give existing pages a shared Settings sidebar selected by route. This preserves bookmarks and keeps one dashboard session.
+
+## Decision
+
+This decision supersedes the Policy navigation in the [policy dashboard ADR](2026-04-15-policy-administration-dashboard.md) and the placement of budget fields in the [cost tracking PRD](../prd/llm-cost-tracking.md).
+
+Use a shared Settings sidebar selected by route. Enter through Settings on the console or an existing profile or policy link. Group Profile, access work and diagnostics in the same navigation component on desktop and mobile. Track the last operational location in the dashboard session and default to Runs on a fresh visit. Derive the destination from local dashboard navigation. Do not accept a return URL from a query parameter. Keep the permission provider, guards and service checks. The policy index chooses an authorised destination. Keep resource and event links in their existing context.
+
+Use the existing overview route for bundle health. Explain the limits of direct-grant inspection and simulation. Keep spend controls in Model Gateway. Under the [budget model](2026-06-10-budget-model-redesign.md), a role update that omits the budget preserves its current limit. Supplying a budget change requires budget write access. Clearing a limit uses the dedicated budget PATCH. This prevents a scope edit from overwriting a concurrent budget change.
+
+This changes how people inspect and assign access. Agent identity, delegation checks, event production and outbound credential handling remain unchanged.
+
+## Consequences
+
+One console shell preserves current session and drawer behaviour. A hard reload can lose the return target. The URL still says policy when the navigation says Settings. Spend and access authoring are separate tasks. The console loses the ability to set a cap atomically during creation. Do not assume an existing tenant cap or a subsequent edit covers the intervening period. Validate first-use requirements before release. A role writer can now save scope changes on a budgeted role without a separate budget permission. The scope ceiling and the checks on budget changes stay in force.

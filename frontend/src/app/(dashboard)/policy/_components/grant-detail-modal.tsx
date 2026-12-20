@@ -8,8 +8,8 @@
 
 import { CopyButton, Modal, ModalBody, ModalHeader, Separator, Stack, Text } from '@runkora/hades';
 import { ScopeChip } from '@runkora/components';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@runkora/utils';
-import type { BudgetAssignment, Grant } from '../_types';
+import { fmtDate } from '@runkora/utils';
+import type { Grant } from '../_types';
 import type { GrantIdentity, GrantSource } from '../_utils/grant-identity';
 import { isGrantEditable } from '../_utils/grant-owner';
 import { GrantOwnerLink } from './grant-owner-link';
@@ -21,16 +21,6 @@ const OWNER_NOUN: Record<Grant['principal_type'], string> = {
   PAT: 'a token',
   HUMAN: 'a person',
 };
-
-function budgetLines(budget: BudgetAssignment | null | undefined): string[] {
-  if (!budget) return [];
-  const lines: string[] = [];
-  if (budget.limit_usd) {
-    lines.push(`${fmtUsd(budget.limit_usd)}${fmtWindowSuffix(budget.reset_cadence)}`);
-  }
-  if (budget.per_run_limit_usd) lines.push(`${fmtUsd(budget.per_run_limit_usd)} per run`);
-  return lines;
-}
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -56,7 +46,6 @@ interface GrantDetailModalProps {
 }
 
 export function GrantDetailModal({ grant, identity, source, onClose }: GrantDetailModalProps) {
-  const budget = grant ? budgetLines(grant.budget) : [];
   return (
     <Modal open={!!grant} onClose={onClose} size="lg">
       {grant && identity && (
@@ -93,22 +82,6 @@ export function GrantDetailModal({ grant, identity, source, onClose }: GrantDeta
                 </Section>
               </>
             )}
-
-            <Separator />
-
-            <Section label="Budget">
-              {budget.length > 0 ? (
-                budget.map((line) => (
-                  <Text key={line} size="supporting">
-                    {line}
-                  </Text>
-                ))
-              ) : (
-                <Text size="supporting" color="subtle">
-                  No budget.
-                </Text>
-              )}
-            </Section>
 
             <Separator />
 

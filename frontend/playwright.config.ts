@@ -74,14 +74,14 @@ export default defineConfig({
         BFF_SESSION_SECRET: 'playwright-test-session-secret-32ch',
         // The stand-in answers the identity preferences; every other identity call fails as before.
         KORA_API_URL: process.env.KORA_API_URL ?? skillsURL,
-        // These URLs are not called during E2E tests, but config.ts requires
-        // them at boot.
+        // Settings uses the fixture for policy requests. Other services require
+        // URLs at boot.
         // A new requireEnv() in config.ts must be added here too: without it the
         // dev server never starts and every test fails on a missing element,
         // which reads as a UI regression rather than a missing variable.
-        INFERENCE_GATEWAY_URL: process.env.INFERENCE_GATEWAY_URL ?? 'http://localhost:8081/v1',
-        POLICY_SERVICE_URL: process.env.POLICY_SERVICE_URL ?? 'http://localhost:8083/api/v1',
-        POLICY_GATEWAY_URL: process.env.POLICY_GATEWAY_URL ?? 'http://localhost:8084/v1',
+        INFERENCE_GATEWAY_URL: process.env.INFERENCE_GATEWAY_URL ?? skillsURL,
+        POLICY_SERVICE_URL: process.env.POLICY_SERVICE_URL ?? skillsURL,
+        POLICY_GATEWAY_URL: process.env.POLICY_GATEWAY_URL ?? skillsURL,
         KORA_AGENTS_URL: process.env.KORA_AGENTS_URL ?? 'http://localhost:8080',
         KORA_TRIGGERS_URL: process.env.KORA_TRIGGERS_URL ?? 'http://localhost:8097',
         TOOL_GATEWAY_URL: process.env.TOOL_GATEWAY_URL ?? 'http://localhost:8096',

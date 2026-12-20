@@ -1,3 +1,4 @@
+import { loadErrorMessage } from '@runkora/lib/load-error';
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { fetchScopesExplain, fetchVocabulary, fetchRoles } from '../_services/policy-server';
 import { EvaluateTab } from '../_components/evaluate-tab';
@@ -32,6 +33,10 @@ export default async function EvaluatePage() {
       availableScopes={scopes}
       availableRoles={roles}
       initialError={error}
+      scopesError={
+        vocabResult.ok ? undefined : loadErrorMessage(vocabResult.status, 'the scope reference')
+      }
+      rolesError={rolesResult.ok ? undefined : loadErrorMessage(rolesResult.status, 'roles')}
     />
   );
 }

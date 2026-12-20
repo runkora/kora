@@ -1,7 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { inSettings } from '../_utils';
+import { useSidebarState } from './sidebar-state';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   BottomSheet,
   Button,
@@ -275,6 +278,12 @@ export function SidebarUserFooter() {
   const { user, tenants = [], tenantId } = useSession();
   const { logout } = useLogout();
   const router = useRouter();
+  const settings = inSettings(usePathname());
+  const { rememberLocation, close } = useSidebarState();
+  const enterSettings = useCallback(() => {
+    rememberLocation();
+    close();
+  }, [rememberLocation, close]);
   const isDesktop = useIsDesktop();
   const reducedMotion = usePrefersReducedMotion();
   const flyoutAnimation = reducedMotion
@@ -339,8 +348,9 @@ export function SidebarUserFooter() {
 
   const handleViewProfile = useCallback(() => {
     menu.close();
+    enterSettings();
     router.push(APP_ROUTES.profile);
-  }, [menu, router]);
+  }, [menu, router, enterSettings]);
 
   const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === 'ArrowDown' && !open) {
@@ -456,6 +466,15 @@ export function SidebarUserFooter() {
 
   return (
     <>
+      {!settings && (
+        <Stack paddingInline="cozy" paddingBlock="snug">
+          <NavItem icon={<Icon name="settings" />} asChild>
+            <Link href={APP_ROUTES.settings} prefetch={false} onClick={enterSettings}>
+              Settings
+            </Link>
+          </NavItem>
+        </Stack>
+      )}
       <Separator />
       <Stack ref={containerRef} position="relative" padding="snug">
         {trigger}

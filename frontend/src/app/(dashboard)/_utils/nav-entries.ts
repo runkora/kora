@@ -1,5 +1,6 @@
 import type { IconName } from '@runkora/hades';
 
+import { hasScopeCovering } from '@runkora/lib/permissions';
 import { APP_ROUTES, AppRoute } from '@runkora/lib/routing';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -46,15 +47,9 @@ const MAIN_NAV: NavEntry[] = [
   { label: 'Events', href: APP_ROUTES.events, icon: 'activity', requiredScope: 'events:read' },
 ];
 
-const POLICY_NAV: NavEntry[] = [
+const ACCESS_NAV: NavEntry[] = [
   {
-    label: 'Overview',
-    href: APP_ROUTES.policy.overview,
-    icon: 'bar-chart',
-    requiredScope: 'platform:grants:read',
-  },
-  {
-    label: 'Grants',
+    label: 'Direct grants',
     href: APP_ROUTES.policy.grants,
     icon: 'shield-check',
     requiredScope: 'platform:grants:read',
@@ -66,24 +61,55 @@ const POLICY_NAV: NavEntry[] = [
     requiredScope: 'platform:roles:read',
   },
   {
-    label: 'Vocabulary',
-    href: APP_ROUTES.policy.vocabulary,
-    icon: 'library',
-    requiredScope: 'platform:grants:read',
-  },
-  {
-    label: 'Routes',
-    href: APP_ROUTES.policy.routes,
-    icon: 'route',
-    requiredScope: 'platform:grants:read',
-  },
-  {
-    label: 'Evaluate',
+    label: 'Check access',
     href: APP_ROUTES.policy.evaluate,
     icon: 'flask',
     requiredScope: 'platform:grants:read',
   },
 ];
+
+export function accessLanding(scopes: string[]) {
+  return ACCESS_NAV.find(
+    (entry) => !entry.requiredScope || hasScopeCovering(scopes, entry.requiredScope),
+  )?.href;
+}
+
+export const SETTINGS_GROUPS: NavGroup[] = [
+  { label: 'Personal', items: [{ label: 'Profile', href: APP_ROUTES.profile, icon: 'user' }] },
+  { label: 'Access control', items: ACCESS_NAV },
+  {
+    label: 'Diagnostics',
+    items: [
+      {
+        label: 'Bundle status',
+        href: APP_ROUTES.policy.overview,
+        icon: 'file-check',
+        requiredScope: 'platform:grants:read',
+      },
+      {
+        label: 'Scope reference',
+        href: APP_ROUTES.policy.vocabulary,
+        icon: 'library',
+        requiredScope: 'platform:grants:read',
+      },
+      {
+        label: 'Routes',
+        href: APP_ROUTES.policy.routes,
+        icon: 'route',
+        requiredScope: 'platform:grants:read',
+      },
+    ],
+  },
+];
+
+export function inSettings(pathname: string) {
+  return (
+    pathname === APP_ROUTES.settings ||
+    pathname === APP_ROUTES.profile ||
+    pathname === APP_ROUTES.policy.root ||
+    pathname.startsWith(`${APP_ROUTES.policy.root}/`)
+  );
+}
 
 export const MODEL_GATEWAY_NAV: NavEntry[] = [
   {
@@ -126,6 +152,5 @@ export const MODEL_GATEWAY_NAV: NavEntry[] = [
 
 export const NAV_GROUPS: NavGroup[] = [
   { label: 'Control Plane', items: MAIN_NAV },
-  { label: 'Policy', items: POLICY_NAV },
   { label: 'Model Gateway', items: MODEL_GATEWAY_NAV },
 ];

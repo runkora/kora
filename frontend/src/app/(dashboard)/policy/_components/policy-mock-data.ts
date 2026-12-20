@@ -340,11 +340,6 @@ export const STATS_EMPTY: StatsResponse = {
   bundles: { tenants: [] },
 };
 
-/** Most recent five grants, matching how the overview page slices them. */
-export const RECENT_GRANTS: Grant[] = [...GRANTS]
-  .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-  .slice(0, 5);
-
 // ── Evaluate ─────────────────────────────────────────────────────────────────
 
 export const EXPLAIN: ScopesExplainResponse = {
