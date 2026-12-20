@@ -5,6 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	platformapi "github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
@@ -64,7 +67,7 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := c.svc.UpsertRole(ctx, tenantID, req.Role, req.Scopes, budget, req.WriteCondition)
+	entry, err := c.svc.UpsertRole(ctx, tenantID, req.Role, req.Scopes, req.Description, budget, req.WriteCondition)
 	if declarative.WriteRefusal(ctx, w, c.logger, err) {
 		return
 	}
@@ -82,16 +85,27 @@ func validateRoleWrite(req upsertRoleRequest) *platformapi.APIError {
 		return platformapi.ValidationError(platformapi.ErrCodeInvalidField,
 			"Use create_only to create a role or supply both expected_id and expected_scopes to edit one.", nil)
 	}
-	return validateRole(req.Role, req.Scopes)
+	if req.ExpectedDescription != nil && !editing {
+		return platformapi.ValidationError(platformapi.ErrCodeInvalidField, "expected_description requires expected_id and expected_scopes.", nil)
+	}
+	return validateRole(req.Role, req.Scopes, req.Description)
 }
 
-// validateRole checks a role name and its scopes as every role write does.
-func validateRole(role string, scopes []string) *platformapi.APIError {
+// validateRole checks every role write and trims the optional description.
+func validateRole(role string, scopes []string, description *string) *platformapi.APIError {
 	if role == "" || len(scopes) == 0 {
 		return platformapi.ValidationError(platformapi.ErrCodeMissingField, "role and scopes are required", nil)
 	}
 	if len(role) > 255 {
 		return platformapi.ValidationError(platformapi.ErrCodeInvalidField, "role name must not exceed 255 characters", nil)
+	}
+	if description != nil {
+		*description = strings.TrimSpace(*description)
+		if utf8.RuneCountInString(*description) > 500 || strings.IndexFunc(*description, func(r rune) bool {
+			return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+		}) >= 0 {
+			return platformapi.ValidationError(platformapi.ErrCodeInvalidField, "Use a single line of up to 500 characters without control characters for the role description.", nil)
+		}
 	}
 	return nil
 }
@@ -323,7 +337,7 @@ func roleErrorResponse(err error) *platformapi.APIError {
 	case errors.Is(err, roles.ErrRoleExists):
 		return platformapi.ConflictError(platformapi.ErrCodeConflict, "A role with this name already exists. Choose a different name.", nil)
 	case errors.Is(err, roles.ErrRoleChanged):
-		return platformapi.ConflictError(platformapi.ErrCodeConflict, "This role changed or was deleted. Refresh the page and reopen it to review the latest permissions.", nil)
+		return platformapi.ConflictError(platformapi.ErrCodeConflict, "This role changed or was deleted. Refresh the page and reopen it to review the latest details.", nil)
 	case isRoleNotFound(err):
 		return platformapi.NotFoundError(platformapi.ErrCodeResourceNotFound, "role not found", nil)
 	default:

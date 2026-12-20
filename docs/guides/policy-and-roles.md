@@ -139,6 +139,10 @@ These scopes administer the tenant or confer authority beyond the holder. Keep t
 
 Role management needs `platform:roles:write`. A caller can only put scopes it holds into a role.
 
+In **Settings → Roles** and **Settings → Direct grants**, select a scope count to inspect the assigned permissions. Expand a group or search for an exact scope name. The groups and action labels match the API key builder. Counts cover the scopes stored on that assignment. Check access shows how policy evaluates a request.
+
+When creating or editing a role, use the optional description to explain who should receive it. Keep it to one line of up to 500 characters. Descriptions have no effect on access.
+
 Roles can also be defined as `PolicyRole` resources. See [Declarative resources](declarative-resources.md#grant-access-with-a-role).
 
 **Create or Replace a Role:**
@@ -147,14 +151,17 @@ Roles can also be defined as `PolicyRole` resources. See [Declarative resources]
 PUT /api/v1/policy/roles
 
 {
-  "role":   "anthropic-users",
+  "role": "anthropic-users",
+  "description": "For analysts running evaluations against Anthropic models.",
   "scopes": ["inference:anthropic:use"]
 }
 ```
 
+Omitting `description` preserves the existing text. An empty string clears it. Set `spec.description` on a declared PolicyRole.
+
 The `scopes` list replaces the role's scopes in full. Every scope must be in the vocabulary. A repository-qualified connection scope such as `connection:github-example-org:issues:kora:write` is accepted when its unqualified base is registered. A role accepts `egress:connect` and rejects per-host (`egress:<host>:connect`) and connector egress scopes. Those scopes belong in agent grants.
 
-Use `create_only: true` to create a mapping only if its name is free. For edits, send the original role ID as `expected_id` and its original scope list as `expected_scopes`. A stale edit returns 409. Reload the role before applying changes again.
+Use `create_only: true` to create a mapping only if its name is free. For edits, send the original role ID as `expected_id` and its original scope list as `expected_scopes`. Include the original text as `expected_description` to detect concurrent description changes, including an empty string for a role without a description. A stale edit returns 409. Reload the role before applying changes again.
 
 **Set a limit before first use**
 

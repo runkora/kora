@@ -15,7 +15,7 @@ vi.mock('../_services/policy-server', () => ({
   updateRoleBudget: vi.fn(),
 }));
 
-import { createRoleAction } from './roles';
+import { createRoleAction, upsertRoleAction } from './roles';
 
 const REQ = { role: 'ml-engineer', scopes: ['agents:read'], budget: null };
 
@@ -56,5 +56,23 @@ describe('createRoleAction', () => {
     getRole.mockResolvedValue({ ok: false, status, message: 'boom' });
     expect(await createRoleAction(REQ)).toMatchObject({ ok: false, status });
     expect(upsertRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('upsertRoleAction', () => {
+  it('forwards the original description and an explicit clear without a budget', async () => {
+    getSession.mockResolvedValue({ accessToken: 'tok', tenantId: 't1' });
+    const edit = {
+      role: 'engineer',
+      description: '',
+      scopes: ['agents:read'],
+      expected_id: 'abc',
+      expected_scopes: ['agents:read'],
+      expected_description: 'Original',
+    };
+    const conflict = { ok: false, status: 409, message: 'Role changed. Reload and try again.' };
+    upsertRole.mockResolvedValueOnce(conflict);
+    expect(await upsertRoleAction(edit)).toEqual(conflict);
+    expect(upsertRole).toHaveBeenLastCalledWith('tok', { ...edit, tenant_id: 't1' });
   });
 });

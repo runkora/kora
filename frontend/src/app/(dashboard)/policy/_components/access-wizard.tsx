@@ -40,6 +40,7 @@ interface Props extends AccessWizardProps {
   initialScopes?: string[];
   firstStep: ReactNode;
   firstHint?: string;
+  detailsChanged?: boolean;
   reviewSubject: (onEdit?: () => void) => ReactNode;
   resetSubject: () => void;
   save: (scopes: string[]) => Promise<{ ok: true } | { ok: false; message: string }>;
@@ -51,6 +52,7 @@ export function AccessWizard({
   initialScopes,
   firstStep,
   firstHint,
+  detailsChanged,
   reviewSubject,
   resetSubject,
   availableScopes,
@@ -64,6 +66,7 @@ export function AccessWizard({
 }: Props) {
   const editing = initialScopes !== undefined;
   const grant = kind === 'grant';
+  const editingGrant = editing && grant;
   const title = (editing ? 'Edit ' : 'Create ') + kind;
   const [history, setHistory] = useState<string[][]>(() => [[...new Set(initialScopes)]]);
   const scopes = history[history.length - 1];
@@ -73,6 +76,7 @@ export function AccessWizard({
 
   const added = scopes.filter((scope) => !initialScopes?.includes(scope));
   const removed = [...new Set(initialScopes)].filter((scope) => !scopes.includes(scope));
+  const scopesChanged = added.length > 0 || removed.length > 0;
   const canAssign = useMemo(() => {
     const held = viewerScopes && new Set(viewerScopes);
     return (scope: string) => !held || held.has(scope) || !!coveringScope(scope, held);
@@ -82,16 +86,22 @@ export function AccessWizard({
     ? 'You can only assign permissions you hold. Remove the unavailable selections or ask another administrator.'
     : !scopes.length
       ? 'Choose at least one permission before you continue.'
-      : editing && !added.length && !removed.length
-        ? 'Change at least one permission to continue.'
+      : editing && !detailsChanged && !scopesChanged
+        ? grant
+          ? 'Change at least one permission to continue.'
+          : 'Change the description or permissions to continue.'
         : undefined;
   const rail = [
-    ...(editing
+    ...(editingGrant
       ? []
       : [
           grant
             ? { id: 'user', title: 'User', sub: 'Choose who the grant is for' }
-            : { id: 'name', title: 'Name', sub: 'Name the role' },
+            : {
+                id: 'details',
+                title: 'Details',
+                sub: editing ? 'Describe the role' : 'Name and describe the role',
+              },
         ]),
     {
       id: 'scopes',
@@ -104,10 +114,10 @@ export function AccessWizard({
       sub: editing ? 'Check and save changes' : 'Check and create the ' + kind,
     },
   ];
-  const scopeStep = editing ? 0 : 1;
+  const scopeStep = editingGrant ? 0 : 1;
   const steps = useWizardSteps({
     stepCount: rail.length,
-    hints: [...(editing ? [] : [firstHint]), scopeHint, undefined],
+    hints: [...(editingGrant ? [] : [firstHint]), scopeHint, undefined],
     locked: submitting,
     reviewStep: scopeStep + 1,
     onNavigate: () => setError(null),
@@ -139,7 +149,8 @@ export function AccessWizard({
     setSubmitting(true);
     setError(null);
     try {
-      const result = await save(scopes);
+      // A description-only edit keeps the original scope order and any repeated entries.
+      const result = await save(editing && !scopesChanged ? initialScopes : scopes);
       if (!result.ok) {
         setError(result.message);
         return;
@@ -189,7 +200,7 @@ export function AccessWizard({
           onNext={steps.next}
           nextDisabled={steps.nextDisabled}
           onSubmit={steps.isLast ? () => void submit() : undefined}
-          submitLabel={editing ? 'Save permissions' : title}
+          submitLabel={editingGrant ? 'Save permissions' : editing ? 'Save changes' : title}
           pendingLabel={editing ? 'Saving…' : 'Creating…'}
           pending={submitting}
         />
@@ -276,7 +287,9 @@ export function AccessWizard({
               title="Review"
               description={
                 editing
-                  ? 'Check the permission changes before saving.'
+                  ? grant
+                    ? 'Check the permission changes before saving.'
+                    : 'Check the changes before saving.'
                   : `Check the details below, then create the ${kind}.`
               }
             >
@@ -287,7 +300,7 @@ export function AccessWizard({
                 </Alert>
               )}
               <Wizard.ReviewStep>
-                {reviewSubject(editing ? undefined : () => steps.goTo(0))}
+                {reviewSubject(editingGrant ? undefined : () => steps.goTo(0))}
                 <Wizard.ReviewCard
                   icon="shield-check"
                   title="Permissions"
@@ -297,7 +310,7 @@ export function AccessWizard({
                     groups={reviewGroups}
                     access={access}
                     selected={scopes}
-                    changes={editing ? { added, removed } : undefined}
+                    changes={editing && scopesChanged ? { added, removed } : undefined}
                   />
                 </Wizard.ReviewCard>
               </Wizard.ReviewStep>

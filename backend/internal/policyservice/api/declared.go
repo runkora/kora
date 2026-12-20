@@ -43,14 +43,14 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 	if err := json.Unmarshal(item.Spec, &spec); err != nil {
 		return invalidRole("spec is not a PolicyRole spec"), nil
 	}
-	entry := roles.RoleEntry{TenantID: item.TenantID, Role: spec.Role, Scopes: spec.Scopes, ResourceName: item.Name, ResourceUID: item.UID, Repository: item.Repository}
+	entry := roles.RoleEntry{TenantID: item.TenantID, Role: spec.Role, Description: spec.Description, Scopes: spec.Scopes, ResourceName: item.Name, ResourceUID: item.UID, Repository: item.Repository}
 	if entry.Role == "" {
 		entry.Role = item.Name
 	}
 	if bundle.IsReservedRole(entry.Role) {
 		return invalidRole((&ReservedRoleError{Role: entry.Role}).Error()), nil
 	}
-	if apiErr := validateRole(entry.Role, entry.Scopes); apiErr != nil {
+	if apiErr := validateRole(entry.Role, entry.Scopes, &entry.Description); apiErr != nil {
 		return invalidRole(apiErr.Message), nil
 	}
 	if b := spec.Budget; b != nil {
@@ -119,7 +119,7 @@ func (s *Service) missingScopes(ctx context.Context, scopes []string) ([]string,
 // sameDeclaredRole reports whether the stored row already holds the declared entry.
 func sameDeclaredRole(stored, entry *roles.RoleEntry) bool {
 	return stored.Source == declarative.SourceCRD && stored.ResourceUID == entry.ResourceUID && stored.ResourceName == entry.ResourceName && stored.Repository == entry.Repository &&
-		slices.Equal(stored.Scopes, entry.Scopes) && reflect.DeepEqual(stored.Budget, entry.Budget)
+		stored.Description == entry.Description && slices.Equal(stored.Scopes, entry.Scopes) && reflect.DeepEqual(stored.Budget, entry.Budget)
 }
 
 // isDeclaredRole reports whether the tenant's role is projected from a resource.

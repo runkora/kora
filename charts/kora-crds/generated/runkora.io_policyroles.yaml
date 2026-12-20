@@ -78,6 +78,11 @@ spec:
                 required:
                 - limitUSD
                 type: object
+              description:
+                description: Description explains when to assign the role. It does
+                  not affect permissions.
+                maxLength: 500
+                type: string
               role:
                 description: Role is the identity provider's role claim. Unset means
                   metadata.name.

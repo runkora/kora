@@ -75,6 +75,7 @@ type updateRoleBudgetRequest struct {
 
 // upsertRoleRequest is the request body for PUT /policy/roles.
 type upsertRoleRequest struct {
+	Description *string `json:"description,omitempty"`
 	roles.WriteCondition
 	TenantID string                   `json:"tenant_id"`
 	Role     string                   `json:"role"`

@@ -165,3 +165,34 @@ describe('Editing direct grants', () => {
     },
   );
 });
+
+describe('Grant summaries', () => {
+  it.each(['cards', 'list'])(
+    'keeps API key owner details and inspects grouped permissions in %s',
+    async (view) => {
+      renderWithProviders(
+        <GrantsTab
+          initialGrants={[grant('g1', 'PAT', 'key1')]}
+          availableScopes={[]}
+          patAttribution={{
+            key1: {
+              pat_name: 'release-monitor',
+              owner: { id: 'owner', display_name: 'Maya Chen', email: 'maya@example.test' },
+            },
+          }}
+          userAttribution={{}}
+          page={1}
+          limit={50}
+          total={1}
+          initialError={null}
+        />,
+        { scopes: ['platform:grants:read'] },
+      );
+      if (view === 'list') fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+      expect(screen.getByText('Maya Chen · maya@example.test')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Inspect release-monitor' }));
+      expect(await screen.findByRole('searchbox', { name: 'Search scopes' })).toBeVisible();
+      expect(screen.queryByText('Principal ID')).toBeNull();
+    },
+  );
+});

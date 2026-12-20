@@ -69,3 +69,9 @@ People composing direct grants, role mappings and personal API keys should recog
 A member investigating a refusal can open My access at the relevant permission. Use the same categories in read-only mode. Identify the source of access and distinguish a partial match from unavailable data. Administrators can choose a principal, an action and a resource, inspect known grants, and try a separate simulation. Unknown role membership must remain visible. A reviewer with event access can open relevant history from a role, grant, key or access check.
 
 Keep spending controls in Model Gateway. Explain that personal keys spend against their owner's limits.
+
+### Role descriptions and grant summaries
+
+Administrators can record who a role is for and when to assign it. The description is optional. It can change independently of the role name and permissions. A direct grant identifies its recipient and has no description.
+
+Use the API key builder’s groups and action labels for both roles and direct grants. Keep cards and rows compact. The scope count opens a searchable breakdown with exact scope names. Align the heading, search field and group rows on phones and larger screens.

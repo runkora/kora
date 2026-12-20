@@ -3,21 +3,33 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TooltipProvider } from '@runkora/hades';
 
 const createRoleAction = vi.fn();
+const upsertRoleAction = vi.fn();
 
 vi.mock('../_actions/roles', () => ({
   createRoleAction: (...args: unknown[]) => createRoleAction(...args),
+  upsertRoleAction: (...args: unknown[]) => upsertRoleAction(...args),
 }));
 
+import type { RoleEntry } from '../_types';
 import { RoleWizard } from './role-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 
-function renderWizard(props: { scopesError?: string; existing?: string[] } = {}) {
+function renderWizard(
+  props: {
+    scopesError?: string;
+    existing?: string[];
+    role?: RoleEntry;
+    viewerScopes?: string[];
+  } = {},
+) {
   const onClose = vi.fn();
   const onSaved = vi.fn();
   render(
     <TooltipProvider>
       <RoleWizard
+        role={props.role}
+        viewerScopes={props.viewerScopes}
         availableScopes={SCOPES}
         scopesError={props.scopesError ?? null}
         existingRoleNames={props.existing ?? ['engineer']}
@@ -32,6 +44,8 @@ function renderWizard(props: { scopesError?: string; existing?: string[] } = {})
 const next = () => fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 const fillName = (value = 'ml-engineer') =>
   fireEvent.change(screen.getByLabelText(/Role name/), { target: { value } });
+const fillDescription = (value: string) =>
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value } });
 const pickScope = () =>
   fireEvent.click(screen.getByRole('checkbox', { name: 'Read · All agents' }));
 const createButton = () => screen.getByRole('button', { name: 'Create role' });
@@ -45,7 +59,98 @@ function toReview() {
 }
 
 describe('RoleWizard', () => {
-  beforeEach(() => createRoleAction.mockReset());
+  beforeEach(() => {
+    createRoleAction.mockReset();
+    upsertRoleAction.mockReset();
+  });
+
+  const role: RoleEntry = {
+    id: 'r1',
+    role: 'engineer',
+    tenant_id: 't',
+    created_at: '',
+    description: 'Original',
+    scopes: ['agents:read', 'agents:read'],
+    budget: { limit_usd: 25, reset_cadence: 'monthly' },
+  };
+
+  it('accepts 500 Unicode code points, trims and resets the description after creation', async () => {
+    createRoleAction.mockResolvedValue({ ok: true });
+    renderWizard();
+    fillName();
+    const description = '🪐'.repeat(500);
+    fillDescription(description + 'a');
+    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+    expect(screen.getByText(/500 characters or fewer/)).toBeVisible();
+    fillDescription('first\u2028second');
+    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+    expect(screen.getByText(/single line/)).toBeVisible();
+    fillDescription('  ' + description + ' ');
+    next();
+    pickScope();
+    next();
+    expect(screen.getByText(description)).toBeVisible();
+    fireEvent.click(createButton());
+    await screen.findByText('Role created');
+    expect(createRoleAction).toHaveBeenCalledWith({
+      role: 'ml-engineer',
+      scopes: [SCOPES[0]],
+      description,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /create another/i }));
+    expect(screen.getByLabelText('Description')).toHaveValue('');
+  });
+
+  it.each([
+    ['  Incident response  ', 'Incident response'],
+    ['  ', ''],
+  ])(
+    'updates only the description for %j and preserves the exact existing mapping',
+    async (value, description) => {
+      upsertRoleAction.mockResolvedValue({ ok: true });
+      renderWizard({ role, scopesError: 'No vocabulary.' });
+      const field = screen.getByLabelText('Role name');
+      expect(field).toHaveValue('engineer');
+      expect(field).toHaveAttribute('readonly');
+      expect(screen.getByLabelText('Description')).toHaveValue('Original');
+      fillDescription(value);
+      next();
+      next();
+      expect(screen.getByText(description || 'Removed')).toBeVisible();
+      expect(screen.queryByText('Added')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await screen.findByText('Role updated');
+      expect(upsertRoleAction).toHaveBeenCalledWith({
+        role: 'engineer',
+        description,
+        expected_id: role.id,
+        expected_scopes: role.scopes,
+        expected_description: 'Original',
+        scopes: role.scopes,
+      });
+    },
+  );
+
+  it('rejects a whitespace-only change and lets the reviewer return to Details', () => {
+    renderWizard({ role });
+    fillDescription('  Original  ');
+    next();
+    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Write · All agents' }));
+    next();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+    expect(screen.getByLabelText('Description')).toHaveValue('  Original  ');
+    expect(screen.getByLabelText('Role name')).toHaveAttribute('readonly');
+  });
+
+  it('retains the caller scope ceiling when the description also changes', () => {
+    renderWizard({ role, viewerScopes: [] });
+    fillDescription('New');
+    next();
+    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+    expect(screen.getByText(/You can only assign/)).toBeVisible();
+    expect(upsertRoleAction).not.toHaveBeenCalled();
+  });
 
   it('holds Continue until the role has a name', () => {
     renderWizard();
@@ -200,6 +305,7 @@ it('keeps inaccessible existing choices removable and prevents reassigning them'
       />
     </TooltipProvider>,
   );
+  next();
   const write = screen.getByRole('checkbox', { name: 'Write · All agents' });
   const nextStep = screen.getByRole('button', { name: /continue/i });
   expect(screen.getByText(/You can only assign/)).toBeVisible();

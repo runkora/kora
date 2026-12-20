@@ -37,12 +37,13 @@ type BudgetAssignment struct {
 
 // RoleEntry maps an OIDC role name to platform scopes within a tenant.
 type RoleEntry struct {
-	ID        string            `json:"id"`
-	TenantID  string            `json:"tenant_id"`
-	Role      string            `json:"role"`
-	Scopes    []string          `json:"scopes"`
-	Budget    *BudgetAssignment `json:"budget,omitempty"`
-	CreatedAt time.Time         `json:"created_at"`
+	Description string            `json:"description"`
+	ID          string            `json:"id"`
+	TenantID    string            `json:"tenant_id"`
+	Role        string            `json:"role"`
+	Scopes      []string          `json:"scopes"`
+	Budget      *BudgetAssignment `json:"budget,omitempty"`
+	CreatedAt   time.Time         `json:"created_at"`
 	// Source is declarative.SourceAPI or declarative.SourceCRD. Derived reserved roles have none.
 	Source string `json:"source,omitempty"`
 	// ResourceName and ResourceUID name the PolicyRole a crd row is projected from.
@@ -68,14 +69,17 @@ var ErrRoleTaken = errors.New("role is held by another item")
 // WriteCondition protects the original mapping and leaves budget-only edits independent.
 // The zero value preserves unconditional upsert for existing clients.
 type WriteCondition struct {
-	CreateOnly     bool     `json:"create_only,omitempty"`
-	ExpectedID     string   `json:"expected_id,omitempty"`
-	ExpectedScopes []string `json:"expected_scopes,omitempty"`
+	// API clients that omit description keep any stored text.
+	PreserveDescription bool     `json:"-"`
+	ExpectedDescription *string  `json:"expected_description,omitempty"`
+	CreateOnly          bool     `json:"create_only,omitempty"`
+	ExpectedID          string   `json:"expected_id,omitempty"`
+	ExpectedScopes      []string `json:"expected_scopes,omitempty"`
 }
 
 var (
 	ErrRoleExists  = errors.New("role already exists")
-	ErrRoleChanged = errors.New("role permissions changed")
+	ErrRoleChanged = errors.New("role changed")
 )
 
 // check compares the original role under the same lock as the write.
@@ -85,6 +89,9 @@ func (condition WriteCondition) check(before *RoleEntry) error {
 	}
 	if condition.CreateOnly && before != nil {
 		return ErrRoleExists
+	}
+	if condition.ExpectedDescription != nil && (before == nil || before.Description != *condition.ExpectedDescription) {
+		return ErrRoleChanged
 	}
 	if condition.ExpectedID != "" && (before == nil || before.ID != condition.ExpectedID || !slices.Equal(before.Scopes, condition.ExpectedScopes)) {
 		return ErrRoleChanged
@@ -167,18 +174,22 @@ func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry, condi
 		if err = condition.check(before); err != nil {
 			return err
 		}
+		if condition.PreserveDescription && before != nil {
+			entry.Description = before.Description
+		}
 		// RETURNING ensures we get the actual stored id and created_at — on conflict
 		// the original row's id and created_at are preserved, not the new values.
 		row := r.pool.QueryRow(ctx, `
-			INSERT INTO policy_role_scopes (id, tenant_id, role, scopes, budget, created_at)
-			VALUES ($1, $2, $3, $4, $5, now())
+			INSERT INTO policy_role_scopes (id, tenant_id, role, scopes, budget, created_at, description)
+			VALUES ($1, $2, $3, $4, $5, now(), $6)
 			ON CONFLICT (tenant_id, role)
 			DO UPDATE SET
 				scopes = EXCLUDED.scopes,
+				description = EXCLUDED.description,
 				budget = COALESCE(EXCLUDED.budget, policy_role_scopes.budget)
 			WHERE policy_role_scopes.source = 'api'
 			RETURNING `+entryColumns+`
-		`, entry.ID, entry.TenantID, entry.Role, scopesJSON, budgetJSON)
+		`, entry.ID, entry.TenantID, entry.Role, scopesJSON, budgetJSON, entry.Description)
 		after, err := r.scanEntry(row)
 		if errors.Is(err, ErrRoleNotFound) {
 			return declarative.ErrManagedByResource
@@ -218,18 +229,19 @@ func (r *postgresRepository) UpsertDeclared(ctx context.Context, entry *RoleEntr
 		}
 		// A resource recreated under the same name takes its old row back with its new UID.
 		after, err := r.scanEntry(r.pool.QueryRow(ctx, `
-			INSERT INTO policy_role_scopes (id, tenant_id, role, scopes, budget, created_at, source, resource_uid, resource_name, repository)
-			VALUES ($1, $2, $3, $4, $5, now(), 'crd', $6, $7, NULLIF($8, ''))
+			INSERT INTO policy_role_scopes (id, tenant_id, role, scopes, budget, created_at, source, resource_uid, resource_name, repository, description)
+			VALUES ($1, $2, $3, $4, $5, now(), 'crd', $6, $7, NULLIF($8, ''), $9)
 			ON CONFLICT (tenant_id, role)
 			DO UPDATE SET
 				scopes = EXCLUDED.scopes,
+				description = EXCLUDED.description,
 				budget = EXCLUDED.budget,
 				resource_uid = EXCLUDED.resource_uid,
 				repository = EXCLUDED.repository
 			WHERE policy_role_scopes.source = 'crd'
 			  AND (policy_role_scopes.resource_uid = EXCLUDED.resource_uid OR policy_role_scopes.resource_name = EXCLUDED.resource_name)
 			RETURNING `+entryColumns+`
-		`, entry.ID, entry.TenantID, entry.Role, scopesJSON, budgetJSON, entry.ResourceUID, entry.ResourceName, entry.Repository))
+		`, entry.ID, entry.TenantID, entry.Role, scopesJSON, budgetJSON, entry.ResourceUID, entry.ResourceName, entry.Repository, entry.Description))
 		// No row back means another holder kept the role. A unique violation means a
 		// concurrent write took the role or the resource's row first.
 		var pgErr *pgconn.PgError
@@ -410,7 +422,7 @@ func nonNil(s []string) []string {
 }
 
 // entryColumns is the column list scanEntry reads.
-const entryColumns = `id, tenant_id, role, scopes, budget, created_at, source, COALESCE(resource_uid, ''), COALESCE(resource_name, ''), COALESCE(repository, '')`
+const entryColumns = `id, tenant_id, role, scopes, budget, created_at, source, COALESCE(resource_uid, ''), COALESCE(resource_name, ''), COALESCE(repository, ''), description`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -420,7 +432,7 @@ func (r *postgresRepository) scanEntry(s scanner) (*RoleEntry, error) {
 	var e RoleEntry
 	var scopesJSON []byte
 	var budgetJSON []byte
-	err := s.Scan(&e.ID, &e.TenantID, &e.Role, &scopesJSON, &budgetJSON, &e.CreatedAt, &e.Source, &e.ResourceUID, &e.ResourceName, &e.Repository)
+	err := s.Scan(&e.ID, &e.TenantID, &e.Role, &scopesJSON, &budgetJSON, &e.CreatedAt, &e.Source, &e.ResourceUID, &e.ResourceName, &e.Repository, &e.Description)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrRoleNotFound
 	}

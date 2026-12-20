@@ -59,6 +59,8 @@ export interface CreateGrantRequest {
 // ── Roles ────────────────────────────────────────────────────────────────────
 
 export interface RoleEntry {
+  /** Older policy services may omit descriptions. */
+  description?: string;
   id: string;
   tenant_id: string;
   role: string;
@@ -80,6 +82,9 @@ export interface RolesListResponse {
 }
 
 export interface UpsertRoleRequest {
+  /** Omit to preserve the stored description. An empty string clears it. */
+  description?: string;
+  expected_description?: string;
   create_only?: boolean;
   expected_id?: string;
   expected_scopes?: string[];

@@ -101,3 +101,19 @@ Use conditional writes for role and personal key edits, following the existing d
 ### Consequences
 
 This changes how users inspect and edit what a principal can access. Identity, authorisation and outbound credential handling retain their existing responsibilities. The UI still cannot guarantee a first-use spending cap across separate writes. Keep atomic onboarding in the existing combined API or declared configuration where a cap is mandatory.
+
+## Amendment · Role descriptions and grant summaries
+
+### Context
+
+A role with hundreds of scopes can fill a card with a handful of long identifiers. An administrator may also need to explain when to assign it.
+
+### Decision
+
+Keep the optional description on the role mapping. Authors supply it in the console or on a declared PolicyRole. A missing description on an API update preserves the existing value. An explicit empty string clears it. Include the original description in the console’s conditional edit alongside the original ID and scopes. Role descriptions are display metadata. They confer no access and have no effect on the policy bundle.
+
+Use the API key builder’s permission groups, action labels and counts to summarise assigned scopes. Inspect exact scopes on demand. Keep grants focused on the recipient and permissions.
+
+### Consequences
+
+This helps administrators understand what a principal can access. Descriptions can become outdated. The assigned permissions remain visible and authoritative. The change leaves identity, credential handling and budget ownership intact.

@@ -4,14 +4,10 @@ import type { IntegrationInfo } from '@runkora/components/permissions/permission
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Callout,
   Alert,
   Badge,
   Button,
   Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
   Grid,
   Icon,
   Input,
@@ -21,8 +17,7 @@ import {
   EmptyState,
   ConfirmDialog,
 } from '@runkora/hades';
-import { useBrand } from '@runkora/theme/brand-provider';
-import { EventHistoryLink, SmartTable } from '@runkora/components';
+import { EventHistoryLink, PermissionPreview, SmartTable } from '@runkora/components';
 import type { DataTableColumn } from '@runkora/components';
 import type { RoleEntry } from '../_types';
 import { deleteRoleAction } from '../_actions/roles';
@@ -30,7 +25,7 @@ import { RoleWizard } from './role-wizard';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { isDeclared, managedInGit } from '@runkora/lib/declarative';
 import { fmtDate } from '@runkora/utils';
-import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
+import { scopeColumnFilter } from '@runkora/components';
 import type { ScopeOption } from '@runkora/components';
 import { ViewToggle } from '@runkora/components';
 import { ManagedInGitBadge, ManagedInGitCallout, PermissionHint } from '@runkora/components';
@@ -52,6 +47,14 @@ interface RolesTabProps {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
+function roleMatches(role: RoleEntry, query: string) {
+  return (
+    role.role.toLowerCase().includes(query) ||
+    role.description?.toLowerCase().includes(query) ||
+    (role.scopes ?? []).some((scope) => scope.toLowerCase().includes(query))
+  );
+}
+
 export function RolesTab({
   initialRoles,
   availableScopes,
@@ -62,7 +65,6 @@ export function RolesTab({
   initialError,
 }: RolesTabProps) {
   const router = useRouter();
-  const { productName } = useBrand();
   const canWrite = useHasScope('platform:roles:write');
   // A locked tenant takes its roles from the configuration repository.
   const locked = useTenantLocked();
@@ -86,13 +88,8 @@ export function RolesTab({
   }, [initialRoles]);
 
   const filtered = useMemo(() => {
-    if (!search) return roles;
-    const q = search.toLowerCase();
-    return roles.filter(
-      (r) =>
-        r.role.toLowerCase().includes(q) ||
-        (r.scopes ?? []).some((s) => s.toLowerCase().includes(q)),
-    );
+    const q = search.trim().toLowerCase();
+    return q ? roles.filter((role) => roleMatches(role, q)) : roles;
   }, [roles, search]);
 
   const handleDeleteConfirm = useCallback(
@@ -126,19 +123,11 @@ export function RolesTab({
       {/* Header */}
       <PageSectionHeader
         title="Roles"
-        description="Choose what people can do through roles assigned by your identity provider."
+        description="People inherit permissions from every role assigned at sign-in."
         action={createButton}
       />
 
       {locked && <ManagedInGitCallout subject="Roles in this tenant" />}
-
-      {/* Info box */}
-      <Callout>
-        <Text size="caption" color="muted">
-          Roles map OIDC role claims to platform scopes. When a human authenticates, {productName}{' '}
-          resolves the union of scopes from all matching roles.
-        </Text>
-      </Callout>
 
       {error && (
         <Alert variant="error">
@@ -154,7 +143,7 @@ export function RolesTab({
         <Stack direction="horizontal" align="center" justify="between">
           <Stack asChild grow maxWidth="compact">
             <Input
-              placeholder="Search roles..."
+              placeholder="Search roles or scopes…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -176,12 +165,14 @@ export function RolesTab({
             <EmptyState
               icon="user-check"
               title="No roles yet"
-              description="Roles map OIDC role claims to platform scopes. Create a role to define what permissions a role name grants."
+              description="Create a role to give permissions to people who sign in with that role."
               action={createButton}
             />
           )
         ) : (
           <RoleCardGrid
+            scopeOptions={scopeOptions}
+            integrations={integrations}
             roles={filtered}
             onEdit={setEditingRole}
             onDelete={setDeleteCandidate}
@@ -191,6 +182,8 @@ export function RolesTab({
         )
       ) : (
         <RoleTable
+          scopeOptions={scopeOptions}
+          integrations={integrations}
           roles={roles}
           onEdit={setEditingRole}
           onDelete={setDeleteCandidate}
@@ -242,106 +235,93 @@ export function RolesTab({
 
 // ── Card grid view ──────────────────────────────────────────────────────────
 
-function RoleCardGrid({
-  roles,
-  onEdit,
-  onDelete,
-  canWrite,
-  locked,
-}: {
+interface RoleViewProps {
   roles: RoleEntry[];
+  scopeOptions?: ScopeOption[];
+  integrations?: IntegrationInfo[];
   onEdit: (role: RoleEntry) => void;
   onDelete: (role: RoleEntry) => void;
   canWrite: boolean;
   locked: boolean;
-}) {
+}
+
+function RoleActions({
+  role,
+  canWrite,
+  locked,
+  onEdit,
+  onDelete,
+}: Pick<RoleViewProps, 'canWrite' | 'locked' | 'onEdit' | 'onDelete'> & { role: RoleEntry }) {
+  if (role.reserved) return null;
+  return (
+    <Stack direction="horizontal" align="center" gap="tight" shrink={false}>
+      <EventHistoryLink kind="role" id={role.role} iconLabel={'Find events for ' + role.role} />
+      {!managedInGit(isDeclared(role), locked) && (
+        <>
+          <PermissionHint allowed={canWrite} scope="platform:roles:write" action="edit roles">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={!canWrite}
+              onClick={() => onEdit(role)}
+              aria-label="Edit role"
+            >
+              <Icon name="edit" size="2xs" />
+            </Button>
+          </PermissionHint>
+          <PermissionHint allowed={canWrite} scope="platform:roles:write" action="delete roles">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={!canWrite}
+              onClick={() => onDelete(role)}
+              aria-label="Delete role"
+            >
+              <Icon name="trash" size="2xs" />
+            </Button>
+          </PermissionHint>
+        </>
+      )}
+    </Stack>
+  );
+}
+
+function RoleCardGrid({ roles, scopeOptions, integrations, ...actions }: RoleViewProps) {
   return (
     <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
       {roles.map((role) => {
         const isReserved = role.reserved === true;
-        const editable = !isReserved && !managedInGit(isDeclared(role), locked);
-        const scopes = role.scopes ?? [];
+
         return (
           <Card key={role.id} column>
-            <CardHeader compact>
-              <Stack direction="horizontal" align="center" gap="tight">
-                <Text size="caption" mono weight="emphasis">
-                  {role.role}
-                </Text>
-                {isReserved && (
-                  <Badge variant="secondary" size="sm">
-                    reserved
-                  </Badge>
-                )}
-                {isDeclared(role) && <ManagedInGitBadge repository={role.repository} />}
-              </Stack>
-            </CardHeader>
-
-            <CardContent grow>
-              {scopes.length === 0 ? (
-                <Text size="caption" color="muted">
-                  No scopes assigned
-                </Text>
-              ) : (
-                <ScopeChipList scopes={scopes} max={8} />
-              )}
-            </CardContent>
-
-            <CardFooter compact justify="between">
-              <Stack direction="horizontal" align="center" gap="snug">
-                <Text size="caption" color="subtle">
-                  {scopes.length} {scopes.length === 1 ? 'scope' : 'scopes'}
-                </Text>
-              </Stack>
-              {!isReserved && (
-                <Stack direction="horizontal" align="center" gap="snug">
-                  {role.created_at && (
-                    <Text size="caption" color="subtle">
-                      Created {fmtDate(role.created_at)}
-                    </Text>
+            <Stack padding="comfortable" gap="cozy">
+              <Stack direction="horizontal" align="center" justify="between" gap="snug">
+                <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+                  <Text size="supporting" mono weight="strong" truncate title={role.role}>
+                    {role.role}
+                  </Text>
+                  {isReserved && (
+                    <Badge variant="secondary" size="sm">
+                      reserved
+                    </Badge>
                   )}
-                  <EventHistoryLink
-                    kind="role"
-                    id={role.role}
-                    iconLabel={'Find events for ' + role.role}
-                  />
-                  {editable && (
-                    <>
-                      <PermissionHint
-                        allowed={canWrite}
-                        scope="platform:roles:write"
-                        action="edit roles"
-                      >
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={!canWrite}
-                          onClick={() => onEdit(role)}
-                          aria-label="Edit role"
-                        >
-                          <Icon name="edit" size="2xs" />
-                        </Button>
-                      </PermissionHint>
-                      <PermissionHint
-                        allowed={canWrite}
-                        scope="platform:roles:write"
-                        action="delete roles"
-                      >
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={!canWrite}
-                          onClick={() => onDelete(role)}
-                          aria-label="Delete role"
-                        >
-                          <Icon name="trash" size="2xs" />
-                        </Button>
-                      </PermissionHint>
-                    </>
-                  )}
+                  {isDeclared(role) && <ManagedInGitBadge repository={role.repository} />}
                 </Stack>
+                <RoleActions role={role} {...actions} />
+              </Stack>
+              {role.description && (
+                <Text color="muted" size="supporting" truncate title={role.description}>
+                  {role.description}
+                </Text>
               )}
-            </CardFooter>
+              <PermissionPreview
+                scopeOptions={scopeOptions}
+                name={role.role}
+                scopes={role.scopes ?? []}
+                description={role.description}
+                integrations={integrations}
+              />
+            </Stack>
           </Card>
         );
       })}
@@ -353,25 +333,20 @@ function RoleCardGrid({
 
 function RoleTable({
   roles,
+  scopeOptions,
+  integrations,
   onEdit,
   onDelete,
   canWrite,
   locked,
   viewToggle,
-}: {
-  roles: RoleEntry[];
-  onEdit: (role: RoleEntry) => void;
-  onDelete: (role: RoleEntry) => void;
-  canWrite: boolean;
-  locked: boolean;
-  viewToggle: React.ReactNode;
-}) {
+}: RoleViewProps & { viewToggle: React.ReactNode }) {
   const columns = useMemo<DataTableColumn<RoleEntry>[]>(
     () => [
       {
         id: 'role',
         header: 'Role',
-        gridWidth: '14rem',
+        gridWidth: '20rem',
         minWidth: '12rem',
         locked: true,
         sortable: true,
@@ -379,28 +354,43 @@ function RoleTable({
         cell: (r) => {
           const isReserved = r.reserved === true;
           return (
-            <Stack direction="horizontal" align="center" gap="tight">
-              <Text size="caption" mono weight="emphasis">
-                {r.role}
-              </Text>
-              {isReserved && (
-                <Badge variant="secondary" size="sm">
-                  reserved
-                </Badge>
+            <Stack gap="snug" minWidth="none">
+              <Stack direction="horizontal" align="center" gap="tight">
+                <Text size="caption" mono weight="emphasis" truncate title={r.role}>
+                  {r.role}
+                </Text>
+                {isReserved && (
+                  <Badge variant="secondary" size="sm">
+                    reserved
+                  </Badge>
+                )}
+                {isDeclared(r) && <ManagedInGitBadge repository={r.repository} />}
+              </Stack>
+              {r.description && (
+                <Text size="caption" color="muted" truncate title={r.description}>
+                  {r.description}
+                </Text>
               )}
-              {isDeclared(r) && <ManagedInGitBadge repository={r.repository} />}
             </Stack>
           );
         },
       },
       {
         id: 'scopes',
-        header: 'Scopes',
+        header: 'Permissions',
         gridWidth: 'minmax(0, 3fr)',
         minWidth: '14rem',
         wrap: true,
         filter: scopeColumnFilter(roles, (r) => r.scopes ?? []),
-        cell: (r) => <ScopeChipList scopes={r.scopes ?? []} maxRows={1} />,
+        cell: (r) => (
+          <PermissionPreview
+            scopeOptions={scopeOptions}
+            name={r.role}
+            description={r.description}
+            scopes={r.scopes ?? []}
+            integrations={integrations}
+          />
+        ),
       },
       {
         id: 'created',
@@ -424,57 +414,18 @@ function RoleTable({
         pinEnd: true,
         locked: true,
         gridWidth: '7rem',
-        cell: (r) => {
-          if (r.reserved === true) return null;
-          return (
-            <Stack direction="horizontal" gap="tight">
-              <EventHistoryLink kind="role" id={r.role} iconLabel={'Find events for ' + r.role} />
-              {!managedInGit(isDeclared(r), locked) && (
-                <>
-                  <PermissionHint
-                    allowed={canWrite}
-                    scope="platform:roles:write"
-                    action="edit roles"
-                  >
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={!canWrite}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEdit(r);
-                      }}
-                      aria-label="Edit role"
-                    >
-                      <Icon name="edit" size="2xs" />
-                    </Button>
-                  </PermissionHint>
-                  <PermissionHint
-                    allowed={canWrite}
-                    scope="platform:roles:write"
-                    action="delete roles"
-                  >
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={!canWrite}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete(r);
-                      }}
-                      aria-label="Delete role"
-                    >
-                      <Icon name="trash" size="2xs" />
-                    </Button>
-                  </PermissionHint>
-                </>
-              )}
-            </Stack>
-          );
-        },
+        cell: (r) => (
+          <RoleActions
+            role={r}
+            onEdit={onEdit}
+            onDelete={onDelete}
+            canWrite={canWrite}
+            locked={locked}
+          />
+        ),
       },
     ],
-    [onEdit, onDelete, canWrite, locked, roles],
+    [onEdit, onDelete, canWrite, locked, roles, integrations, scopeOptions],
   );
 
   return (
@@ -484,11 +435,8 @@ function RoleTable({
       columns={columns}
       getRowKey={(r) => r.id}
       noun="roles"
-      searchPlaceholder="Search roles…"
-      searchFn={(r, q) =>
-        r.role.toLowerCase().includes(q) ||
-        (r.scopes ?? []).some((s) => s.toLowerCase().includes(q))
-      }
+      searchPlaceholder="Search roles or scopes…"
+      searchFn={roleMatches}
       defaultSortId="role"
       defaultSortDir="asc"
       emptyMessage="No roles yet."

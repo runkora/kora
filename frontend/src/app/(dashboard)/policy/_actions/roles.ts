@@ -7,7 +7,11 @@ import type { BudgetAssignment, UpsertRoleRequest, RoleEntry } from '../_types/a
 type ActionResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
 
 export async function upsertRoleAction(
-  req: UpsertRoleRequest & { expected_id: string; expected_scopes: string[] },
+  req: UpsertRoleRequest & {
+    expected_id: string;
+    expected_scopes: string[];
+    expected_description: string;
+  },
 ): Promise<ActionResult<RoleEntry>> {
   const session = await getSession();
   if (!isSessionValid(session)) {

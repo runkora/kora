@@ -1,4 +1,4 @@
-import { permissionExample } from '@runkora/storybook/permission-example';
+import { agentScopes, permissionExample } from '@runkora/storybook/permission-example';
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import { GrantsTab } from './grants-tab';
@@ -71,6 +71,17 @@ export const ManyPermissions: Story = {
     ...permissionExample,
     initialGrants: GRANTS.map((g) =>
       g.principal_type === 'HUMAN' ? { ...g, scopes: ['agents:types:release-auditor:read'] } : g,
+    ),
+  },
+};
+
+export const Large: Story = {
+  args: {
+    ...permissionExample,
+    initialGrants: GRANTS.map((g) =>
+      g.principal_id === 'usr_9d51a3'
+        ? { ...g, scopes: agentScopes.filter((s) => s.endsWith(':read')) }
+        : g,
     ),
   },
 };

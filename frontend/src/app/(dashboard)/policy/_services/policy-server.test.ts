@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '@runkora/test-utils/msw/server';
-import { fetchPermissionVocabulary, fetchScopesExplain } from './policy-server';
+import { fetchPermissionVocabulary, fetchScopesExplain, upsertRole } from './policy-server';
 
 vi.mock('@runkora/server/config', () => ({
   config: { policyServiceUrl: 'http://policy.test', policyGatewayUrl: 'http://gateway.test' },
@@ -45,4 +45,44 @@ it('normalizes the empty explanation before the first bundle is published', asyn
       principal_id: 'u1',
     },
   });
+});
+
+it.each(['Updated', ''])(
+  'reports a partial write when an older service ignores description %j',
+  async (description) => {
+    server.use(
+      http.put('http://policy.test/policy/roles', () => HttpResponse.json({ role: 'ops' })),
+    );
+    const result = await upsertRole('caller', {
+      role: 'ops',
+      scopes: ['agents:read'],
+      description,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      status: 502,
+      message: expect.stringMatching(/Reload the page/),
+    });
+  },
+);
+
+it('accepts a confirmed clear and preserves the original description precondition', async () => {
+  const update = {
+    role: 'ops',
+    scopes: ['agents:read'],
+    description: '',
+    expected_description: 'Original',
+    expected_id: 'r1',
+    expected_scopes: ['agents:read'],
+  };
+  let requestBody: unknown;
+  server.use(
+    http.put('http://policy.test/policy/roles', async ({ request }) => {
+      requestBody = await request.json();
+      return HttpResponse.json({ role: 'ops', description: '' });
+    }),
+  );
+  const result = await upsertRole('caller', update);
+  expect(result.ok).toBe(true);
+  expect(requestBody).toEqual(update);
 });
