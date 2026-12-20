@@ -59,15 +59,15 @@ func TestFunctionCallOutputList_Anthropic(t *testing.T) {
 
 func TestFunctionCallOutputImageOnly(t *testing.T) {
 	t.Parallel()
-	if _, err := convert.ResponsesParamsToAnthropicParams(functionOutputRequest(t, imageOnlyOutput)); err == nil {
-		t.Error("Anthropic: want an error for a tool result with no text")
-	}
-	got, err := convert.ResponsesParamsToChatCompletionParams(functionOutputRequest(t, imageOnlyOutput))
+	got, err := convert.ResponsesParamsToAnthropicParams(functionOutputRequest(t, imageOnlyOutput))
 	if err != nil {
-		t.Fatalf("chat completions convert: %v", err)
+		t.Fatal(err)
 	}
 	b, _ := json.Marshal(got.Messages)
-	if strings.Contains(string(b), `"role":"tool"`) {
-		t.Errorf("chat completions: want no tool message for a result with no text: %s", b)
+	if !strings.Contains(string(b), `"media_type":"image/png"`) || !strings.Contains(string(b), `"data":"AAAA"`) {
+		t.Fatalf("lost image: %s", b)
+	}
+	if _, err := convert.ResponsesParamsToChatCompletionParams(functionOutputRequest(t, imageOnlyOutput)); convert.AsTranslationError(err) == nil {
+		t.Errorf("expected client error for unsupported tool result, got %v", err)
 	}
 }

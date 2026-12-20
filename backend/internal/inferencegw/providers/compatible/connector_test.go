@@ -145,7 +145,7 @@ func TestUndeclaredAPIsBridgeOrRefuse(t *testing.T) {
 		t.Errorf("responses bridged to %v", up.paths())
 	}
 	var ce *inferencegw.ConnectorError
-	if _, err := chatOnly.AnthropicMessages(ctx, messageParams()); !errors.As(err, &ce) || ce.HTTPStatus != http.StatusBadRequest {
+	if msg, err := chatOnly.AnthropicMessages(ctx, messageParams()); err != nil || msg.Content[0].Text != "pong" {
 		t.Errorf("messages on a chat-only endpoint = %v", err)
 	}
 

@@ -10,6 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/bedrock v1.76.0
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.65.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.0
+	github.com/aws/smithy-go v1.29.0
 	github.com/coder/acp-go-sdk v0.20.0
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/envoyproxy/go-control-plane/envoy v1.40.0
@@ -94,7 +95,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/signin v1.15.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.40.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.45.0 // indirect
-	github.com/aws/smithy-go v1.29.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/blang/semver/v4 v4.0.0 // indirect

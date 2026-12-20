@@ -9,14 +9,14 @@ import (
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 
 	"github.com/runkora/kora/backend/internal/inferencegw"
+	"github.com/runkora/kora/backend/internal/inferencegw/providers/bridge"
 	"github.com/runkora/kora/backend/internal/inferencegw/providers/convert"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // AnthropicMessages is the zero-translation path for POST /v1/messages.
 //
-// Only Claude models are supported on this endpoint. Non-Claude models (Gemini,
-// Llama, etc.) must use POST /v1/chat/completions via the OpenAI dialect.
+// Other text models use the Chat bridge.
 //
 // Vertex AI requires streaming for long-running operations so we always use
 // NewStreaming internally and accumulate for the non-streaming caller.
@@ -28,16 +28,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 	)
 
 	if !isClaudeModel(params.Model) {
-		return nil, &inferencegw.ConnectorError{
-			Provider:  c.name,
-			Code:      "MODEL_NOT_SUPPORTED",
-			Retryable: false,
-			Underlying: fmt.Errorf(
-				"model %q is not supported on the Anthropic Messages API endpoint; "+
-					"only Claude models are supported — use POST /v1/chat/completions for this model",
-				params.Model,
-			),
-		}
+		return bridge.MessagesViaChat(ctx, c, params)
 	}
 
 	// Claude path: Anthropic Vertex AI client (streaming + accumulate).
@@ -59,8 +50,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 
 // AnthropicMessagesStream is the zero-translation streaming path for POST /v1/messages.
 //
-// Only Claude models are supported on this endpoint. Mid-stream errors are
-// delivered as AnthropicStreamEvent{Err: ...} before the channel is closed.
+// Other text models use the Chat bridge.
 func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropic.MessageNewParams) (<-chan inferencegw.AnthropicStreamEvent, error) {
 	c.logger.Debug(ctx, "vertexai: AnthropicMessagesStream start",
 		logging.Field{Key: "model", Value: params.Model},
@@ -69,16 +59,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 	)
 
 	if !isClaudeModel(params.Model) {
-		return nil, &inferencegw.ConnectorError{
-			Provider:  c.name,
-			Code:      "MODEL_NOT_SUPPORTED",
-			Retryable: false,
-			Underlying: fmt.Errorf(
-				"model %q is not supported on the Anthropic Messages API endpoint; "+
-					"only Claude models are supported — use POST /v1/chat/completions for this model",
-				params.Model,
-			),
-		}
+		return bridge.MessagesStreamViaChat(ctx, c, params)
 	}
 
 	// Claude path: Anthropic Vertex AI client.

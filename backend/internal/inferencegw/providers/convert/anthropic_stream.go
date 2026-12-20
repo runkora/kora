@@ -25,6 +25,7 @@ type AnthropicStream interface {
 func AccumulateAnthropicStream(ctx context.Context, s AnthropicStream, provider inferencegw.ProviderName) (*anthropic.Message, int, error) {
 	defer func() { _ = s.Close() }()
 	var msg anthropic.Message
+	stopped := false
 	events := 0
 	for s.Next() {
 		if events == 0 {
@@ -32,12 +33,17 @@ func AccumulateAnthropicStream(ctx context.Context, s AnthropicStream, provider 
 			inferencegw.NotifyAccepted(ctx)
 		}
 		events++
-		if err := msg.Accumulate(s.Current()); err != nil {
+		event := s.Current()
+		stopped = stopped || event.Type == "message_stop"
+		if err := msg.Accumulate(event); err != nil {
 			return nil, events, MapAnthropicError(provider, err)
 		}
 	}
 	if err := s.Err(); err != nil && !errors.Is(err, io.EOF) {
 		return nil, events, MapAnthropicError(provider, err)
+	}
+	if !stopped {
+		return nil, events, MapAnthropicError(provider, io.ErrUnexpectedEOF)
 	}
 	return &msg, events, nil
 }
@@ -51,14 +57,16 @@ func AnthropicStreamToOpenAIChunks(s AnthropicStream, provider inferencegw.Provi
 		defer close(ch)
 		defer func() { _ = s.Close() }()
 		state := NewAnthropicStreamState()
+		stopped := false
 		events := 0
 		for s.Next() {
 			events++
 			event := s.Current()
+			stopped = stopped || event.Type == "message_stop"
 			if chunk, ok := AnthropicEventToOpenAIChunk(event, state); ok {
 				res := inferencegw.OpenAIStreamResult{Chunk: chunk}
 				if event.Type == "message_delta" {
-					res.CacheCreationTokens = state.CacheCreationTokens
+					res.CacheCreationTokens = state.Usage.CacheCreationInputTokens
 				}
 				ch <- res
 			}
@@ -66,6 +74,9 @@ func AnthropicStreamToOpenAIChunks(s AnthropicStream, provider inferencegw.Provi
 		err := s.Err()
 		if errors.Is(err, io.EOF) {
 			err = nil
+		}
+		if err == nil && !stopped {
+			err = io.ErrUnexpectedEOF
 		}
 		if err != nil {
 			ch <- inferencegw.OpenAIStreamResult{Err: MapAnthropicError(provider, err)}

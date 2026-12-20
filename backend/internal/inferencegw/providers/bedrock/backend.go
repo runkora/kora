@@ -13,6 +13,7 @@ const (
 	backendAnthropic                       // Anthropic Messages API on Bedrock (Claude models)
 	backendMantle                          // Bedrock Mantle endpoint /v1 — OpenAI-hosted models (chat/completions + responses)
 	backendMantleOpenAIV1                  // Bedrock Mantle endpoint /openai/v1 — every openai.gpt-* model except gpt-oss, plus xAI Grok (responses only)
+	backendMantleMessages                  // Anthropic Messages on Mantle
 	backendTitanEmbed                      // native InvokeModel, Amazon Titan embed format
 	backendCohereEmbed                     // native InvokeModel, Cohere embed format
 )

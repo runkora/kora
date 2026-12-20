@@ -626,3 +626,22 @@ func TestVmEffectivePricing_NonTokenOnly_NilsTokenFields(t *testing.T) {
 		t.Errorf("EffectiveOutputCostPer1M = %v, want nil (must be omitted from JSON for non-token-only models)", got.EffectiveOutputCostPer1M)
 	}
 }
+
+func TestTranslatedChatReplay(t *testing.T) {
+	c := &openai.ChatCompletion{ID: "c", Model: "m", Choices: []openai.ChatCompletionChoice{{FinishReason: "tool_calls", Message: openai.ChatCompletionMessage{ToolCalls: []openai.ChatCompletionMessageToolCallUnion{{Type: "function", ID: "call", Function: openai.ChatCompletionMessageFunctionToolCallFunction{Name: "read", Arguments: `{"id":9007199254740993}`}}}}}}}
+	b, err := json.Marshal(translatedChat(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"function_call":`) || strings.Contains(string(b), `"audio":`) {
+		t.Fatalf("spurious legacy fields: %s", b)
+	}
+	var reply openai.ChatCompletion
+	if err := json.Unmarshal(b, &reply); err != nil {
+		t.Fatal(err)
+	}
+	call := reply.Choices[0].Message.ToolCalls[0]
+	if call.ID != "call" || call.Function.Arguments != `{"id":9007199254740993}` {
+		t.Fatalf("changed tool call: %s", b)
+	}
+}

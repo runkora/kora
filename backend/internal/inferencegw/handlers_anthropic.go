@@ -47,8 +47,41 @@ func (e *messagesEnvelope) UnmarshalJSON(b []byte) error {
 		Stream bool `json:"stream"`
 	}
 	_ = json.Unmarshal(b, &raw)
+	if bytes.Contains(b, []byte(`"tool_use"`)) {
+		restoreToolInputs(b, e.Params.Messages)
+	}
 	e.Stream = raw.Stream
 	return nil
+}
+
+// The SDK decodes tool input into any, rounding integers above 2^53.
+// Keep the original JSON for both native and translated history.
+func restoreToolInputs(b []byte, messages []anthropic.MessageParam) {
+	var raw struct {
+		Messages []struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(b, &raw) != nil || len(raw.Messages) != len(messages) {
+		return
+	}
+	for i, m := range messages {
+		if m.Role != anthropic.MessageParamRoleAssistant {
+			continue
+		}
+		var blocks []struct {
+			ID    string          `json:"id"`
+			Input json.RawMessage `json:"input"`
+		}
+		if json.Unmarshal(raw.Messages[i].Content, &blocks) != nil || len(blocks) != len(m.Content) {
+			continue
+		}
+		for j, block := range m.Content {
+			if call := block.OfToolUse; call != nil && blocks[j].ID == call.ID && len(blocks[j].Input) > 0 {
+				call.Input = blocks[j].Input
+			}
+		}
+	}
 }
 
 // stripThinkingBlockExtras removes fields from thinking-type content blocks in

@@ -120,7 +120,7 @@ func TestDescribeCapabilityByDeclaredAPIs(t *testing.T) {
 		{
 			"systemone with chat keeps chat",
 			[]ip.API{ip.APISystemOne, ip.APIChatCompletions}, "jev-latest", chat,
-			[]inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectResponses},
+			[]inferencegw.APIDialect{inferencegw.DialectAnthropic, inferencegw.DialectOpenAI, inferencegw.DialectResponses},
 		},
 		{
 			"systemone with embeddings keeps the embed heuristic",
