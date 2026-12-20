@@ -17,14 +17,14 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
-import { AccessReview, PermissionComposer } from './permission-composer';
+import { AccessReview } from './permission-summary';
+import { PermissionComposer } from './permission-composer';
 import {
   type IntegrationInfo,
   assignable,
   permissionGroups,
   resolvePermissions,
 } from './permission-model';
-import { RemainingAccess, ScopeDetails } from './permission-changes';
 import { ScopeChipList } from '@runkora/components';
 import type { ScopeOption } from '@runkora/components';
 import { hasScopeCovering } from '@runkora/lib/permissions';
@@ -313,29 +313,13 @@ export function ApiKeyWizard({
                 icon="shield-check"
                 title="Permissions"
                 onEdit={() => steps.goTo(flow.length - 2)}
-                rows={[
-                  { label: 'Selected', value: plural(scopes.length, 'scope', 'scopes') },
-                  { label: 'Required by policy', value: String(access.all.length - scopes.length) },
-                  { label: 'Total', value: String(access.all.length) },
-                ]}
               >
-                {editing && (
-                  <Stack gap="snug">
-                    <Text size="supporting" weight="strong">
-                      Changes to explicit permissions
-                    </Text>
-                    <ScopeDetails label="Added" names={added} />
-                    <ScopeDetails label="Removed" names={removed} />
-                    <RemainingAccess removed={removed} all={access.all} />
-                    <Text size="supporting" weight="strong">
-                      After saving
-                    </Text>
-                  </Stack>
-                )}
-                {access.suggestions.length > 0 && (
-                  <ScopeDetails label="Suggested permissions" names={access.suggestions} />
-                )}
-                <AccessReview groups={groups} access={access} selected={scopes} />
+                <AccessReview
+                  groups={groups}
+                  access={access}
+                  selected={scopes}
+                  changes={editing ? { added, removed } : undefined}
+                />
               </Wizard.ReviewCard>
             </Wizard.ReviewStep>
           </SectionHeading>

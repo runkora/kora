@@ -74,7 +74,8 @@ export interface WizardFooterProps {
 export interface WizardReviewCardProps {
   icon: IconName;
   title: string;
-  rows: { label: string; value: string; mono?: boolean }[];
+  /** Omit for a custom body that owns its spacing, such as a list of expandable rows. */
+  rows?: { label: string; value: string; mono?: boolean }[];
   /** Renders an Edit button in the card header when provided. */
   onEdit?: () => void;
   /** Block-level content below the rows (e.g. a multi-line prompt block). */
@@ -441,9 +442,9 @@ const WizardReviewCard = React.forwardRef<HTMLDivElement, WizardReviewCardProps>
           )
         }
       />
-      <CardContent padded compact>
+      <CardContent padded compact flush={!rows}>
         <Stack gap="none">
-          {rows.map((row, i) => (
+          {rows?.map((row, i) => (
             <Stack key={row.label} gap="none">
               {i > 0 && <Separator />}
               <Stack direction="horizontal" align="center" gap="comfortable" paddingBlock="snug">
@@ -459,7 +460,7 @@ const WizardReviewCard = React.forwardRef<HTMLDivElement, WizardReviewCardProps>
           ))}
           {children && (
             <>
-              <Separator />
+              {rows && <Separator />}
               {children}
             </>
           )}

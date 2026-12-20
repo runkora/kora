@@ -7,7 +7,6 @@ import {
   Heading,
   Icon,
   Eyebrow,
-  type IconName,
   NavItem,
   Show,
   Input,
@@ -21,13 +20,8 @@ import {
 import type { ScopeOption } from '@runkora/components';
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import type { PAT } from '@runkora/shared/api';
-import {
-  PermissionChanges,
-  ScopeNames,
-  countScopes,
-  ScopeDetails,
-  type Change,
-} from './permission-changes';
+import { PermissionChanges, ScopeNames, type Change } from './permission-changes';
+import { groupIcon, breakdown, scopeCounts } from './permission-summary';
 import { PermissionMatrix } from './permission-matrix';
 import type { PermissionGroup, resolvePermissions } from './permission-model';
 
@@ -42,91 +36,6 @@ interface Props {
   expiry: string;
   apply: (next: string[]) => void;
   undo?: () => void;
-}
-
-function groupIcon(id: string): IconName {
-  switch (id.split(':')[0]) {
-    case 'agents':
-      return 'bot';
-    case 'integrations':
-      return 'webhook';
-    case 'inference':
-      return 'sparkles';
-    case 'platform':
-      return 'layers';
-    case 'trigger':
-      return 'zap';
-    case 'egress':
-      return 'globe';
-    default:
-      return 'shield';
-  }
-}
-
-function breakdown(groups: PermissionGroup[], all: string[]) {
-  const scopes = new Set(all);
-  return groups.map((group) => {
-    const actions = group.sections.flatMap((section) => {
-      const selected = section.tables.flatMap((table) =>
-        table.actions
-          .map((action) => ({
-            action,
-            names: table.rows.flatMap((row) => {
-              const name = row.cells[action]?.scope;
-              return name && scopes.has(name) ? [name] : [];
-            }),
-          }))
-          .filter((a) => a.names.length),
-      );
-      if (!selected.length) return [];
-      if (group.id === 'integrations' || (group.sections.length > 1 && section.id !== 'agents')) {
-        return [{ action: section.label, names: selected.flatMap((a) => a.names) }];
-      }
-      return selected;
-    });
-    const names = actions.flatMap((a) => a.names);
-    const total = group.sections
-      .flatMap((s) => s.tables)
-      .flatMap((t) => t.rows)
-      .reduce((n, r) => n + Object.keys(r.cells).length, 0);
-    return { group, actions, names, total };
-  });
-}
-
-export function AccessReview({
-  groups,
-  access,
-  selected,
-}: Pick<Props, 'groups' | 'access' | 'selected'>) {
-  return (
-    <Stack gap="cozy" paddingBlock="cozy">
-      {breakdown(groups, access.all).map(
-        ({ group, actions, names }) =>
-          names.length > 0 && (
-            <Stack key={group.id} gap="tight">
-              <Text size="supporting" weight="strong">
-                {group.label} · {countScopes(names.length)}
-              </Text>
-              {actions.map((a) => (
-                <ScopeDetails key={a.action} label={a.action} names={a.names} />
-              ))}
-            </Stack>
-          ),
-      )}
-      {[...access.requiredBy].map(([name, reasons]) => (
-        <Stack gap="tight" key={name} style={{ overflowWrap: 'anywhere' }}>
-          <Stack direction="horizontal" gap="tight" align="center">
-            <Icon name="lock" size="2xs" shrink={false} />
-            <Text size="caption" weight="strong">
-              {name}
-              {selected.includes(name) ? ' · also selected' : ''}
-            </Text>
-          </Stack>
-          <ScopeDetails label="Required by" names={reasons} />
-        </Stack>
-      ))}
-    </Stack>
-  );
 }
 
 export function PermissionComposer({
@@ -148,7 +57,7 @@ export function PermissionComposer({
   const active = groups.find((g) => g.id === view.id) ?? groups[0];
   const info = breakdown(groups, access.all);
   const all = new Set(access.all);
-  const implied = access.all.length - selected.length;
+
   function close() {
     setPanel(undefined);
     setSearch('');
@@ -242,11 +151,7 @@ export function PermissionComposer({
         </Button>
       </Stack>
       <Stack direction="horizontal" justify="between" aria-live="polite">
-        {[
-          ['Selected', selected.length],
-          ['Required', implied],
-          ['Total', all.size],
-        ].map(([label, n]) => (
+        {scopeCounts(selected.length, all.size).map(([label, n]) => (
           <Stack gap="snug" key={label}>
             <Heading variant="section">{n}</Heading>
             <Text size="caption" color="muted">

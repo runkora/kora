@@ -248,7 +248,11 @@ describe('Compose key permissions', () => {
     click('View selected');
     expect(screen.queryByRole('button', { name: /Slack · Engineering/ })).toBeNull();
     next();
-    expect(screen.getByText(/Integrations · 4 scopes/)).toBeVisible();
+    expect(screen.queryByText(meta)).toBeNull();
+    click('Integrations 4 scopes, 2 required');
+    expect(screen.getAllByText('Required by')).toHaveLength(2);
+    expect(screen.getByText(meta)).toBeVisible();
+    expect(screen.getAllByText(tool)).toHaveLength(3);
     createToken.mockResolvedValue({ ok: true, pat: PAT });
     fireEvent.click(createButton());
     await waitFor(() => expect(createToken).toHaveBeenCalled());
@@ -287,6 +291,18 @@ describe('Compose key permissions', () => {
     await screen.findByText('API key created');
     expect(createToken.mock.calls[0][0].scopes).toEqual([pulls]);
   });
+  it('does not double count an independently selected requirement on review', () => {
+    start();
+    toggle(/Read · Issues/);
+    click(/Why is .*metadata/);
+    toggle(/Keep independently/);
+    next();
+    click('Integrations 2 scopes');
+    expect(screen.getByText('Selected independently · Also required by')).toBeVisible();
+    expect(screen.getByText(meta)).toBeVisible();
+    expect(screen.getByText('0')).toBeVisible();
+  });
+
   it('keeps a pinned requirement when its last dependent goes away', () => {
     start();
     toggle(/Read · Issues/);

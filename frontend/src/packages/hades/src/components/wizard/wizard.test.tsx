@@ -251,3 +251,24 @@ describe('Wizard header navigation', () => {
     expect(screen.queryByRole('navigation', { name: 'Steps' })).toBeNull();
   });
 });
+
+describe('Wizard.ReviewCard', () => {
+  it('lets custom content own its spacing while keeping standard rows padded', () => {
+    const card = (withRows: boolean) => (
+      <Wizard.ReviewCard
+        icon="key"
+        title="Key"
+        {...(withRows ? { rows: [{ label: 'Name', value: 'CI' }] } : {})}
+      >
+        <button type="button">Inspect</button>
+      </Wizard.ReviewCard>
+    );
+    const view = render(card(false));
+    const body = () => document.querySelector('[data-slot="wizard-review-card"]')!.lastElementChild;
+    expect(body()).toHaveClass('p-0');
+    expect(screen.getByRole('button', { name: 'Inspect' })).toBeVisible();
+    view.rerender(card(true));
+    expect(body()).toHaveClass('pb-3');
+    expect(screen.getByText('CI')).toBeVisible();
+  });
+});
