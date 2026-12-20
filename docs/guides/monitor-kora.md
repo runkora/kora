@@ -1,6 +1,6 @@
 # Monitor runkora
 
-In runkora, every service emits structured logs and OpenTelemetry traces and metrics. Metrics push over OTLP by default and can also be served for Prometheus. The console shows what runs, models and triggers are doing. kora does not ship dashboards, alerts or a collector. You send its telemetry to the observability stack you already run, and build alerts there.
+In runkora, every service emits structured logs and OpenTelemetry traces and metrics. Metrics push over OTLP by default and can also be served for Prometheus. The console shows what runs, models and triggers are doing. The repository includes a Grafana dashboard for the inference gateway in [`scripts/inference/dashboard.json`](../../scripts/inference/dashboard.json). You send its telemetry to the observability stack you already run, and build alerts there.
 
 ## Export traces and metrics
 
@@ -74,6 +74,16 @@ The kora operator has no ServiceMonitor. It serves controller metrics on port 80
 When `kora_agents_bind_refused_total` rises, check the `kora-agent-bind` and `kora-agents-pod-updates` ValidatingAdmissionPolicies.
 
 Policy decisions are not metrics yet. They are in the logs, traces and the console.
+
+## Watch the inference gateway
+
+Import [dashboard.json](../../scripts/inference/dashboard.json) into Grafana and select the Prometheus data source. The cluster needs a Prometheus scrape or an OTLP collector that exports the same series names.
+
+The dashboard shows persisted request outcomes, retries on successful calls, p95 first upstream event and request latency, token rates and estimated hourly cost. The first event can carry metadata instead of a visible token. Request latency ends at the usage measurement, before the database write. The latency histogram excludes calls without a measured duration. The outcome counter includes all persisted calls. Read the status breakdown next to latency. A stream interrupted after the response starts can still return HTTP 200.
+
+Check that a new agent's grant has propagated before attributing its first 403 to the provider.
+
+[The inference workflow](../../.github/workflows/inference.yml) runs the offline fixtures and benchmarks weekly, on demand and on pull requests into `inference/` branches that change `backend/`, `scripts/inference/` or the workflow. It warns before the advisory context snapshot expires. Review changes from `scripts/update-inference-context.sh` before committing a refresh.
 
 ## Read the logs
 

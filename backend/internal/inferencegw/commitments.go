@@ -133,6 +133,8 @@ func (l *commitmentLedger) settle(ctx context.Context, id string, cost int64) er
 var (
 	errCommitmentUnavailable = errors.New("inference commitment unavailable")
 	errUnboundedTarget       = fmt.Errorf("%w: deployment has no price or maximum", errCommitmentUnavailable)
+	// The client message names the ceiling. No provider was called.
+	errCommitmentReached = fmt.Errorf("%w: the tenant's monthly inference commitment has been reached", ErrBudgetExceeded)
 )
 
 func (s *Service) reserveAttempt(ctx context.Context, target RouteTarget) error {
@@ -151,7 +153,7 @@ func (s *Service) reserveAttempt(ctx context.Context, target RouteTarget) error 
 	}
 	if err := s.commitments.hold(ctx, a, key, maximum); err != nil {
 		if errors.Is(err, ErrBudgetExceeded) {
-			return ErrBudgetExceeded
+			return errCommitmentReached
 		}
 		s.logger.Error(ctx, "inference commitment failed", logging.Field{Key: "error", Value: err.Error()})
 		return errCommitmentUnavailable

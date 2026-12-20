@@ -41,19 +41,35 @@ func CheckResponses(ctx context.Context, provider inferencegw.ProviderName, p *r
 			}
 		}
 	}
-	if messages && p.Text.Format.OfJSONObject != nil {
-		return loss(ctx, provider, "json_object", true)
-	}
-	if p.Store.Value && messages {
-		return loss(ctx, provider, "store", true)
-	}
-	if len(p.Include) > 0 {
-		if err := loss(ctx, provider, "include", false); err != nil {
+	if messages {
+		if err := checkResponsesToMessages(ctx, provider, p); err != nil {
 			return err
 		}
 	}
-	if messages && (p.PromptCacheKey.Valid() || p.PromptCacheRetention != "") {
-		return loss(ctx, provider, "prompt_cache", false)
+	if len(p.Include) > 0 {
+		return loss(ctx, provider, "include", false)
+	}
+	return nil
+}
+
+// Messages cannot carry these Responses controls. Effort is never sent because some Claude models reject it.
+// Dropping effort none loses nothing.
+func checkResponsesToMessages(ctx context.Context, provider inferencegw.ProviderName, p *responses.ResponseNewParams) error {
+	if p.Text.Format.OfJSONObject != nil {
+		return loss(ctx, provider, "json_object", true)
+	}
+	if p.Store.Value {
+		return loss(ctx, provider, "store", true)
+	}
+	if p.Reasoning.Effort != "" && p.Reasoning.Effort != "none" {
+		if err := loss(ctx, provider, "reasoning_effort", false); err != nil {
+			return err
+		}
+	}
+	if p.PromptCacheKey.Valid() || p.PromptCacheRetention != "" {
+		if err := loss(ctx, provider, "prompt_cache", false); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -121,7 +137,9 @@ func CheckChat(ctx context.Context, provider inferencegw.ProviderName, p *openai
 			return err
 		}
 	}
-	if converse && p.ReasoningEffort != "" {
+	// Messages and Converse never carry effort. Some Claude models reject it.
+	// Dropping effort none loses nothing.
+	if p.ReasoningEffort != "" && p.ReasoningEffort != "none" {
 		return loss(ctx, provider, "reasoning_effort", false)
 	}
 	return nil
