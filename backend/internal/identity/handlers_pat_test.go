@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,16 +199,70 @@ func TestHandleCreatePAT_TokenPrefixed(t *testing.T) {
 	}
 }
 
-func TestHandleCreatePAT_TooManyScopes_Returns400(t *testing.T) {
-	c, _, _, _, _, _ := newTestController(t)
+func TestPATLargeScopeSet(t *testing.T) {
+	c, svc, _, _, _, pats := newTestController(t)
 	claims := humanClaims("t1", "user-1")
-	scopes := make([]string, 101)
-	for i := range scopes {
-		scopes[i] = "inference:invoke"
+	svc.policyEval = &mockPolicyEvaluator{scopes: []string{"agents:types:read", "agents:runs:read", "agents:runs:write"}}
+	var scopes []string
+	for i := range 72 {
+		scopes = append(scopes,
+			fmt.Sprintf("agents:types:bot-%d:read", i),
+			fmt.Sprintf("agents:runs:bot-%d:read", i),
+			fmt.Sprintf("agents:runs:bot-%d:write", i))
 	}
-	w := postJSONWithClaims(t, c.handleCreatePAT, claims, map[string]any{"name": "my-pat", "scopes": scopes})
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("status: got %d, want %d (body: %s)", w.Code, http.StatusBadRequest, w.Body)
+	w := postJSONWithClaims(t, c.handleCreatePAT, claims, CreatePATRequest{
+		Name: "ci", Scopes: append(slices.Clone(scopes), scopes[0]),
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201", w.Code)
+	}
+	var created CreatePATResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(created.Scopes, scopes) {
+		t.Fatalf("created scopes = %v, want each scope once", created.Scopes)
+	}
+
+	patch := func(t *testing.T, scopes []string) int {
+		t.Helper()
+		body, err := json.Marshal(UpdatePATScopesRequest{Scopes: scopes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPatch, "/tokens/"+created.ID+"/scopes", bytes.NewReader(body))
+		req.SetPathValue("id", created.ID)
+		req = req.WithContext(token.WithClaims(req.Context(), claims))
+		rec := httptest.NewRecorder()
+		c.handleUpdatePATScopes(rec, req)
+		return rec.Code
+	}
+	if got := patch(t, append(slices.Clone(scopes[1:]), scopes[1])); got != http.StatusNoContent {
+		t.Fatalf("patch status = %d, want 204", got)
+	}
+	for _, tt := range []struct {
+		name   string
+		scopes []string
+		status int
+	}{
+		{"empty", nil, http.StatusBadRequest},
+		{"invalid tail", append(scopes, "INVALID!"), http.StatusBadRequest},
+		{"forbidden tail", append(slices.Clone(scopes), "agents:types:bot-0:write"), http.StatusForbidden},
+		{"oversized", []string{strings.Repeat("a", maxPATBodyBytes)}, http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := postJSONWithClaims(t, c.handleCreatePAT, claims, CreatePATRequest{Name: "ci", Scopes: tt.scopes})
+			if rec.Code != tt.status {
+				t.Errorf("create status = %d, want %d", rec.Code, tt.status)
+			}
+			if got := patch(t, tt.scopes); got != tt.status {
+				t.Errorf("patch status = %d, want %d", got, tt.status)
+			}
+		})
+	}
+	stored, err := pats.ListByUser(t.Context(), "t1", "user-1")
+	if err != nil || len(stored) != 1 || !slices.Equal(stored[0].Scopes, scopes[1:]) {
+		t.Fatalf("stored keys = %v, err = %v, want the single successful update", stored, err)
 	}
 }
 
@@ -563,5 +619,36 @@ func TestPATHandlers_RequirePerson(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+type deniedRequirementEvaluator struct {
+	mockPolicyEvaluator
+}
+
+func (d deniedRequirementEvaluator) Scopes(ctx context.Context, input policy.ScopesInput) ([]string, error) {
+	if slices.Equal(input.GrantScopes, []string{"inference:invoke"}) {
+		return nil, policy.ErrGrantRequirements
+	}
+	return d.mockPolicyEvaluator.Scopes(ctx, input)
+}
+
+func TestPATMissingRequirement(t *testing.T) {
+	c, svc, _, _, _, pats := newTestController(t)
+	svc.policyEval = &deniedRequirementEvaluator{}
+	claims := humanClaims("t1", "user-1")
+	w := postJSONWithClaims(t, c.handleCreatePAT, claims, CreatePATRequest{Name: "ci", Scopes: []string{"inference:invoke"}})
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "required permission") {
+		t.Fatalf("create status = %d, want forbidden for missing dependency", w.Code)
+	}
+	if err := pats.CreatePAT(t.Context(), &PAT{ID: "key", TenantID: "t1", UserID: "user-1", Scopes: []string{"inference:list"}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPatch, "/tokens/key/scopes", strings.NewReader(`{"scopes":["inference:invoke"]}`))
+	req.SetPathValue("id", "key")
+	w = httptest.NewRecorder()
+	c.handleUpdatePATScopes(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "required permission") {
+		t.Fatalf("patch status = %d, want forbidden for missing dependency", w.Code)
 	}
 }

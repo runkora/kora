@@ -104,12 +104,105 @@ test('members manage personal keys outside Profile and can still use a gateway b
   await page.getByRole('button', { name: 'Create key' }).click();
   await page.getByLabel(/^Name/).fill('skills-reader');
   await page.getByRole('button', { name: /continue/i }).click();
-  await page.getByRole('button', { name: 'skills scopes', exact: true }).click();
+  await page.getByRole('button', { name: 'Inspect Skills', exact: true }).click();
   await expect(page.getByText('List available skills')).toBeVisible();
   await expect(page.getByRole('button', { name: /continue/i })).toBeDisabled();
+  const read = page.getByRole('checkbox', { name: 'Read · Skills' });
+  await read.press('Space');
+  await expect(read).toBeChecked();
+  await page.getByRole('button', { name: /continue/i }).click();
+  await expect(page.getByRole('dialog').getByText('skills-reader')).toBeVisible();
+  const category = page.getByRole('button', { name: 'Skills 1 scope', exact: true });
+  await expect(category).toHaveAccessibleDescription('Read');
+  // Only the row supplies vertical padding. The final row, including its
+  // expanded content, should meet the inside edge of the card.
+  const bottomGap = () =>
+    category.evaluate((button) => {
+      const card = button.closest('[data-slot="wizard-review-card"]')!;
+      const row = button.closest('[data-slot="collapsible"]')!;
+      return (
+        card.getBoundingClientRect().bottom -
+        parseFloat(getComputedStyle(card).borderBottomWidth) -
+        row.getBoundingClientRect().bottom
+      );
+    });
+  await expect.poll(bottomGap).toBeCloseTo(0);
+  await category.click();
+  await expect(page.getByText('skills:read', { exact: true })).toBeVisible();
+  await expect.poll(bottomGap).toBeCloseTo(0);
   await page.goto('/model-gateway/keys');
   await expect(page).toHaveURL('/settings/api-keys');
   await expect(page.getByRole('button', { name: 'Create key' })).toBeEnabled();
+});
+
+test('API key steps stay above the permission sidebar and groups open in a menu on phones', async ({
+  page,
+}) => {
+  await session(page, [], 'key-dependencies');
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto('/settings/api-keys');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await page.getByLabel(/^Name/).fill('issues-reader');
+  await page.getByRole('button', { name: /continue/i }).click();
+
+  const steps = page.getByRole('navigation', { name: 'Create API key' });
+  const groups = page.getByRole('navigation', { name: 'Permission groups' });
+  const paste = page.getByRole('button', { name: 'Paste scopes' });
+  await expect(steps.getByRole('button', { name: 'Permissions' })).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  await expect(groups).toBeVisible();
+  await expect(paste).toBeVisible();
+  const table = page.getByRole('table', { name: /permissions/ });
+  await expect(table).toBeVisible();
+  expect((await steps.boundingBox())!.y).toBeLessThan((await groups.boundingBox())!.y);
+  expect((await paste.boundingBox())!.x).toBeLessThan((await table.boundingBox())!.x);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(paste).toBeHidden();
+  await page.getByRole('button', { name: /^Permission groups,/ }).click();
+  await expect(groups).toBeVisible();
+  await expect(paste).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy from key' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(table).toBeVisible();
+});
+
+test('a required permission stays centered under its column when the lock appears', async ({
+  page,
+}) => {
+  await session(page, [], 'key-dependencies');
+  await page.goto('/settings/api-keys');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await page.getByLabel(/^Name/).fill('issues-reader');
+  await page.getByRole('button', { name: /continue/i }).click();
+  await page.getByRole('checkbox', { name: 'Read · Issues' }).press('Space');
+  const required = page.getByRole('checkbox', { name: /Read · Metadata/ });
+  await expect(required).toBeChecked();
+  await expect(required).toBeDisabled();
+  const table = page.getByRole('table', { name: /permissions/ });
+  const lock = page.getByRole('button', { name: /Why is .*metadata.* required/ });
+  // Hades hides the native input. Measure the painted checkbox inside its label.
+  const centers = () =>
+    table.locator('input[type=checkbox]').evaluateAll((inputs) =>
+      inputs.map((input) => {
+        const box = input.closest('label')!.getBoundingClientRect();
+        return box.left + box.width / 2;
+      }),
+    );
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(lock).toBeVisible();
+    await expect
+      .poll(async () => {
+        const xs = await centers();
+        return xs.length === 3 && Math.max(...xs) - Math.min(...xs) < 0.5;
+      })
+      .toBe(true);
+  }
+  await lock.click();
+  await expect(page.getByText('Required by', { exact: true })).toBeVisible();
 });
 
 test('a setup link keeps the console return location', async ({ page }) => {

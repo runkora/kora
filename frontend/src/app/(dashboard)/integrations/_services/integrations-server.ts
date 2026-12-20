@@ -18,10 +18,16 @@ import type { IntegrationsList, MembersQuery } from '../_types';
  */
 export async function loadIntegrations(accessToken: string): Promise<IntegrationsList> {
   const [list, linkCounts] = await Promise.all([
-    agentsClient(accessToken).get<IntegrationsResponse>('/api/v1/integrations'),
+    loadIntegrationDirectory(accessToken),
     loadLinkCounts(accessToken),
   ]);
-  return { integrations: list?.integrations ?? [], linkCounts };
+  return { integrations: list, linkCounts };
+}
+
+/** Read only the projected resources and their owners, without looking up people. */
+export async function loadIntegrationDirectory(accessToken: string): Promise<Integration[]> {
+  const list = await agentsClient(accessToken).get<IntegrationsResponse>('/api/v1/integrations');
+  return list?.integrations ?? [];
 }
 
 async function loadLinkCounts(accessToken: string): Promise<IntegrationLinkCounts | null> {

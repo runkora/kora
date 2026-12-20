@@ -3,7 +3,7 @@
 /** @tier 3 — settings-scoped. Creates a personal API key or edits its permissions. Creation includes name and expiry,
  * scopes, then review. The success step shows the key once; it cannot be read back afterwards. */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
@@ -17,8 +17,15 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
-import { ScopeReview } from '@runkora/components/scope-review';
-import { ScopeChipList, ScopePicker } from '@runkora/components';
+import { AccessReview } from './permission-summary';
+import { PermissionComposer } from './permission-composer';
+import {
+  type IntegrationInfo,
+  assignable,
+  permissionGroups,
+  resolvePermissions,
+} from './permission-model';
+import { ScopeChipList } from '@runkora/components';
 import type { ScopeOption } from '@runkora/components';
 import { hasScopeCovering } from '@runkora/lib/permissions';
 import type { CreatePATResponse, PAT } from '@runkora/shared/api';
@@ -27,6 +34,9 @@ import { createToken, updateTokenScopes } from '../_actions/tokens';
 
 interface ApiKeyWizardProps {
   editing?: PAT;
+  source?: PAT;
+  keys?: PAT[];
+  integrations?: IntegrationInfo[];
   /** Every scope the key can carry; a key cannot exceed the creator's own access. */
   availableScopes: string[];
   /** The vocabulary entries behind `availableScopes`; the picker groups by them and shows descriptions. */
@@ -63,6 +73,9 @@ function expiryProblem(expiresInDays: string): string | null {
 
 export function ApiKeyWizard({
   editing,
+  source,
+  keys = [],
+  integrations,
   availableScopes,
   scopeOptions,
   onClose,
@@ -74,17 +87,37 @@ export function ApiKeyWizard({
 
   const flow = editing ? EDIT_STEPS : STEPS;
   const title = editing ? 'Edit API key permissions' : 'Create API key';
+  const [startingKey, setStartingKey] = useState(source);
   const original = editing?.scopes ?? [];
-  // A narrower scope can still be valid when the account now holds a broader one.
-  const retained = original.filter((scope) => hasScopeCovering(availableScopes, scope));
-  const additional = retained.filter((scope) => !availableScopes.includes(scope));
-  const unavailable = original.filter((scope) => !retained.includes(scope));
-  const [name, setName] = useState(editing?.name ?? '');
+  const initial = (editing ?? startingKey)?.scopes ?? [];
+  const options = useMemo(() => {
+    const metadata = new Map(scopeOptions?.map((o) => [o.scope, o]));
+    const available = new Set(availableScopes);
+    // Keys may hold narrower grants that are covered by a current family grant.
+    for (const key of [...keys, editing, startingKey]) {
+      for (const scope of key?.scopes ?? []) {
+        if (!available.has(scope) && hasScopeCovering(availableScopes, scope)) available.add(scope);
+      }
+    }
+    return [...available].map((scope) => metadata.get(scope) ?? { scope });
+  }, [availableScopes, scopeOptions, keys, editing, startingKey]);
+  const allowed = new Set(options.map((o) => o.scope));
+  const unavailable = initial.filter((s) => !allowed.has(s) || !assignable(s));
+  const [name, setName] = useState(
+    editing?.name ?? (source ? source.name.slice(0, MAX_NAME - 5) + ' copy' : ''),
+  );
   const [expiresInDays, setExpiresInDays] = useState(DEFAULT_EXPIRY_DAYS);
-  const [scopes, setScopes] = useState<string[]>(retained);
-  const removed = original.filter((scope) => !scopes.includes(scope));
-  const added = scopes.filter((scope) => !original.includes(scope));
-
+  const [history, setHistory] = useState<string[][]>(() => [
+    [...new Set(initial.filter((s) => allowed.has(s) && assignable(s)))],
+  ]);
+  const scopes = history[history.length - 1];
+  const groups = useMemo(() => permissionGroups(options, integrations), [options, integrations]);
+  const access = useMemo(() => resolvePermissions(options, scopes), [options, scopes]);
+  const existing = new Set(original);
+  const chosen = new Set(scopes);
+  const removed = original.filter((scope) => !chosen.has(scope));
+  const added = scopes.filter((scope) => !existing.has(scope));
+  const blocked = access.all.filter((s) => !allowed.has(s) || access.unavailable.has(s));
   const trimmedName = name.trim();
   const detailsProblem = !trimmedName
     ? 'Name the key before you continue.'
@@ -92,11 +125,13 @@ export function ApiKeyWizard({
 
   const hints: (string | undefined)[] = [
     ...(editing ? [] : [detailsProblem]),
-    scopes.length === 0
-      ? 'Choose at least one permission before you continue.'
-      : editing && !removed.length && !added.length
-        ? 'Change at least one permission to continue.'
-        : undefined,
+    blocked.length
+      ? 'Remove permissions with unavailable requirements before continuing.'
+      : scopes.length === 0
+        ? 'Choose at least one permission before you continue.'
+        : editing && !removed.length && !added.length
+          ? 'Change at least one permission to continue.'
+          : undefined,
     undefined,
   ];
   const steps = useWizardSteps({
@@ -148,7 +183,8 @@ export function ApiKeyWizard({
     steps.reset();
     setName('');
     setExpiresInDays(DEFAULT_EXPIRY_DAYS);
-    setScopes([]);
+    setHistory([[]]);
+    setStartingKey(undefined);
     setSubmitError(null);
     setCreated(null);
   };
@@ -198,42 +234,51 @@ export function ApiKeyWizard({
         );
       case 'scopes':
         return (
-          <SectionHeading
-            icon="shield-check"
-            title="Permissions"
-            description={
-              editing
-                ? 'Choose what ' +
-                  editing.name +
-                  ' can do. Changes apply to every tool using this key.'
-                : 'Select only the permissions this tool needs. You can grant permissions you have yourself.'
-            }
-          >
+          <>
             {unavailable.length > 0 && (
               <Alert variant="warning">
                 <Stack gap="snug">
-                  You can no longer grant these permissions. Saving will remove them from this key.
-                  <ScopeChipList scopes={unavailable} />
+                  {editing
+                    ? 'You can no longer grant these permissions. Saving will remove them from this key.'
+                    : 'These permissions are no longer available and were skipped.'}
+                  <ScopeChipList scopes={unavailable} maxRows={1} />
                 </Stack>
               </Alert>
             )}
-            {availableScopes.length === 0 ? (
+            {blocked.length > 0 && (
+              <Alert variant="warning">
+                <Stack gap="snug">
+                  Remove these permissions because you lack access they require.
+                  <ScopeChipList scopes={blocked} maxRows={1} />
+                </Stack>
+              </Alert>
+            )}
+            {!groups.length ? (
               <Text size="supporting" color="muted">
                 No scopes available. Your account has no granted permissions.
               </Text>
             ) : (
-              <ScopePicker
-                options={
-                  additional.length && scopeOptions
-                    ? [...scopeOptions, ...additional.map((scope) => ({ scope }))]
-                    : scopeOptions
+              <PermissionComposer
+                keyName={trimmedName}
+                expiry={
+                  editing
+                    ? editing.expires_at
+                      ? 'Expires ' + fmtLongDate(editing.expires_at)
+                      : 'Never expires'
+                    : expiresInDays.trim()
+                      ? 'Expires in ' + expiryLabel
+                      : 'Server default expiry'
                 }
-                scopes={[...availableScopes, ...additional]}
+                options={options}
+                groups={groups}
+                access={access}
                 selected={scopes}
-                onChange={setScopes}
+                keys={keys.filter((k) => k.id !== editing?.id && k.scopes?.length)}
+                apply={(next) => setHistory((h) => [...h.slice(-20), next])}
+                undo={history.length > 1 ? () => setHistory((h) => h.slice(0, -1)) : undefined}
               />
             )}
-          </SectionHeading>
+          </>
         );
       default:
         return (
@@ -268,9 +313,13 @@ export function ApiKeyWizard({
                 icon="shield-check"
                 title="Permissions"
                 onEdit={() => steps.goTo(flow.length - 2)}
-                rows={[{ label: 'Selected', value: plural(scopes.length, 'scope', 'scopes') }]}
               >
-                <ScopeReview scopes={scopes} editing={!!editing} added={added} removed={removed} />
+                <AccessReview
+                  groups={groups}
+                  access={access}
+                  selected={scopes}
+                  changes={editing ? { added, removed } : undefined}
+                />
               </Wizard.ReviewCard>
             </Wizard.ReviewStep>
           </SectionHeading>
@@ -290,6 +339,7 @@ export function ApiKeyWizard({
       rail={
         <Wizard.Rail
           label={title}
+          placement="header"
           steps={flow}
           current={steps.step}
           maxVisited={steps.maxVisited}
@@ -356,13 +406,20 @@ export function ApiKeyWizard({
             </Stack>
           </Stack>
         </Wizard.Success>
+      ) : flow[steps.step].id === 'scopes' ? (
+        body
       ) : (
         <Stack
           grow
           overflowY="auto"
           padding="comfortable"
           gap="relaxed"
-          style={{ overflowWrap: 'anywhere' }}
+          style={{
+            overflowWrap: 'anywhere',
+            width: '100%',
+            maxWidth: '50rem',
+            marginInline: 'auto',
+          }}
         >
           {body}
         </Stack>

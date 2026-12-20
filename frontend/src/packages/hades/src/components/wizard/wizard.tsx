@@ -30,6 +30,9 @@ export interface WizardRailStep {
 }
 
 export interface WizardRailProps {
+  /** Use the header for short flows whose content needs its own sidebar.
+   * The default side rail also shows step descriptions and the optional footer. */
+  placement?: 'side' | 'header';
   /** Eyebrow label at the top of the rail (e.g. "Create agent", "New trigger"). */
   label: string;
   steps: WizardRailStep[];
@@ -71,7 +74,8 @@ export interface WizardFooterProps {
 export interface WizardReviewCardProps {
   icon: IconName;
   title: string;
-  rows: { label: string; value: string; mono?: boolean }[];
+  /** Omit for a custom body that owns its spacing, such as a list of expandable rows. */
+  rows?: { label: string; value: string; mono?: boolean }[];
   /** Renders an Edit button in the card header when provided. */
   onEdit?: () => void;
   /** Block-level content below the rows (e.g. a multi-line prompt block). */
@@ -167,6 +171,39 @@ const WizardHeader = React.forwardRef<HTMLDivElement, WizardHeaderProps>(
 );
 WizardHeader.displayName = 'WizardHeader';
 
+function WizardHeaderRail({ label, steps, current, maxVisited, onGoTo }: WizardRailProps) {
+  return (
+    <nav
+      aria-label={label}
+      data-slot="wizard-header-rail"
+      className="hidden lg:flex items-center gap-1 pr-4"
+    >
+      {steps.map((step, i) => (
+        <React.Fragment key={step.id}>
+          {i > 0 && (
+            <StepConnector orientation="horizontal" complete={i <= current} className="min-w-6" />
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-current={i === current ? 'step' : undefined}
+            disabled={i > maxVisited}
+            onClick={() => onGoTo(i)}
+          >
+            <StepDot
+              aria-hidden
+              state={i < current ? 'complete' : i === current ? 'current' : 'pending'}
+            >
+              {i < current ? <Icon name="check" size="xs" /> : i + 1}
+            </StepDot>
+            {step.title}
+          </Button>
+        </React.Fragment>
+      ))}
+    </nav>
+  );
+}
+
 const WizardRail = React.forwardRef<HTMLDivElement, WizardRailProps>(
   ({ label, steps, current, maxVisited, onGoTo, footer }, ref) => (
     <Stack
@@ -237,7 +274,7 @@ WizardRail.displayName = 'WizardRail';
  * scrolls horizontally when steps overflow the screen width.
  * Rendered automatically by WizardRoot below the lg breakpoint.
  */
-const WizardMobileRail = ({ steps, current, maxVisited, onGoTo }: WizardRailProps) => (
+const WizardMobileRail = ({ steps, current, maxVisited, onGoTo, placement }: WizardRailProps) => (
   <Stack
     data-slot="wizard-mobile-rail"
     direction="horizontal"
@@ -263,6 +300,7 @@ const WizardMobileRail = ({ steps, current, maxVisited, onGoTo }: WizardRailProp
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label={placement === 'header' ? s.title : undefined}
                 disabled={i > maxVisited}
                 onClick={() => onGoTo(i)}
                 aria-current={isCurrent ? 'step' : undefined}
@@ -404,9 +442,9 @@ const WizardReviewCard = React.forwardRef<HTMLDivElement, WizardReviewCardProps>
           )
         }
       />
-      <CardContent padded compact>
+      <CardContent padded compact flush={!rows}>
         <Stack gap="none">
-          {rows.map((row, i) => (
+          {rows?.map((row, i) => (
             <Stack key={row.label} gap="none">
               {i > 0 && <Separator />}
               <Stack direction="horizontal" align="center" gap="comfortable" paddingBlock="snug">
@@ -422,7 +460,7 @@ const WizardReviewCard = React.forwardRef<HTMLDivElement, WizardReviewCardProps>
           ))}
           {children && (
             <>
-              <Separator />
+              {rows && <Separator />}
               {children}
             </>
           )}
@@ -611,6 +649,7 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             (child as React.ReactElement<WizardStepProps>).props.fullPage === true)),
     );
 
+    const headerRail = rail?.props.placement === 'header';
     const footerEl = footer ? (footer as React.ReactElement<WizardFooterProps>) : null;
     const progressValue = footerEl
       ? ((footerEl.props.step + 1) / Math.max(1, footerEl.props.totalSteps)) * 100
@@ -632,7 +671,12 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             icon={icon}
             title={title}
             subtitle={subtitle}
-            actions={actions}
+            actions={
+              <>
+                {headerRail && !activeIsFullPage && <WizardHeaderRail {...rail.props} />}
+                {actions}
+              </>
+            }
             onClose={onClose}
           />
           <Progress size="hairline" label="Wizard progress" value={displayProgress} />
@@ -654,7 +698,7 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
                 overflow="hidden"
                 gap="none"
               >
-                {rail && (
+                {rail && !headerRail && (
                   // `contents` makes the wrapper transparent to flex layout so
                   // the rail and vertical separator are direct flex children of
                   // the row — required for the separator's h-full to resolve.

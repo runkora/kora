@@ -24,6 +24,7 @@ import type { ListPATsResult } from '@runkora/server/services/identity-server';
 import type { PAT } from '@runkora/shared/api';
 import { fmtExpiry, isExpired } from '@runkora/utils';
 import { revokeToken } from '../_actions/tokens';
+import type { IntegrationInfo } from './permission-model';
 import { ApiKeyWizard } from './api-key-wizard';
 
 interface KeysTabProps {
@@ -31,6 +32,7 @@ interface KeysTabProps {
   tokens: ListPATsResult;
   effectiveScopes: string[] | null;
   scopeOptions: ScopeOption[];
+  integrations?: IntegrationInfo[];
 }
 
 function keyStatus(key: PAT) {
@@ -69,10 +71,16 @@ function keyScopes(key: PAT) {
   );
 }
 
-export function KeysTab({ email, tokens, effectiveScopes, scopeOptions }: KeysTabProps) {
+export function KeysTab({
+  email,
+  tokens,
+  effectiveScopes,
+  scopeOptions,
+  integrations,
+}: KeysTabProps) {
   const router = useRouter();
   const { ref, compact } = useCompactTable(864);
-  const [wizard, setWizard] = useState<'create' | PAT | null>(null);
+  const [wizard, setWizard] = useState<{ editing?: PAT; source?: PAT } | null>(null);
   const [candidate, setCandidate] = useState<PAT | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
@@ -114,10 +122,20 @@ export function KeysTab({ email, tokens, effectiveScopes, scopeOptions }: KeysTa
         <Button
           variant="ghost"
           size="icon-sm"
+          title="Use as starting point"
+          aria-label={'Use ' + key.name + ' as starting point'}
+          disabled={!canAssign || !key.scopes?.length}
+          onClick={() => setWizard({ source: key })}
+        >
+          <Icon name="copy" size="2xs" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
           title="Edit permissions"
           aria-label={'Edit permissions for ' + key.name}
           disabled={!canAssign || keyStatus(key) !== 'Active'}
-          onClick={() => setWizard(key)}
+          onClick={() => setWizard({ editing: key })}
         >
           <Icon name="edit" size="2xs" />
         </Button>
@@ -210,7 +228,7 @@ export function KeysTab({ email, tokens, effectiveScopes, scopeOptions }: KeysTa
           sortAccessor: (key) => key.expires_at,
           cell: (key) => fmtExpiry(key.expires_at),
         },
-        { id: 'actions', header: '', gridWidth: '8rem', cell: actions },
+        { id: 'actions', header: '', gridWidth: '10rem', cell: actions },
       ];
 
   return (
@@ -220,7 +238,7 @@ export function KeysTab({ email, tokens, effectiveScopes, scopeOptions }: KeysTa
           title="API keys"
           description={compact ? undefined : description}
           action={
-            <Button size="sm" disabled={!canAssign} onClick={() => setWizard('create')}>
+            <Button size="sm" disabled={!canAssign} onClick={() => setWizard({})}>
               <Icon name="plus" />
               Create key
             </Button>
@@ -264,7 +282,9 @@ export function KeysTab({ email, tokens, effectiveScopes, scopeOptions }: KeysTa
       )}
       {wizard && (
         <ApiKeyWizard
-          editing={wizard === 'create' ? undefined : wizard}
+          {...wizard}
+          integrations={integrations}
+          keys={keys}
           availableScopes={effectiveScopes ?? []}
           scopeOptions={scopeOptions}
           onClose={() => setWizard(null)}

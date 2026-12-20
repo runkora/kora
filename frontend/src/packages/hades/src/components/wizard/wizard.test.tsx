@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { Wizard } from './wizard';
 
 type HintProps = { hint?: string; hintVariant?: 'error' | 'warning' };
@@ -206,5 +206,69 @@ describe('Wizard.Success', () => {
     expect(screen.getByText('Pick a kind')).toBeInTheDocument();
     expect(document.querySelector('[data-slot="wizard-rail"]')).toBeNull();
     expect(document.querySelector('[data-slot="wizard-footer"]')).toBeNull();
+  });
+});
+
+describe('Wizard header navigation', () => {
+  it('keeps step navigation in the header until the success screen', () => {
+    const onGoTo = vi.fn();
+    const ui = (done: boolean) => (
+      <Wizard
+        open
+        title="Create"
+        icon="key"
+        onClose={() => {}}
+        rail={
+          <Wizard.Rail
+            placement="header"
+            label="Steps"
+            steps={[
+              { id: 'details', title: 'Details', sub: '' },
+              { id: 'access', title: 'Access', sub: '' },
+              { id: 'review', title: 'Review', sub: '' },
+            ]}
+            current={1}
+            maxVisited={1}
+            onGoTo={onGoTo}
+          />
+        }
+      >
+        {done ? <Wizard.Success title="Created" actions={null} /> : <Wizard.Step>Body</Wizard.Step>}
+      </Wizard>
+    );
+    const view = render(ui(false));
+    const header = screen.getByRole('navigation', { name: 'Steps' });
+    expect(header.closest('[data-slot="wizard-header"]')).not.toBeNull();
+    expect(document.querySelector('[data-slot="wizard-rail"]')).toBeNull();
+    expect(within(header).getByRole('button', { name: 'Access' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    expect(within(header).getByRole('button', { name: 'Review' })).toBeDisabled();
+    fireEvent.click(within(header).getByRole('button', { name: 'Details' }));
+    expect(onGoTo).toHaveBeenCalledWith(0);
+    view.rerender(ui(true));
+    expect(screen.queryByRole('navigation', { name: 'Steps' })).toBeNull();
+  });
+});
+
+describe('Wizard.ReviewCard', () => {
+  it('lets custom content own its spacing while keeping standard rows padded', () => {
+    const card = (withRows: boolean) => (
+      <Wizard.ReviewCard
+        icon="key"
+        title="Key"
+        {...(withRows ? { rows: [{ label: 'Name', value: 'CI' }] } : {})}
+      >
+        <button type="button">Inspect</button>
+      </Wizard.ReviewCard>
+    );
+    const view = render(card(false));
+    const body = () => document.querySelector('[data-slot="wizard-review-card"]')!.lastElementChild;
+    expect(body()).toHaveClass('p-0');
+    expect(screen.getByRole('button', { name: 'Inspect' })).toBeVisible();
+    view.rerender(card(true));
+    expect(body()).toHaveClass('pb-3');
+    expect(screen.getByText('CI')).toBeVisible();
   });
 });
