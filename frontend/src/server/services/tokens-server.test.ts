@@ -142,6 +142,20 @@ describe('updatePATScopesInIdentity', () => {
     });
   });
 
+  it('warns about uncertain access after an upstream server error', async () => {
+    const { updatePATScopesInIdentity } = await import('./tokens-server');
+    server.use(
+      http.patch(url, () =>
+        HttpResponse.json({ code: 'internal', message: 'Request failed' }, { status: 500 }),
+      ),
+    );
+    expect(await updatePATScopesInIdentity('token', 'key', request)).toMatchObject({
+      ok: false,
+      status: 500,
+      message: expect.stringContaining('revoke the key'),
+    });
+  });
+
   it('does not claim success or request a retry on a lost response', async () => {
     const { updatePATScopesInIdentity } = await import('./tokens-server');
     server.use(http.patch(url, () => HttpResponse.error()));

@@ -195,7 +195,7 @@ func (c *Controller) handleUpdatePATScopes(w http.ResponseWriter, r *http.Reques
 				api.ForbiddenError(api.ErrCodeForbidden, scopeErr.Error(), map[string]any{"scopes": scopeErr.Scopes}), nil)
 		default:
 			api.ErrorResponse(ctx, w, c.logger,
-				api.InternalError(api.ErrCodeInternalError, "failed to update PAT scopes", nil), err)
+				api.InternalError(api.ErrCodeInternalError, "Could not confirm which permissions are active. If you need to remove access immediately, revoke the key and create a replacement.", nil), err)
 		}
 		return
 	}

@@ -309,7 +309,7 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 	}
 
 	if pat.GrantID != nil {
-		// A revoked key is already blocked. Cleanup can only affect grant visibility.
+		// Grant removal is best effort after revocation.
 		_ = s.cleanupPATGrant(ctx, patID, *pat.GrantID)
 	}
 

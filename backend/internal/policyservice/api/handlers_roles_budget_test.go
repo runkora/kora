@@ -72,14 +72,18 @@ func TestRoleBudgetChangeAllowed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := budgetTestController(stored, tc.budgetsWrite)
 			w := httptest.NewRecorder()
-			if got := c.roleBudgetChangeAllowed(context.Background(), w, human, "t1", "engineer", tc.budget); got != tc.wantAllowed {
+			write, got := c.authorizedRoleBudget(context.Background(), w, human, "t1", "engineer", tc.budget)
+			if (write != nil) != tc.budgetsWrite {
+				t.Errorf("unexpected budget write: %v", write)
+			}
+			if got != tc.wantAllowed {
 				t.Errorf("allowed = %v, want %v (status %d)", got, tc.wantAllowed, w.Code)
 			}
 		})
 	}
 
 	c := budgetTestController(nil, false)
-	if !c.roleBudgetChangeAllowed(context.Background(), httptest.NewRecorder(), human, "t1", "new-role", nil) {
+	if _, ok := c.authorizedRoleBudget(context.Background(), httptest.NewRecorder(), human, "t1", "new-role", nil); !ok {
 		t.Error("a new role without a budget needs no budgets write")
 	}
 }

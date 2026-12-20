@@ -156,7 +156,7 @@ The `scopes` list replaces the role's scopes in full. Every scope must be in the
 
 **Set a limit before first use**
 
-Settings saves access separately from Model Gateway → Budgets. A new permission can take effect before a second save. If a spending cap must apply from the first request, create the role or human grant with its budget in one API write, or declare the role with its budget. The API caller needs both the corresponding access write permission and `platform:budgets:write`. Personal API key usage counts against the owner's human budget.
+Settings saves access separately from Model Gateway → Budgets. A new permission can take effect before a second save. If a spending cap must apply from the first request, create the role or human grant with its budget in one API write, or declare the role with its budget. Creating a human grant with a limit requires `platform:grants:write`. Creating a role with a limit requires both `platform:roles:write` and `platform:budgets:write`. The caller must hold the permissions being assigned. Personal API key usage counts against the owner's human budget.
 
 **Change a Role's Budget:**
 
