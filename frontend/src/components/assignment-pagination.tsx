@@ -4,7 +4,7 @@
 import { useSearchParams } from 'next/navigation';
 import { Button, Stack, Text } from '@runkora/hades';
 
-export interface GrantPage {
+export interface AssignmentPage {
   page: number;
   limit: number;
   total: number;
@@ -12,19 +12,19 @@ export interface GrantPage {
 
 // Pages are already available locally. Preserve shareable URLs and browser
 // history without requesting the complete assignment list again on every click.
-export function useGrantPage(parameter: 'page' | 'grantPage') {
+export function useAssignmentPage(parameter: 'page' | 'grantPage') {
   const value = Number(useSearchParams().get(parameter));
   return Number.isSafeInteger(value) && value > 0 ? value : 1;
 }
 
-export function GrantsPagination({
+export function AssignmentPagination({
   page,
   limit,
   total,
   parameter = 'page',
   noun = 'grants',
   onPageChange,
-}: GrantPage & {
+}: AssignmentPage & {
   noun?: 'grants' | 'roles';
   parameter?: 'page' | 'grantPage';
   onPageChange?: ((page: number) => void) | undefined;

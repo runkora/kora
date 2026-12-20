@@ -17,7 +17,7 @@ import type { Grant } from '../_types';
 import { SOURCE_PRINCIPAL_PREFIX } from '../_utils/grant-identity';
 import type { GrantSource } from '../_utils/grant-identity';
 
-const PAGE_LIMIT = 50;
+import { ASSIGNMENTS_PER_PAGE } from '../_utils/collection-page-size';
 
 async function grantRecipients(token: string, ids: string[], viewerScopes: string[]) {
   if (hasScopeCovering(viewerScopes, 'identity:users:read')) {
@@ -73,7 +73,7 @@ export default async function GrantsPage() {
         patAttribution={{}}
         userAttribution={{}}
         initialError="Not authenticated"
-        limit={PAGE_LIMIT}
+        limit={ASSIGNMENTS_PER_PAGE}
       />
     );
   }
@@ -119,7 +119,7 @@ export default async function GrantsPage() {
       userAttribution={userAttribution}
       sourceAttribution={sourceAttribution}
       initialError={error}
-      limit={PAGE_LIMIT}
+      limit={ASSIGNMENTS_PER_PAGE}
     />
   );
 }

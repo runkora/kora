@@ -1,15 +1,13 @@
 'use client';
 
 import type { IntegrationInfo, PermissionGroup } from '@runkora/components';
-import {
-  assignmentGroups,
-  permissionMatches,
-  PermissionPreview,
-} from '@runkora/components/permissions/permission-preview';
+import { assignmentGroups, permissionMatches, PermissionPreview } from '@runkora/components';
+import { assignmentPagination, ASSIGNMENTS_PER_PAGE } from '../_utils/collection-page-size';
 import { useCompactTable } from '@runkora/components/use-compact-table';
-import { GrantsPagination } from '@runkora/components/grants-pagination';
+import { AssignmentPagination } from '@runkora/components/assignment-pagination';
 import { ActiveScopes, useAssignmentFilter } from './assignment-filter';
 import type { DataTableServerFilter } from '@runkora/hades';
+import { DeleteAssignmentDialog } from './delete-assignment-dialog';
 import { PolicyLoadError } from './policy-load-error';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -24,7 +22,6 @@ import {
   Text,
   PageSectionHeader,
   EmptyState,
-  ConfirmDialog,
 } from '@runkora/hades';
 import { EventHistoryLink, SmartTable } from '@runkora/components';
 import type { DataTableColumn } from '@runkora/components';
@@ -109,7 +106,7 @@ export function RolesTab({
     setSearch(value);
     setPage(1);
   };
-  const pageSize = 50;
+  const pageSize = ASSIGNMENTS_PER_PAGE;
   const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
   const handleDeleteConfirm = useCallback(
     async (role: string) => {
@@ -208,7 +205,7 @@ export function RolesTab({
             />
           )}
           {viewMode === 'cards' && (
-            <GrantsPagination
+            <AssignmentPagination
               noun="roles"
               page={currentPage}
               total={filtered.length}
@@ -219,7 +216,7 @@ export function RolesTab({
         </>
       )}
       {/* Delete confirmation modal */}
-      <ConfirmDialog
+      <DeleteAssignmentDialog
         open={!!deleteCandidate}
         title="Delete role"
         description={
@@ -227,8 +224,6 @@ export function RolesTab({
             ? `Delete the “${deleteCandidate.role}” mapping for everyone with this role? Other roles or direct grants may still provide access. ${deleteCandidate.budget ? 'This also removes the attached inference limit. ' : ''}This action cannot be undone.`
             : ''
         }
-        confirmLabel="Delete role"
-        size="lg"
         confirming={deletingRole === deleteCandidate?.role}
         error={deleteError}
         onConfirm={() => deleteCandidate && void handleDeleteConfirm(deleteCandidate.role)}
@@ -245,7 +240,7 @@ export function RolesTab({
             description={deleteCandidate.description}
           />
         )}
-      </ConfirmDialog>
+      </DeleteAssignmentDialog>
 
       {(creating || editingRole) && (
         <RoleWizard
@@ -476,9 +471,7 @@ function RoleTable({
       searchPlaceholder="Search roles or scopes…"
       searchQuery={search}
       onSearchChange={changeSearch}
-      pagination={
-        roles.length > 50 ? { pageSizeOptions: [25, 50, 100], defaultPageSize: 50 } : undefined
-      }
+      pagination={assignmentPagination(roles.length)}
       defaultSortId="role"
       defaultSortDir="asc"
       emptyMessage="No roles yet."

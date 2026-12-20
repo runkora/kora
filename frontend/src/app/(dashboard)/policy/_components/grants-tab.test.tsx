@@ -296,3 +296,12 @@ it('offers details for a read-only card and never calls a filtered list empty', 
   expect(screen.getByText('No grants match your filters.')).toBeVisible();
   expect(screen.queryByText(/No grants yet/)).toBeNull();
 });
+
+it('matches the People category by its full name only', () => {
+  renderTab();
+  const search = screen.getByPlaceholderText('Search grants…');
+  fireEvent.change(search, { target: { value: 'people' } });
+  expect(screen.getByText('usr_1')).toBeVisible();
+  fireEvent.change(search, { target: { value: 'pl' } });
+  expect(screen.queryByText('usr_1')).toBeNull();
+});

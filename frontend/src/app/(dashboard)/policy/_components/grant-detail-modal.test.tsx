@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { StaticPermissionsProvider } from '../../_components/permissions-provider';
 import type { Grant } from '../_types';
-import { assignmentGroups } from '@runkora/components/permissions/permission-preview';
+import { assignmentGroups } from '@runkora/components';
 import { GrantSummary, GrantDetailModal } from './grant-detail-modal';
 
 const agentId = 'spiffe://runkora.test/tenant/kora-tenant-example/agent/ci-failure-investigator';
@@ -45,8 +45,10 @@ describe('GrantDetailModal', () => {
     const panel = within(
       screen.getByRole('dialog', { name: 'Permissions for ci-failure-investigator' }),
     );
-    fireEvent.change(panel.getByLabelText('Search scopes'), { target: { value: 'github.com' } });
-    expect(panel.getByText('egress:github.com:connect')).toBeVisible();
+    for (const scope of grant.scopes) {
+      fireEvent.change(panel.getByLabelText('Search scopes'), { target: { value: scope } });
+      expect(panel.getByText(scope)).toBeVisible();
+    }
     expect(screen.getByRole('button', { name: 'Copy principal ID' })).toBeInTheDocument();
   });
 

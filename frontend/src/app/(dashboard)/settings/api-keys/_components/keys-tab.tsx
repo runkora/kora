@@ -30,11 +30,7 @@ import type { PAT } from '@runkora/shared/api';
 import { fmtExpiry, isExpired } from '@runkora/utils';
 import { revokeToken } from '../_actions/tokens';
 import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
-import {
-  assignmentGroups,
-  PermissionPreview,
-  permissionMatches,
-} from '@runkora/components/permissions/permission-preview';
+import { assignmentGroups, PermissionPreview, permissionMatches } from '@runkora/components';
 import { ApiKeyWizard } from './api-key-wizard';
 
 interface KeysTabProps {

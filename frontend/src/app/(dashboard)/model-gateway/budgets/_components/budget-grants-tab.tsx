@@ -1,7 +1,7 @@
 /** @tier 3 — budgets-page-scoped. Promote to src/components/ if a second feature needs this. */
 'use client';
 
-import { GrantsPagination, useGrantPage } from '@runkora/components/grants-pagination';
+import { AssignmentPagination, useAssignmentPage } from '@runkora/components/assignment-pagination';
 import Link from 'next/link';
 import { Anchor } from '@runkora/hades';
 import { APP_ROUTES } from '@runkora/lib/routing';
@@ -13,6 +13,7 @@ import { PrincipalBadge, principalLabel } from '@runkora/components';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { fmtDate, fmtUsd, fmtWindowSuffix } from '@runkora/utils';
 import { updateGrantBudgetAction } from '../../../policy/_actions/grants';
+import { POLICY_PAGE_SIZE } from '../../../policy/_utils/collection-page-size';
 import { isGrantEditable } from '../../../policy/_utils/grant-owner';
 import type { Grant } from '../../../policy/_types/api';
 import type { PrincipalIdentity } from '../../_types';
@@ -29,8 +30,10 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const searching = Boolean(query.trim());
-  const currentPage = useGrantPage('grantPage');
-  const page = searching ? undefined : { page: currentPage, limit: 500, total: grants.length };
+  const currentPage = useAssignmentPage('grantPage');
+  const page = searching
+    ? undefined
+    : { page: currentPage, limit: POLICY_PAGE_SIZE, total: grants.length };
   const visible = page
     ? grants.slice((page.page - 1) * page.limit, page.page * page.limit)
     : grants;
@@ -229,7 +232,7 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
         filteredEmptyMessage="No grants match your search."
       />
 
-      {page && <GrantsPagination {...page} parameter="grantPage" />}
+      {page && <AssignmentPagination {...page} parameter="grantPage" />}
 
       {editing && (
         <BudgetEditModal

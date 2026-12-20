@@ -1,4 +1,5 @@
 import 'server-only';
+import { identityBatches, IDENTITY_BATCH_SIZE } from './identity-batches';
 
 import { ApiError, koraClient } from '@runkora/server/client';
 import type {
@@ -104,25 +105,18 @@ export async function updatePATScopesInIdentity(
   }
 }
 
-// Both identity lookups accept up to 100 distinct IDs per request.
-function* idBatches(ids: string[]) {
-  const unique = [...new Set(ids.filter(Boolean))];
-  for (let start = 0; start < unique.length; start += 100) {
-    yield encodeURIComponent(unique.slice(start, start + 100).join(','));
-  }
-}
-
 export async function fetchPATAttribution(
   accessToken: string,
   patIds: string[],
 ): Promise<GetPATAttributionResult> {
   const attribution: Record<string, PATGrantAttribution> = {};
   try {
-    for (const batch of idBatches(patIds)) {
-      const data = await koraClient.get<PATAttributionResponse>(
-        `/identity/tokens/attribution?ids=${batch}`,
-        { Authorization: `Bearer ${accessToken}` },
-      );
+    const responses = identityBatches(patIds, (batch) =>
+      koraClient.get<PATAttributionResponse>(`/identity/tokens/attribution?ids=${batch}`, {
+        Authorization: `Bearer ${accessToken}`,
+      }),
+    );
+    for await (const data of responses) {
       Object.assign(attribution, data?.attribution);
     }
     return { ok: true, attribution };
@@ -149,11 +143,13 @@ export async function fetchUsersByIDs(
 ): Promise<GetUsersResult> {
   const users: PATAttributionEntry[] = [];
   try {
-    for (const batch of idBatches(userIds)) {
-      const data = await koraClient.get<IdentityUsersResponse>(
-        `/identity/users?ids=${batch}&limit=100`,
+    const responses = identityBatches(userIds, (batch) =>
+      koraClient.get<IdentityUsersResponse>(
+        `/identity/users?ids=${batch}&limit=${IDENTITY_BATCH_SIZE}`,
         { Authorization: `Bearer ${accessToken}` },
-      );
+      ),
+    );
+    for await (const data of responses) {
       users.push(...(data?.users ?? []));
     }
     return { ok: true, users };
@@ -185,7 +181,6 @@ export async function searchUsers(
 // single request cannot return more than one page — tenants with >100 users would
 // otherwise silently lose everyone past position 100 (sorted by display_name).
 // Used to seed the principals list with users who have no recent inference activity.
-const TENANT_USERS_PAGE_LIMIT = 100;
 const TENANT_USERS_MAX_PAGES = 100; // sane cap: 10,000 users
 
 export async function fetchAllTenantUsers(accessToken: string): Promise<GetUsersResult> {
@@ -193,7 +188,7 @@ export async function fetchAllTenantUsers(accessToken: string): Promise<GetUsers
   try {
     for (let page = 1; page <= TENANT_USERS_MAX_PAGES; page++) {
       const data = await koraClient.get<IdentityUsersResponse>(
-        `/identity/users?limit=${TENANT_USERS_PAGE_LIMIT}&page=${page}`,
+        `/identity/users?limit=${IDENTITY_BATCH_SIZE}&page=${page}`,
         { Authorization: `Bearer ${accessToken}` },
       );
       users.push(...(data?.users ?? []));

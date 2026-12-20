@@ -7,7 +7,7 @@ export { StatusBadge } from './status-badge';
 export type { StatusBadgeProps, KoraStatus } from './status-badge';
 
 export { EventHistoryLink } from './event-history-link';
-export { GrantsPagination, type GrantPage } from './grants-pagination';
+export { AssignmentPagination, type AssignmentPage } from './assignment-pagination';
 
 /** Syntax-highlighted kora scope chip (resource:path:action). */
 export { ScopeChip } from './scope-chip';
@@ -21,6 +21,11 @@ export { scopeColumnFilter } from './scope-column-filter';
 
 export { toScopeOption, scopeOptionsFor } from './scope-option';
 export type { ScopeOption } from './scope-option';
+export {
+  PermissionPreview,
+  assignmentGroups,
+  permissionMatches,
+} from './permissions/permission-preview';
 export { PermissionComposer } from './permissions/permission-composer';
 export { AccessReview } from './permissions/permission-summary';
 export { permissionGroups, resolvePermissions } from './permissions/permission-model';

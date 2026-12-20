@@ -213,3 +213,23 @@ describe('grant attribution', () => {
     expect(await fetchUsersByIDs('caller', ids)).toEqual({ ok: true, users: ids.map(user) });
   });
 });
+
+it('bounds directory lookups and returns deduplicated IDs in input order', async () => {
+  const { fetchUsersByIDs } = await import('./tokens-server');
+  const ids = Array.from({ length: 501 }, (_, i) => 'user-' + i);
+  let active = 0,
+    peak = 0;
+  server.use(
+    http.get(`${API_URL}/identity/users`, async ({ request }) => {
+      const batch = new URL(request.url).searchParams.get('ids')!.split(',');
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, batch[0] === ids[0] ? 18 : 3));
+      active--;
+      return HttpResponse.json({ users: batch.map(user) });
+    }),
+  );
+  const result = await fetchUsersByIDs('token', [...ids, ids[0]!]);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(result.ok && result.users.map((u) => u.id)).toEqual(ids);
+});

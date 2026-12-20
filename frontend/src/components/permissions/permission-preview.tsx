@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 2 — Inspect assigned permissions in Settings, including API keys, roles and grants. */
+/** @tier 2 — Inspect assigned permissions. Used by: API keys, My access, roles and grants. */
 import { useMemo, useState } from 'react';
 import {
   Badge,

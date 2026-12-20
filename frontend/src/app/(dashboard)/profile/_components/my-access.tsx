@@ -15,10 +15,7 @@ import {
 } from '@runkora/hades';
 import { PermissionLibrary } from './permission-library';
 import { useMemo } from 'react';
-import {
-  assignmentGroups,
-  PermissionPreview,
-} from '@runkora/components/permissions/permission-preview';
+import { assignmentGroups, PermissionPreview } from '@runkora/components';
 import type {
   IntegrationInfo,
   PermissionGroup,

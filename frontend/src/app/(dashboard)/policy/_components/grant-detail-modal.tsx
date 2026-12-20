@@ -16,7 +16,7 @@ import {
   Text,
 } from '@runkora/hades';
 import { type PermissionGroup, PrincipalBadge } from '@runkora/components';
-import { PermissionPreview } from '@runkora/components/permissions/permission-preview';
+import { PermissionPreview } from '@runkora/components';
 import { fmtDate } from '@runkora/utils';
 import type { Grant } from '../_types';
 import type { GrantIdentity, GrantSource } from '../_utils/grant-identity';

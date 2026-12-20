@@ -23,13 +23,17 @@ export default async function BudgetsPage({
   const session = await getSession();
 
   if (!isSessionValid(session)) {
+    const message = 'Session expired. Please sign in again.';
     return (
       <BudgetsShell
         principals={null}
         roles={[]}
         grants={[]}
         identities={{}}
-        initialError="Session expired. Please sign in again."
+        initialError={message}
+        rolesError={message}
+        grantsError={message}
+        openGrants={(await searchParams).grantPage !== undefined}
       />
     );
   }

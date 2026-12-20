@@ -1,11 +1,28 @@
 'use client';
 
-import { useMemo } from 'react';
-import { DataTable, EmptyState, Heading, Stack, Text, TruncatingBadge } from '@runkora/hades';
-import type { DataTableColumn, TextProps } from '@runkora/hades';
+import { useMemo, useState } from 'react';
+import {
+  Button,
+  Checkbox,
+  Grid,
+  Icon,
+  Input,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  Select,
+  DataTable,
+  EmptyState,
+  Heading,
+  Stack,
+  Text,
+  TruncatingBadge,
+} from '@runkora/hades';
+import type { DataTableColumn, DataTableServerFilter, TextProps } from '@runkora/hades';
 import type { RouteRegistration } from '../_types';
 import { ScopeChip, scopeColumnFilter } from '@runkora/components';
 import { useCompactTable } from '@runkora/components/use-compact-table';
+import { usePolicyFilter } from './assignment-filter';
 import { PolicyLoadError } from './policy-load-error';
 
 interface RoutesTabProps {
@@ -28,6 +45,135 @@ const METHOD_COLORS: Record<string, TextProps['color']> = {
   PATCH: 'status-degraded',
   DELETE: 'status-error',
 };
+
+const sortFields = [
+  { value: 'service', label: 'Service' },
+  { value: 'method', label: 'Method' },
+  { value: 'pathPrefix', label: 'Path prefix' },
+  { value: 'requiredScope', label: 'Required scope' },
+] as const;
+
+function RouteControls({
+  services,
+  methods,
+  scopes,
+  order,
+  setOrder,
+}: {
+  services: DataTableServerFilter;
+  methods: DataTableServerFilter;
+  scopes: DataTableServerFilter;
+  order: string;
+  setOrder: (field: string) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const count = services.selected.size + methods.selected.size + scopes.selected.size;
+  const options = scopes.options.filter((o) =>
+    o.label.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  return (
+    <Popover
+      onOpenChange={(open) => {
+        if (!open) setSearch('');
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          variant={count ? 'accent-outline' : 'ghost'}
+          size="icon-sm"
+          aria-label={
+            count ? 'Filter and sort routes, ' + count + ' selected' : 'Filter and sort routes'
+          }
+        >
+          <Icon name="filter" size="xs" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        variant="select"
+        collisionPadding={12}
+        aria-label="Filter and sort routes"
+        style={{
+          width: 'min(20rem,90vw)',
+          maxHeight: 'var(--radix-popover-content-available-height)',
+          overflowY: 'auto',
+        }}
+      >
+        <Stack padding="snug" gap="comfortable" style={{ overflowWrap: 'anywhere' }}>
+          <Stack gap="snug">
+            <Text size="caption" weight="emphasis">
+              Sort by
+            </Text>
+            <Select
+              aria-label="Sort by"
+              compact
+              value={order}
+              options={sortFields}
+              onValueChange={setOrder}
+            />
+          </Stack>
+          {(
+            [
+              ['Method', methods],
+              ['Service', services],
+              ['Required scope', scopes],
+            ] as const
+          ).map(([label, filter]) => (
+            <Stack key={label} gap="snug">
+              <Text size="caption" weight="emphasis">
+                {label}
+              </Text>
+              {filter === scopes && (
+                <Input
+                  aria-label="Search required scopes"
+                  placeholder="Search scopes…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              )}
+              <Grid
+                cols={filter === methods ? 3 : 1}
+                gap="snug"
+                style={{ maxHeight: '10rem', overflowY: 'auto' }}
+              >
+                {(filter === scopes ? options : filter.options).map(({ value, label }) => (
+                  <Checkbox
+                    key={value}
+                    checked={filter.selected.has(value)}
+                    onChange={() => filter.onToggle(value)}
+                  >
+                    <Text as="span" size="caption" mono>
+                      {label}
+                    </Text>
+                  </Checkbox>
+                ))}
+                {filter === scopes && !options.length && (
+                  <Text size="caption" color="muted">
+                    No scopes match your search.
+                  </Text>
+                )}
+              </Grid>
+            </Stack>
+          ))}
+          {count > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                services.onClear?.();
+                methods.onClear?.();
+                scopes.onClear?.();
+                setSearch('');
+              }}
+            >
+              Clear filters ({count})
+            </Button>
+          )}
+        </Stack>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps) {
   const { ref, compact } = useCompactTable(768);
@@ -63,6 +209,29 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
     [flatRoutes],
   );
 
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const [order, setOrder] = useState('service');
+  const services = usePolicyFilter(serviceOptions);
+  const methods = usePolicyFilter(methodOptions);
+  const scopes = usePolicyFilter(
+    useMemo(() => scopeColumnFilter(flatRoutes, (r) => [r.requiredScope]).options, [flatRoutes]),
+  );
+  const visible = useMemo(
+    () =>
+      flatRoutes.filter(
+        (r) =>
+          (!q ||
+            `${r.method} ${r.pathPrefix}`.toLowerCase().includes(q) ||
+            r.requiredScope.toLowerCase().includes(q) ||
+            r.service.toLowerCase().includes(q)) &&
+          (!services.selected.size || services.selected.has(r.service)) &&
+          (!methods.selected.size || methods.selected.has(r.method)) &&
+          (!scopes.selected.size || scopes.selected.has(r.requiredScope)),
+      ),
+    [flatRoutes, services, methods, scopes, q],
+  );
+
   const columns = useMemo<DataTableColumn<FlatRoute>[]>(() => {
     const service: DataTableColumn<FlatRoute> = {
       id: 'service',
@@ -71,11 +240,7 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
       minWidth: '9rem',
       sortable: true,
       sortAccessor: (r) => r.service,
-      filter: {
-        mode: 'client',
-        options: serviceOptions,
-        filterFn: (r, selected) => selected.has(r.service),
-      },
+      filter: services,
       cell: (r) => (
         // Service names are open-ended, so the badge truncates (full name on hover).
         <Stack direction="horizontal" minWidth="none">
@@ -86,8 +251,11 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
     if (compact)
       return [
         {
-          ...service,
-          header: 'Service and route',
+          id: 'service',
+          sortable: true,
+          header: 'Sort by ' + (sortFields.find((f) => f.value === order)?.label ?? 'Service'),
+          sortAccessor: (r) => r[order as keyof FlatRoute],
+
           locked: true,
           gridWidth: '1fr',
           wrap: true,
@@ -127,11 +295,7 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
         minWidth: '4.5rem',
         sortable: true,
         sortAccessor: (r) => r.method,
-        filter: {
-          mode: 'client',
-          options: methodOptions,
-          filterFn: (r, selected) => selected.has(r.method),
-        },
+        filter: methods,
         cell: (r) => (
           <Text size="micro" mono color={METHOD_COLORS[r.method] ?? 'muted'}>
             {r.method}
@@ -158,11 +322,11 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
         minWidth: '12rem',
         sortable: true,
         sortAccessor: (r) => r.requiredScope,
-        filter: scopeColumnFilter(flatRoutes, (r) => [r.requiredScope]),
+        filter: scopes,
         cell: (r) => <ScopeChip scope={r.requiredScope} />,
       },
     ];
-  }, [compact, serviceOptions, methodOptions, flatRoutes]);
+  }, [compact, services, methods, scopes, order]);
 
   return (
     <Stack ref={ref} minWidth="none" gap="comfortable" style={{ overflowWrap: 'anywhere' }}>
@@ -182,21 +346,37 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
         />
       ) : (
         <DataTable
-          data={flatRoutes}
+          key={compact ? 'mobile-' + order : 'desktop'}
+          {...(compact ? {} : { searchQuery: query, onSearchChange: setQuery })}
+          data={visible}
+          toolbarActions={
+            compact ? (
+              <Stack direction="horizontal" gap="snug" align="center" minWidth="none">
+                <Input
+                  aria-label="Search routes"
+                  placeholder="Search routes…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <RouteControls
+                  services={services}
+                  methods={methods}
+                  scopes={scopes}
+                  order={order}
+                  setOrder={setOrder}
+                />
+              </Stack>
+            ) : null
+          }
           columns={columns}
           getRowKey={(r) =>
             `${r.tenantId}-${r.service}-${r.method}-${r.pathPrefix}-${r.requiredScope}`
           }
           noun="routes"
           searchPlaceholder="Search routes…"
-          searchFn={(r, q) =>
-            `${r.method} ${r.pathPrefix}`.toLowerCase().includes(q) ||
-            r.requiredScope.toLowerCase().includes(q) ||
-            r.service.toLowerCase().includes(q)
-          }
           defaultSortId="service"
           defaultSortDir="asc"
-          emptyMessage="No routes registered."
+          emptyMessage="No routes match your filters."
           filteredEmptyMessage="No routes match your filters."
         />
       )}

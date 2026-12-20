@@ -1,14 +1,12 @@
 'use client';
 
 import type { IntegrationInfo, PermissionGroup } from '@runkora/components';
-import {
-  assignmentGroups,
-  permissionMatches,
-  PermissionPreview,
-} from '@runkora/components/permissions/permission-preview';
+import { assignmentGroups, permissionMatches, PermissionPreview } from '@runkora/components';
+import { assignmentPagination } from '../_utils/collection-page-size';
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import { ActiveScopes, useAssignmentFilter } from './assignment-filter';
 import type { DataTableServerFilter } from '@runkora/hades';
+import { DeleteAssignmentDialog } from './delete-assignment-dialog';
 import { PolicyLoadError } from './policy-load-error';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -23,9 +21,8 @@ import {
   Text,
   PageSectionHeader,
   EmptyState,
-  ConfirmDialog,
 } from '@runkora/hades';
-import { GrantsPagination, useGrantPage } from '@runkora/components/grants-pagination';
+import { AssignmentPagination, useAssignmentPage } from '@runkora/components/assignment-pagination';
 import { SmartTable } from '@runkora/components';
 import type { DataTableColumn, ScopeOption } from '@runkora/components';
 import type {
@@ -68,7 +65,7 @@ function grantMatches(
     g.principal_id.toLowerCase().includes(q) ||
     g.principal_type.toLowerCase().includes(q) ||
     principalLabel(g.principal_type).toLowerCase().includes(q) ||
-    (g.principal_type === 'HUMAN' && 'people'.includes(q)) ||
+    (g.principal_type === 'HUMAN' && q === 'people') ||
     permissionMatches(groups, g.scopes, q)
   );
 }
@@ -113,7 +110,7 @@ export function GrantsTab({
   const canWrite = useHasScope('platform:grants:write');
   const directory = useHasScope('identity:users:read');
   const canCreate = canWrite && directory && !scopesError;
-  const page = useGrantPage('page');
+  const page = useAssignmentPage('page');
   const grants = initialGrants;
   const { ref, compact } = useCompactTable(880);
   const [preferredView, setViewMode] = useState<'cards' | 'list'>('cards');
@@ -294,6 +291,7 @@ export function GrantsTab({
             )
           ) : (
             <GrantTable
+              limit={limit}
               key={typeFilter}
               filteredByType={typeFilter !== 'all'}
               groups={groups}
@@ -313,7 +311,7 @@ export function GrantsTab({
           )}
 
           {viewMode === 'cards' && (
-            <GrantsPagination
+            <AssignmentPagination
               page={currentPage}
               limit={limit}
               total={filtered.length}
@@ -324,12 +322,10 @@ export function GrantsTab({
       )}
 
       {/* Delete confirmation modal */}
-      <ConfirmDialog
+      <DeleteAssignmentDialog
         open={!!deleteCandidate}
         title="Delete grant"
         description={`This removes the permissions assigned by this grant. Other grants or roles may still provide access. ${deleteCandidate?.budget ? 'The attached inference limit will also be removed. ' : ''}This action cannot be undone.`}
-        confirmLabel="Delete grant"
-        size="lg"
         confirming={deletingId === deleteCandidate?.id}
         error={deleteError}
         onConfirm={() => deleteCandidate && void handleDeleteConfirm(deleteCandidate.id)}
@@ -350,7 +346,7 @@ export function GrantsTab({
             groups={groups}
           />
         )}
-      </ConfirmDialog>
+      </DeleteAssignmentDialog>
 
       <GrantDetailModal
         groups={groups}
@@ -532,6 +528,7 @@ function GrantCardGrid({
 // ── Table view ──────────────────────────────────────────────────────────────
 
 function GrantTable({
+  limit,
   filteredByType,
   grants,
   groups,
@@ -548,6 +545,7 @@ function GrantTable({
   changeSearch,
 }: GrantViewProps & {
   filteredByType: boolean;
+  limit: number;
   viewToggle: React.ReactNode;
   scopeFilter: DataTableServerFilter;
   search: string;
@@ -683,9 +681,7 @@ function GrantTable({
       searchPlaceholder="Search grants…"
       searchQuery={search}
       onSearchChange={changeSearch}
-      pagination={
-        grants.length > 50 ? { pageSizeOptions: [25, 50, 100], defaultPageSize: 50 } : undefined
-      }
+      pagination={assignmentPagination(grants.length, limit)}
       defaultSortId="principal"
       defaultSortDir="asc"
       emptyMessage={filteredByType ? 'No grants match your filters.' : 'No grants yet.'}

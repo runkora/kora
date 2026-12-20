@@ -5,16 +5,15 @@ import { useMemo, useState } from 'react';
 import { Button, Stack, Text, type DataTableServerFilter } from '@runkora/hades';
 import { scopeColumnFilter } from '@runkora/components';
 
-export function useAssignmentFilter<T extends { scopes?: string[] | null }>(
-  rows: T[],
-  setPage: (page: number) => void,
+export function usePolicyFilter(
+  options: DataTableServerFilter['options'],
+  setPage?: (page: number) => void,
 ) {
   const [selected, setSelected] = useState(new Set<string>());
-  const options = useMemo(() => scopeColumnFilter(rows, (r) => r.scopes ?? []).options, [rows]);
   const column = useMemo<DataTableServerFilter>(() => {
     function change(next: Set<string>) {
       setSelected(next);
-      setPage(1);
+      setPage?.(1);
     }
     return {
       mode: 'server',
@@ -31,6 +30,16 @@ export function useAssignmentFilter<T extends { scopes?: string[] | null }>(
       onClear: () => change(new Set()),
     };
   }, [options, selected, setPage]);
+  return column;
+}
+
+export function useAssignmentFilter<T extends { scopes?: string[] | null }>(
+  rows: T[],
+  setPage: (page: number) => void,
+) {
+  const options = useMemo(() => scopeColumnFilter(rows, (r) => r.scopes ?? []).options, [rows]);
+  const column = usePolicyFilter(options, setPage);
+  const { selected } = column;
   const matches = useMemo(
     () => (selected.size ? rows.filter((r) => r.scopes?.some((s) => selected.has(s))) : rows),
     [rows, selected],

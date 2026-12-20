@@ -82,3 +82,19 @@ describe('Policy diagnostics', () => {
     expect(row.getByText('kora-agents')).toBeVisible();
   });
 });
+
+it('combines method and scope selections with the compact route search', async () => {
+  usePhoneWidth();
+  renderWithProviders(<RoutesTab initialRegistrations={ROUTE_REGISTRATIONS} initialError={null} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Filter and sort routes' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'POST' }));
+  fireEvent.change(screen.getByLabelText('Search required scopes'), {
+    target: { value: 'agents:write' },
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'agents:write' }));
+  const row = within(screen.getByRole('cell'));
+  expect(row.getByText('POST')).toBeVisible();
+  expect(row.getByText('/v1/agents')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters (2)' }));
+  expect(screen.getAllByRole('cell').length).toBeGreaterThan(1);
+});
