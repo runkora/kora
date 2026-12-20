@@ -13,6 +13,7 @@ import {
   Stack,
   Text,
 } from '@runkora/hades';
+import { activityClockOptions } from '../../_preferences/activity-time';
 import { usePreferences } from '../../_preferences/preferences-context';
 import {
   VALID_PAGE_SIZES,
@@ -23,7 +24,46 @@ import { useSession } from '../../_components/permissions-provider';
 import { consolePages, homePage, visibleEntry } from '../../_utils';
 import { SettingsRow, SettingsSection } from '../_components/settings-section';
 
-const subscribe = () => () => {};
+const minute = 60_000;
+
+function subscribeToMinute(notify: () => void) {
+  // Align to wall-clock minutes, even after a background tab resumes.
+  let timer: number;
+  function schedule() {
+    timer = window.setTimeout(
+      () => {
+        notify();
+        schedule();
+      },
+      minute - (Date.now() % minute),
+    );
+  }
+  schedule();
+  document.addEventListener('visibilitychange', notify);
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener('visibilitychange', notify);
+  };
+}
+
+const clocks = [
+  { value: 'auto', label: 'Use device setting' },
+  { value: '12', label: '12-hour' },
+  { value: '24', label: '24-hour' },
+] as const;
+
+function clockChoices(timeZone: string, now: number | null): readonly SelectOption[] {
+  if (now === null) return clocks;
+  return clocks.map(({ value, label }) => {
+    const time = new Intl.DateTimeFormat(undefined, {
+      ...activityClockOptions({ clock: value, timeZone }),
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(now);
+    return { value, label: label + ' · ' + time };
+  });
+}
+
 // Browsers and Node can use different IANA aliases. Populate the menu after hydration.
 const timeZones =
   typeof Intl.supportedValuesOf === 'function'
@@ -91,11 +131,12 @@ export function PreferencesPage() {
   const { preferences, updatePreferences, saveState, retry } = usePreferences();
   const { display, tables } = preferences;
   const { theme, setTheme } = useTheme();
-  const ready = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
+  const now = useSyncExternalStore(
+    subscribeToMinute,
+    () => Math.floor(Date.now() / minute) * minute,
+    () => null,
   );
+  const ready = now !== null;
   const { scopes } = useSession();
   const [reset, setReset] = useState(false);
   const update = (change: Partial<DisplayPreferences>) =>
@@ -165,11 +206,7 @@ export function PreferencesPage() {
           label="Clock"
           value={display.clock}
           onChange={(v) => update({ clock: v as DisplayPreferences['clock'] })}
-          options={[
-            { value: 'auto', label: 'Use device setting' },
-            { value: '12', label: '12-hour · 2:30 PM' },
-            { value: '24', label: '24-hour · 14:30' },
-          ]}
+          options={clockChoices(display.timeZone, now)}
         />
         <Separator />
         <Choice

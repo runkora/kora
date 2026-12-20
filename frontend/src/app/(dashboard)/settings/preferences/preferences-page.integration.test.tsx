@@ -1,5 +1,5 @@
-import { it, expect } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { it, expect, vi } from 'vitest';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@runkora/test-utils';
@@ -77,3 +77,62 @@ it('shows the saved city, offers UTC once and searches nested zone names', async
   expect(match).toHaveTextContent('America / Argentina');
   expect(match).toHaveAttribute('aria-selected', 'true');
 }, 12000);
+
+it('previews the same instant in the selected zone for every clock format', async () => {
+  const instant = new Date('2026-12-18T13:02:03Z');
+  vi.setSystemTime(instant);
+  try {
+    const preview = (timeZone: string) =>
+      new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' })
+        .format(instant)
+        .replace(/\s/g, ' ');
+    const initialPreferences = mergeWithDefaults({ display: { timeZone: 'Australia/Sydney' } });
+    renderWithProviders(
+      <PreferencesProvider initialPreferences={initialPreferences}>
+        <PreferencesPage />
+      </PreferencesProvider>,
+    );
+    const clock = screen.getByLabelText('Clock');
+    expect(clock).toHaveTextContent('Use device setting · ' + preview('Australia/Sydney'));
+    await userEvent.click(clock);
+    expect(screen.getByRole('option', { name: /12-hour · 12:02\s*AM/i })).toBeVisible();
+    expect(screen.getByRole('option', { name: '24-hour · 00:02' })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByLabelText('Time zone'));
+    await userEvent.click(screen.getByRole('option', { name: 'UTC' }));
+    expect(clock).toHaveTextContent('Use device setting · ' + preview('UTC'));
+    await userEvent.click(clock);
+    expect(screen.getByRole('option', { name: /12-hour · 1:02\s*PM/i })).toBeVisible();
+    await userEvent.click(screen.getByRole('option', { name: '24-hour · 13:02' }));
+    expect(clock).toHaveTextContent('24-hour · 13:02');
+  } finally {
+    vi.useRealTimers();
+  }
+}, 12000);
+
+it('updates the selected clock on the minute without saving a preference', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-18T12:59:59.500Z'));
+  try {
+    const initialPreferences = mergeWithDefaults({ display: { timeZone: 'UTC', clock: '24' } });
+    const { unmount } = renderWithProviders(
+      <PreferencesProvider initialPreferences={initialPreferences}>
+        <PreferencesPage />
+      </PreferencesProvider>,
+    );
+    const clock = screen.getByLabelText('Clock');
+    expect(clock).toHaveTextContent('24-hour · 12:59');
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(clock).toHaveTextContent('24-hour · 13:00');
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(clock).toHaveTextContent('24-hour · 13:01');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
