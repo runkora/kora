@@ -2,8 +2,10 @@
 
 /** @tier 3 — policy-scoped. Searchable single-select list of the tenant's users, for the grant wizard. */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import {
+  Alert,
+  Button,
   DataTable,
   type DataTableColumn,
   RadioGroup,
@@ -80,15 +82,18 @@ const columns: DataTableColumn<PATAttributionEntry>[] = [
 interface UserPickerProps {
   /** The selected user's ID, or empty. */
   value: string;
+  onDenied?: () => void;
   onChange: (id: string, user: PATAttributionEntry) => void;
 }
 
-export function UserPicker({ value, onChange }: UserPickerProps) {
+export function UserPicker({ value, onChange, onDenied }: UserPickerProps) {
   const { ref, compact } = useCompactTable(500);
   const [users, setUsers] = useState<PATAttributionEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<'forbidden' | 'unavailable' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const denied = useEffectEvent(() => onDenied?.());
 
   useEffect(() => {
     let cancelled = false;
@@ -101,12 +106,15 @@ export function UserPicker({ value, onChange }: UserPickerProps) {
         if (cancelled) return;
         if (result.ok) {
           setUsers(result.data);
-          setFailed(false);
+          setFailure(null);
+        } else if (result.status === 403) {
+          setFailure('forbidden');
+          denied();
         } else {
-          setFailed(true);
+          setFailure('unavailable');
         }
       } catch {
-        if (!cancelled) setFailed(true);
+        if (!cancelled) setFailure('unavailable');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -115,7 +123,15 @@ export function UserPicker({ value, onChange }: UserPickerProps) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [search]);
+  }, [search, attempt]);
+
+  if (failure === 'forbidden') {
+    return (
+      <Alert variant="error">
+        You need directory access to choose a person. Ask an administrator for access.
+      </Alert>
+    );
+  }
 
   return (
     <Stack ref={ref} minWidth="none" style={{ overflowWrap: 'anywhere' }}>
@@ -125,19 +141,22 @@ export function UserPicker({ value, onChange }: UserPickerProps) {
           const user = users.find((person) => person.id === id);
           if (user) onChange(id, user);
         }}
-        aria-label="User"
+        aria-label="Person"
       >
         <DataTable
-          data={users}
+          data={loading || failure ? [] : users}
           columns={compact ? compactColumns : columns}
           getRowKey={(user) => user.id}
           onRowClick={(user) => onChange(user.id, user)}
           rowLabel={(user) => `Choose ${user.display_name || user.email || user.id}`}
           columnToggle={false}
           searchQuery={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search users…"
-          noun="users"
+          onSearchChange={(query) => {
+            setLoading(true);
+            setSearch(query);
+          }}
+          searchPlaceholder="Search people…"
+          noun="people"
           pagination={{ pageSizeOptions: [5, 10, 20], defaultPageSize: 5 }}
           bodyState={
             loading ? (
@@ -148,14 +167,19 @@ export function UserPicker({ value, onChange }: UserPickerProps) {
           }
           error={
             !loading &&
-            failed && (
-              <Text size="caption" color="status-error">
-                Could not load users. Try searching again.
-              </Text>
+            failure && (
+              <Stack align="center" gap="snug">
+                <Text role="alert" size="caption" color="status-error">
+                  Could not load people.
+                </Text>
+                <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+                  Retry
+                </Button>
+              </Stack>
             )
           }
-          emptyMessage="No users found"
-          filteredEmptyMessage="No users match your search"
+          emptyMessage="No people found"
+          filteredEmptyMessage="No people match your search"
         />
       </RadioGroup>
     </Stack>

@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from '@runkora/test-utils';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock('../../../policy/_actions/grants', () => ({ updateGrantBudgetAction: vi.fn() }));
 
 import { BudgetGrantsTab } from './budget-grants-tab';
@@ -52,7 +55,7 @@ describe('BudgetGrantsTab', () => {
         scopes: ['platform:budgets:read'],
       },
     );
-    fireEvent.change(screen.getByPlaceholderText('Search principals…'), {
+    fireEvent.change(screen.getByPlaceholderText('Search grants…'), {
       target: { value: 'trigger' },
     });
     expect(screen.getByText('svc-1')).toBeInTheDocument();
@@ -65,4 +68,22 @@ describe('BudgetGrantsTab', () => {
     });
     expect(screen.getByText(/\$10/)).toBeInTheDocument();
   });
+});
+
+it('searches grant budgets by visible email across pages', () => {
+  const grants = Array.from({ length: 501 }, (_, i) => ({
+    ...grant(String(i), 'HUMAN'),
+    principal_id: 'person-' + i,
+  }));
+  renderWithProviders(
+    <BudgetGrantsTab
+      grants={grants}
+      identities={{ 'person-500': { display_name: 'Maya Chen', email: 'maya@example.com' } }}
+    />,
+  );
+  expect(screen.queryByText('Maya Chen')).toBeNull();
+  fireEvent.change(screen.getByPlaceholderText('Search grants…'), {
+    target: { value: 'maya@example.com' },
+  });
+  expect(screen.getByText('Maya Chen')).toBeVisible();
 });

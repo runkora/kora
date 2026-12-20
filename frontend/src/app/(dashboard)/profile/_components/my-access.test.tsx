@@ -29,7 +29,13 @@ it('attributes broader and narrower scopes without confusing a particular agent 
 it('lets the member inspect the precise source for each scope', () => {
   renderWithProviders(<MyAccess explain={{ ok: true, data: EXPLAIN }} />);
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Access sources' }));
-  expect(screen.getByText(EXPLAIN.from_grants[0].grant_id)).toBeVisible();
+  const grant = EXPLAIN.from_grants[0];
+  expect(screen.getByText(grant.grant_id)).toBeVisible();
+  expect(screen.getByText('Direct grant')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect ' + grant.grant_id + ', 3 scopes' }));
+  fireEvent.change(screen.getByLabelText('Search scopes'), { target: { value: 'budgets' } });
+  expect(screen.getByText('platform:budgets:read')).toBeVisible();
+  expect(screen.getByText('1 of 3 scopes')).toBeVisible();
 });
 
 it('avoids invented denials if the breakdown is unavailable', () => {

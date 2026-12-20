@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — Inspect the permissions assigned to roles and direct grants. */
+/** @tier 2 — Inspect assigned permissions in Settings, including API keys, roles and grants. */
 import { useMemo, useState } from 'react';
 import {
   Badge,
@@ -15,20 +15,11 @@ import {
   Text,
   Show,
 } from '@runkora/hades';
-import {
-  ClampedList,
-  permissionGroups,
-  type PermissionGroup,
-  type IntegrationInfo,
-  type ScopeOption,
-} from '@runkora/components';
-import {
-  breakdown,
-  groupIcon,
-  actionPreview,
-  ReviewRow,
-} from '@runkora/components/permissions/permission-summary';
-import { countScopes, ScopeNames } from '@runkora/components/permissions/permission-changes';
+import { ClampedList } from '../clamped-list';
+import type { ScopeOption } from '../scope-option';
+import { permissionGroups, type PermissionGroup, type IntegrationInfo } from './permission-model';
+import { breakdown, groupIcon, actionPreview, ReviewRow } from './permission-summary';
+import { countScopes, ScopeNames } from './permission-changes';
 
 // The builder uses the full vocabulary to label broad access and disambiguate
 // integrations. Include retired and qualified names so every assignment is inspectable.
@@ -44,6 +35,41 @@ export function assignmentGroups(
     }
   }
   return permissionGroups([...options.values()], integrations);
+}
+
+// Build once per vocabulary. Filtering each assignment should only visit its own scopes.
+const labelsByGroups = new WeakMap<PermissionGroup[], Map<string, string>>();
+function permissionLabels(groups: PermissionGroup[]) {
+  const cached = labelsByGroups.get(groups);
+  if (cached) return cached;
+  const labels = new Map<string, string>();
+  for (const group of groups) {
+    for (const section of group.sections) {
+      for (const table of section.tables) {
+        for (const row of table.rows) {
+          for (const [action, option] of Object.entries(row.cells)) {
+            labels.set(
+              option.scope,
+              [group.label, section.label, row.label, action].join(' ').toLowerCase(),
+            );
+          }
+        }
+      }
+    }
+  }
+  labelsByGroups.set(groups, labels);
+  return labels;
+}
+
+function scopeMatches(groups: PermissionGroup[], query: string) {
+  const term = query.trim().toLowerCase();
+  const labels = permissionLabels(groups);
+  return (scope: string) =>
+    scope.toLowerCase().includes(term) || !!labels.get(scope)?.includes(term);
+}
+
+export function permissionMatches(groups: PermissionGroup[], scopes: string[], query: string) {
+  return scopes.some(scopeMatches(groups, query));
 }
 
 export function PermissionPreview({
@@ -64,7 +90,7 @@ export function PermissionPreview({
     [available, scopes],
   );
   const term = query.trim().toLowerCase();
-  const results = term ? scopes.filter((s) => s.toLowerCase().includes(term)) : [];
+  const results = term ? scopes.filter(scopeMatches(available, term)) : [];
   const first = groups[0];
   if (!first)
     return (

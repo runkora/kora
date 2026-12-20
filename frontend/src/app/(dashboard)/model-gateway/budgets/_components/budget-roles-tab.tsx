@@ -1,6 +1,9 @@
 /** @tier 3 — budgets-page-scoped. Promote to src/components/ if a second feature needs this. */
 'use client';
 
+import Link from 'next/link';
+import { Anchor } from '@runkora/hades';
+import { APP_ROUTES } from '@runkora/lib/routing';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -28,6 +31,7 @@ interface BudgetRolesTabProps {
 
 export function BudgetRolesTab({ roles }: BudgetRolesTabProps) {
   const router = useRouter();
+  const canRead = useHasScope('platform:roles:read');
   const canWrite = useHasScope('platform:budgets:write');
   // Role budgets of a declared role, or of any role in a locked tenant, change in the configuration repository.
   const locked = useTenantLocked();
@@ -132,15 +136,23 @@ export function BudgetRolesTab({ roles }: BudgetRolesTabProps) {
   return (
     <Stack gap="comfortable">
       <PageSectionHeader
-        title="Role Budgets"
-        description="Weekly or monthly limits carried by OIDC roles: per-member allowances or shared pools."
+        title="Role budgets"
+        description="Set a weekly or monthly limit for each member or share a pool across the role."
       />
 
       <Callout>
         <Text size="caption" color="muted">
-          A role budget applies to all principals the IDP asserts the role for at login. Editing
-          here preserves the role&apos;s scope mappings. Manage scopes on the Settings → Access
-          control → Roles page.
+          People inherit this limit at sign-in. Editing it keeps their permissions unchanged.
+          {canRead && (
+            <>
+              {' '}
+              Manage permissions in{' '}
+              <Anchor asChild>
+                <Link href={APP_ROUTES.policy.roles}>Roles</Link>
+              </Anchor>
+              .
+            </>
+          )}
         </Text>
       </Callout>
 
@@ -153,7 +165,7 @@ export function BudgetRolesTab({ roles }: BudgetRolesTabProps) {
         searchFn={(r, q) => r.role.toLowerCase().includes(q)}
         defaultSortId="budget"
         defaultSortDir="desc"
-        emptyMessage="No roles configured. Create roles on the Settings → Access control → Roles page."
+        emptyMessage="No roles configured."
         filteredEmptyMessage="No roles match your search."
       />
 

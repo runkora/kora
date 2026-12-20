@@ -116,6 +116,40 @@ export async function fetchGrants(
   );
 }
 
+const collectionPageSize = 500;
+
+// Do not present a partial collection as complete if the service repeats a
+// page or the collection changes while the console is reading it.
+function incompleteCollection(): Err {
+  return { ok: false, status: 502, message: 'Could not load the full list. Try again.' };
+}
+
+export async function fetchAllGrants(
+  accessToken: string,
+  tenantId: string,
+): Promise<Result<Grant[]>> {
+  const grants = new Map<string, Grant>();
+  let total: number | undefined;
+  for (let page = 1; ; page++) {
+    const result = await fetchGrants(accessToken, tenantId, page, collectionPageSize);
+    if (!result.ok) return result;
+    const data = result.data;
+    total ??= data.total;
+    const batch = data.grants ?? [];
+    if (
+      total !== data.total ||
+      !Number.isSafeInteger(total) ||
+      batch.length !== Math.min(collectionPageSize, total - grants.size)
+    )
+      return incompleteCollection();
+    for (const grant of batch) {
+      if (grants.has(grant.id)) return incompleteCollection();
+      grants.set(grant.id, grant);
+    }
+    if (grants.size === total) return { ok: true, data: [...grants.values()] };
+  }
+}
+
 export async function createGrant(
   accessToken: string,
   body: CreateGrantRequest,
@@ -206,10 +240,22 @@ export async function fetchRoles(
   accessToken: string,
   tenantId: string,
 ): Promise<Result<RolesListResponse>> {
-  return policyServiceFetch(
-    `/roles?tenant_id=${encodeURIComponent(tenantId)}&limit=500`,
-    accessToken,
-  );
+  const roles = new Map<string, RoleEntry>();
+  for (let offset = 0; ; offset += collectionPageSize) {
+    const result = await policyServiceFetch<RolesListResponse>(
+      `/roles?tenant_id=${encodeURIComponent(tenantId)}&limit=${collectionPageSize}&offset=${offset}`,
+      accessToken,
+    );
+    if (!result.ok) return result;
+    // The service prepends reserved roles on page one outside the custom-role limit.
+    let custom = 0;
+    for (const role of result.data.roles ?? []) {
+      if (roles.has(role.role)) return incompleteCollection();
+      roles.set(role.role, role);
+      if (!role.reserved) custom++;
+    }
+    if (custom < collectionPageSize) return { ok: true, data: { roles: [...roles.values()] } };
+  }
 }
 
 export async function getRole(

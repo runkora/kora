@@ -172,7 +172,7 @@ func (r *postgresRepository) List(ctx context.Context, tenantID string, principa
 		args = append(args, principalID)
 		query += fmt.Sprintf(" AND principal_id = $%d", len(args))
 	}
-	query += " ORDER BY principal_type, principal_id, created_at"
+	query += " ORDER BY principal_type, principal_id, created_at, id"
 	if limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
 	}

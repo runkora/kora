@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '@runkora/test-utils';
-import { assignmentGroups, PermissionPreview } from './permission-preview';
+import { assignmentGroups, PermissionPreview, permissionMatches } from './permission-preview';
 
 describe('PermissionPreview', () => {
   it('counts assigned actions independently and keeps retired scopes searchable', () => {
@@ -29,6 +29,9 @@ describe('PermissionPreview', () => {
     fireEvent.change(search, { target: { value: ' SECOND ' } });
     expect(panel.getByText('1 of 2 scopes')).toBeVisible();
     expect(panel.queryByText(view)).toBeNull();
+    expect(panel.getByText(runs)).toBeVisible();
+    fireEvent.change(search, { target: { value: 'Read runs' } });
+    expect(panel.getByText('1 of 2 scopes')).toBeVisible();
     expect(panel.getByText(runs)).toBeVisible();
     fireEvent.change(search, { target: { value: 'write' } });
     expect(panel.getByText('No matching scopes')).toBeVisible();
@@ -68,6 +71,10 @@ describe('PermissionPreview', () => {
         mcp_server: 'other',
       },
     ]);
+    expect(permissionMatches(groups, scopes, 'Integrations')).toBe(true);
+    expect(permissionMatches(groups, scopes, 'engineering (team)')).toBe(true);
+    expect(permissionMatches(groups, scopes, 'connection:repo:issues:read')).toBe(true);
+    expect(permissionMatches(groups, scopes, 'Engineering (second)')).toBe(false);
     renderWithProviders(<PermissionPreview name="Support" groups={groups} scopes={scopes} />);
     expect(screen.getByText('Integrations')).toBeVisible();
     expect(screen.getByText('GitHub · Engineering (team)')).toBeVisible();

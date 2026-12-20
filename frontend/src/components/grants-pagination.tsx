@@ -1,7 +1,7 @@
 'use client';
 
-/** @tier 2 — page through grants in Settings and Model Gateway budgets. */
-import { useRouter } from 'next/navigation';
+/** @tier 2 — page through access assignments in Settings and Model Gateway budgets. */
+import { useSearchParams } from 'next/navigation';
 import { Button, Stack, Text } from '@runkora/hades';
 
 export interface GrantPage {
@@ -10,18 +10,40 @@ export interface GrantPage {
   total: number;
 }
 
+// Pages are already available locally. Preserve shareable URLs and browser
+// history without requesting the complete assignment list again on every click.
+export function useGrantPage(parameter: 'page' | 'grantPage') {
+  const value = Number(useSearchParams().get(parameter));
+  return Number.isSafeInteger(value) && value > 0 ? value : 1;
+}
+
 export function GrantsPagination({
   page,
   limit,
   total,
   parameter = 'page',
-}: GrantPage & { parameter?: 'page' | 'grantPage' }) {
-  const router = useRouter();
+  noun = 'grants',
+  onPageChange,
+}: GrantPage & {
+  noun?: 'grants' | 'roles';
+  parameter?: 'page' | 'grantPage';
+  onPageChange?: ((page: number) => void) | undefined;
+}) {
+  const go = (target: number, control: HTMLButtonElement) => {
+    if (onPageChange) onPageChange(target);
+    else {
+      const url = new URL(window.location.href);
+      url.searchParams.set(parameter, String(target));
+      window.history.pushState(null, '', url);
+    }
+    const main = control.closest('main');
+    if (main) main.scrollTop = 0;
+  };
   const totalPages = Math.max(1, Math.ceil(total / limit));
   if (totalPages === 1 && page === 1) return null;
   if (page > totalPages)
     return (
-      <Button variant="outline" size="sm" onClick={() => router.push(`?${parameter}=1`)}>
+      <Button variant="outline" size="sm" onClick={(event) => go(1, event.currentTarget)}>
         Back to first page
       </Button>
     );
@@ -31,14 +53,14 @@ export function GrantsPagination({
   return (
     <Stack direction="horizontal" align="center" justify="between" wrap gap="snug">
       <Text size="caption" color="subtle">
-        {start}–{end} of {total} grants
+        {start}–{end} of {total} {noun}
       </Text>
       <Stack direction="horizontal" gap="snug">
         <Button
           variant="outline"
           size="sm"
           disabled={page <= 1}
-          onClick={() => router.push(`?${parameter}=${page - 1}`)}
+          onClick={(event) => go(page - 1, event.currentTarget)}
         >
           Previous
         </Button>
@@ -51,7 +73,7 @@ export function GrantsPagination({
           variant="outline"
           size="sm"
           disabled={page >= totalPages}
-          onClick={() => router.push(`?${parameter}=${page + 1}`)}
+          onClick={(event) => go(page + 1, event.currentTarget)}
         >
           Next
         </Button>

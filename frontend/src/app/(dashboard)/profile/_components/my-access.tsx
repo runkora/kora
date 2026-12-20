@@ -14,8 +14,16 @@ import {
   type DataTableColumn,
 } from '@runkora/hades';
 import { PermissionLibrary } from './permission-library';
-import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
-import type { scopeOptionsFor } from '@runkora/components/scope-option';
+import { useMemo } from 'react';
+import {
+  assignmentGroups,
+  PermissionPreview,
+} from '@runkora/components/permissions/permission-preview';
+import type {
+  IntegrationInfo,
+  PermissionGroup,
+} from '@runkora/components/permissions/permission-model';
+import { scopeOptionsFor } from '@runkora/components/scope-option';
 import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import { loadErrorMessage } from '@runkora/lib/load-error';
@@ -32,6 +40,7 @@ type AccessResult =
   { ok: true; data: ScopesExplainResponse } | { ok: false; status: number; message: string };
 function permissionColumns(
   sources: PermissionSource[],
+  groups: PermissionGroup[],
   compact: boolean,
 ): DataTableColumn<PermissionSource>[] {
   const source: DataTableColumn<PermissionSource> = {
@@ -46,26 +55,26 @@ function permissionColumns(
           {row.name}
         </Text>
         <Text size="caption" color="muted">
-          {row.kind}
+          {row.kind === 'Role' ? 'Role' : 'Direct grant'}
         </Text>
       </Stack>
     ),
   };
   const scopes: DataTableColumn<PermissionSource> = {
     id: 'scopes',
-    header: 'Scopes',
+    header: 'Permissions',
     locked: true,
     wrap: true,
     gridWidth: 'minmax(0, 1fr)',
     minWidth: '16rem',
     filter: scopeColumnFilter(sources, (row) => row.scopes),
-    cell: (row) => <ScopeChipList scopes={row.scopes} maxRows={1} />,
+    cell: (row) => <PermissionPreview name={row.name} groups={groups} scopes={row.scopes} />,
   };
   if (!compact) return [source, scopes];
   return [
     {
       id: 'scopes',
-      header: 'Granted by and scopes',
+      header: 'Granted by and permissions',
       wrap: true,
       gridWidth: '1fr',
       cell: (row) => (
@@ -75,7 +84,7 @@ function permissionColumns(
               {row.name}
             </Text>
             <Text size="caption" color="muted">
-              {row.kind}
+              {row.kind === 'Role' ? 'Role' : 'Direct grant'}
             </Text>
           </Stack>
           {scopes.cell(row)}
@@ -176,7 +185,13 @@ export function MyAccess({
   const { ref, compact } = useCompactTable(800);
   const { scopes: cached } = usePermissions();
   const scopes = fallback ?? cached;
-  const sources = explain.ok ? permissionSources(explain.data) : [];
+  const fallbackLabel = fallback ? 'Current permissions' : 'Last known session permissions';
+  const sources = useMemo(() => (explain.ok ? permissionSources(explain.data) : []), [explain]);
+  const activeScopes = explain.ok ? explain.data.effective_scopes : scopes;
+  const groups = useMemo(
+    () => assignmentGroups(sources, scopeOptionsFor(activeScopes, entries ?? []), integrations),
+    [sources, activeScopes, entries, integrations],
+  );
   const requested =
     requestedScope && explain.ok
       ? accessSummary(explain.data, entries, requestedScope)[0]
@@ -231,11 +246,8 @@ export function MyAccess({
           )}
           {!!scopes.length && (
             <>
-              <Text size="supporting">
-                {fallback ? 'Current permissions' : 'Last known session permissions'} ·{' '}
-                {scopes.length} {scopes.length === 1 ? 'scope' : 'scopes'}
-              </Text>
-              <ScopeChipList scopes={scopes} max={20} />
+              <Text size="supporting">{fallbackLabel}</Text>
+              <PermissionPreview name={fallbackLabel} groups={groups} scopes={scopes} />
             </>
           )}
         </Stack>
@@ -281,7 +293,7 @@ export function MyAccess({
           <TabsContent value="sources">
             <DataTable
               data={sources}
-              columns={permissionColumns(sources, compact)}
+              columns={permissionColumns(sources, groups, compact)}
               getRowKey={(r) => r.key}
               noun="permission sources"
               columnToggle={false}

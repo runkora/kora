@@ -61,7 +61,7 @@ export function BudgetEditModal({
 
   return (
     <Modal open={open} onClose={submitting ? () => undefined : onClose} size="xl">
-      <ModalHeader title={`${initialBudget ? 'Edit' : 'Set'} Budget: ${subject}`} />
+      <ModalHeader title={`${initialBudget ? 'Edit' : 'Set'} budget`} description={subject} />
       <ModalBody flushY>
         <Stack gap="comfortable">
           <BudgetLimitFields
@@ -98,7 +98,7 @@ export function BudgetEditModal({
               onClick={() => void submit(null)}
               disabled={submitting}
             >
-              Remove Budget
+              Remove budget
             </Button>
           )}
           <Stack grow direction="horizontal" justify="end" gap="snug">
@@ -110,7 +110,7 @@ export function BudgetEditModal({
               onClick={() => void submit(buildBudget())}
               disabled={submitting || !valid}
             >
-              {submitting ? 'Saving...' : 'Save Budget'}
+              {submitting ? 'Saving…' : 'Save budget'}
             </Button>
           </Stack>
         </Stack>

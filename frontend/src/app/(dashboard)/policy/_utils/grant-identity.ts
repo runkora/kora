@@ -38,7 +38,7 @@ export function resolveGrantIdentity(
     const u = userAttribution[grant.principal_id];
     if (u) {
       return {
-        primary: u.display_name || u.email,
+        primary: u.display_name || u.email || grant.principal_id,
         email: u.display_name ? u.email || undefined : undefined,
         rawId: grant.principal_id,
       };

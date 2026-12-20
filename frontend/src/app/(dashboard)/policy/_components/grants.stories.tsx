@@ -29,9 +29,7 @@ const meta: Meta<typeof GrantsTab> = {
     userAttribution: USER_ATTRIBUTION,
     sourceAttribution: SOURCE_ATTRIBUTION,
     initialError: null,
-    page: 1,
     limit: 50,
-    total: GRANTS.length,
   },
 };
 
@@ -45,17 +43,21 @@ export const Default: Story = {};
 export const TriggerSourcesInTable: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'List view' }));
+    const list = canvas.queryByRole('button', { name: 'List view' });
+    if (list) await userEvent.click(list);
     await canvas.findByText('github-example-org');
   },
 };
 
 export const Many: Story = {
-  args: { initialGrants: MANY_GRANTS.slice(0, 20), total: MANY_GRANTS.length },
+  args: { initialGrants: MANY_GRANTS, limit: 20 },
 };
 
+export const LoadError: Story = {
+  args: { initialGrants: [], initialError: 'Could not load direct grants. Try again.' },
+};
 export const Empty: Story = {
-  args: { initialGrants: [], total: 0 },
+  args: { initialGrants: [] },
 };
 
 /** The create wizard opened from the header button. */

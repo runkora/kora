@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -18,7 +18,6 @@ import {
 } from '@runkora/hades';
 import {
   PermissionNotice,
-  ScopeChipList,
   scopeColumnFilter,
   type ScopeOption,
   EventHistoryLink,
@@ -31,6 +30,11 @@ import type { PAT } from '@runkora/shared/api';
 import { fmtExpiry, isExpired } from '@runkora/utils';
 import { revokeToken } from '../_actions/tokens';
 import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
+import {
+  assignmentGroups,
+  PermissionPreview,
+  permissionMatches,
+} from '@runkora/components/permissions/permission-preview';
 import { ApiKeyWizard } from './api-key-wizard';
 
 interface KeysTabProps {
@@ -67,16 +71,6 @@ function keyName(key: PAT) {
   );
 }
 
-function keyScopes(key: PAT) {
-  return key.scopes?.length ? (
-    <ScopeChipList scopes={key.scopes} maxRows={1} />
-  ) : (
-    <Text size="supporting" color="muted">
-      No scopes
-    </Text>
-  );
-}
-
 export function KeysTab({
   email,
   tokens,
@@ -85,12 +79,21 @@ export function KeysTab({
   integrations,
 }: KeysTabProps) {
   const router = useRouter();
-  const { ref, compact } = useCompactTable(864);
+  const { ref, compact } = useCompactTable(1080);
   const [wizard, setWizard] = useState<{ editing?: PAT; source?: PAT } | null>(null);
   const [candidate, setCandidate] = useState<PAT | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
   const keys = tokens.ok ? tokens.tokens : [];
+  const groups = useMemo(
+    () => assignmentGroups(tokens.ok ? tokens.tokens : [], scopeOptions, integrations),
+    [tokens, scopeOptions, integrations],
+  );
+
+  function keyScopes(key: PAT) {
+    return <PermissionPreview name={key.name} groups={groups} scopes={key.scopes ?? []} />;
+  }
+
   const canAssign = !!effectiveScopes?.length;
   const description = 'Scripts and tools use these keys to call platform APIs as ' + email + '.';
 
@@ -213,7 +216,7 @@ export function KeysTab({
         },
         {
           id: 'scopes',
-          header: 'Scopes',
+          header: 'Permissions',
           gridWidth: 'minmax(0, 1fr)',
           wrap: true,
           filter: scopeColumnFilter(keys, (key) => key.scopes ?? []),
@@ -291,8 +294,7 @@ export function KeysTab({
           columnToggle={false}
           searchPlaceholder="Search keys or scopes…"
           searchFn={(key, q) =>
-            key.name.toLowerCase().includes(q) ||
-            !!key.scopes?.some((scope) => scope.toLowerCase().includes(q))
+            key.name.toLowerCase().includes(q) || permissionMatches(groups, key.scopes ?? [], q)
           }
           filteredEmptyMessage="No matching API keys."
         />
@@ -323,9 +325,14 @@ export function KeysTab({
           }
         }}
       >
-        <Text size="supporting" mono weight="emphasis">
-          {candidate?.name}
-        </Text>
+        {candidate && (
+          <Stack gap="snug">
+            <Text size="supporting" mono weight="emphasis">
+              {candidate.name}
+            </Text>
+            {keyScopes(candidate)}
+          </Stack>
+        )}
       </ConfirmDialog>
     </Stack>
   );

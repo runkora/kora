@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, within } from '@testing-library/react';
+import { renderWithProviders } from '@runkora/test-utils';
+import { RoutesTab } from './routes-tab';
+import { VocabularyTab } from './vocabulary-tab';
+import { ROUTE_REGISTRATIONS, VOCABULARY } from './policy-mock-data';
+
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+
+function usePhoneWidth() {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 288 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    },
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  refresh.mockClear();
+});
+
+describe('Policy diagnostics', () => {
+  it.each(['scopes', 'routes'])(
+    'offers retry instead of an empty list on failure to load %s',
+    (subject) => {
+      const message = `Could not load ${subject}.`;
+      renderWithProviders(
+        subject === 'scopes' ? (
+          <VocabularyTab initialScopes={[]} initialError={message} />
+        ) : (
+          <RoutesTab initialRegistrations={[]} initialError={message} />
+        ),
+      );
+      expect(screen.getByText(message)).toBeVisible();
+      expect(screen.queryByText(/No .* registered/)).toBeNull();
+      expect(screen.queryByText(/0 of 0 scopes/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(refresh).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('keeps the full scope, copy button, description and usage in one cell at phone width', () => {
+    usePhoneWidth();
+    const id = 'agents:runs:release-dependency-checker:read';
+    renderWithProviders(
+      <VocabularyTab initialScopes={[{ ...VOCABULARY[0]!, scope: id }]} initialError={null} />,
+    );
+    const row = within(screen.getByRole('cell'));
+    expect(row.getByText(id)).toBeVisible();
+    expect(row.getByRole('button', { name: `Copy ${id}` })).toBeVisible();
+    expect(row.getByText('List and inspect agents and their runs')).toBeVisible();
+    expect(row.getByText('6 grants')).toBeVisible();
+    expect(row.getByText('3 roles')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Filter scopes'), { target: { value: 'no-match' } });
+    expect(screen.getByText('No matches')).toBeVisible();
+    expect(screen.queryByText('No scopes registered')).toBeNull();
+  });
+
+  it('keeps method, path, scope and service together on a phone and supports method and path search', () => {
+    usePhoneWidth();
+    renderWithProviders(
+      <RoutesTab initialRegistrations={ROUTE_REGISTRATIONS} initialError={null} />,
+    );
+    fireEvent.change(screen.getByPlaceholderText('Search routes…'), {
+      target: { value: 'POST /v1/agents' },
+    });
+    const row = within(screen.getByRole('cell'));
+    expect(row.getByText('POST')).toBeVisible();
+    expect(row.getByText('/v1/agents')).toBeVisible();
+    expect(row.getByText('agents:write')).toBeVisible();
+    expect(row.getByText('kora-agents')).toBeVisible();
+  });
+});

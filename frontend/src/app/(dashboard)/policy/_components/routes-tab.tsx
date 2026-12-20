@@ -1,20 +1,12 @@
 'use client';
 
 import { useMemo } from 'react';
-import {
-  Alert,
-  Callout,
-  DataTable,
-  EmptyState,
-  Heading,
-  Icon,
-  Stack,
-  Text,
-  TruncatingBadge,
-} from '@runkora/hades';
+import { DataTable, EmptyState, Heading, Stack, Text, TruncatingBadge } from '@runkora/hades';
 import type { DataTableColumn, TextProps } from '@runkora/hades';
 import type { RouteRegistration } from '../_types';
 import { ScopeChip, scopeColumnFilter } from '@runkora/components';
+import { useCompactTable } from '@runkora/components/use-compact-table';
+import { PolicyLoadError } from './policy-load-error';
 
 interface RoutesTabProps {
   initialRegistrations: RouteRegistration[];
@@ -38,6 +30,7 @@ const METHOD_COLORS: Record<string, TextProps['color']> = {
 };
 
 export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps) {
+  const { ref, compact } = useCompactTable(768);
   const flatRoutes = useMemo(() => {
     const rows: FlatRoute[] = [];
     for (const reg of initialRegistrations) {
@@ -70,31 +63,67 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
     [flatRoutes],
   );
 
-  const columns = useMemo<DataTableColumn<FlatRoute>[]>(
-    () => [
-      {
-        id: 'service',
-        header: 'Service',
-        gridWidth: '12rem',
-        minWidth: '9rem',
-        sortable: true,
-        sortAccessor: (r) => r.service,
-        filter: {
-          mode: 'client',
-          options: serviceOptions,
-          filterFn: (r, selected) => selected.has(r.service),
-        },
-        cell: (r) => (
-          // Service names are open-ended, so the badge truncates (full name on hover).
-          <Stack direction="horizontal" minWidth="none">
-            <TruncatingBadge label={r.service} variant="elevated" textColor="foreground" />
-          </Stack>
-        ),
+  const columns = useMemo<DataTableColumn<FlatRoute>[]>(() => {
+    const service: DataTableColumn<FlatRoute> = {
+      id: 'service',
+      header: 'Service',
+      gridWidth: '12rem',
+      minWidth: '9rem',
+      sortable: true,
+      sortAccessor: (r) => r.service,
+      filter: {
+        mode: 'client',
+        options: serviceOptions,
+        filterFn: (r, selected) => selected.has(r.service),
       },
+      cell: (r) => (
+        // Service names are open-ended, so the badge truncates (full name on hover).
+        <Stack direction="horizontal" minWidth="none">
+          <TruncatingBadge label={r.service} variant="elevated" textColor="foreground" />
+        </Stack>
+      ),
+    };
+    if (compact)
+      return [
+        {
+          ...service,
+          header: 'Service and route',
+          locked: true,
+          gridWidth: '1fr',
+          wrap: true,
+          cell: (r) => (
+            <Stack gap="snug">
+              <Stack direction="horizontal" align="baseline" gap="snug">
+                <Stack asChild noWrap>
+                  <Text
+                    size="caption"
+                    weight="strong"
+                    mono
+                    color={METHOD_COLORS[r.method] ?? 'muted'}
+                  >
+                    {r.method}
+                  </Text>
+                </Stack>
+                <Text size="supporting" weight="emphasis" mono>
+                  {r.pathPrefix}
+                </Text>
+              </Stack>
+              <Text size="supporting" mono color="accent">
+                {r.requiredScope}
+              </Text>
+              <Text size="caption" color="muted">
+                {r.service}
+              </Text>
+            </Stack>
+          ),
+        },
+      ];
+    return [
+      service,
       {
         id: 'method',
         header: 'Method',
-        gridWidth: '5rem',
+        gridWidth: '6.5rem',
         minWidth: '4.5rem',
         sortable: true,
         sortAccessor: (r) => r.method,
@@ -111,7 +140,7 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
       },
       {
         id: 'pathPrefix',
-        header: 'Path Prefix',
+        header: 'Path prefix',
         gridWidth: 'minmax(0, 2fr)',
         minWidth: '10rem',
         sortable: true,
@@ -124,7 +153,7 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
       },
       {
         id: 'requiredScope',
-        header: 'Required Scope',
+        header: 'Required scope',
         gridWidth: 'minmax(0, 2fr)',
         minWidth: '12rem',
         sortable: true,
@@ -132,77 +161,45 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
         filter: scopeColumnFilter(flatRoutes, (r) => [r.requiredScope]),
         cell: (r) => <ScopeChip scope={r.requiredScope} />,
       },
-    ],
-    [serviceOptions, methodOptions, flatRoutes],
-  );
-
-  if (flatRoutes.length === 0 && !initialError) {
-    return (
-      <Stack gap="comfortable">
-        <Stack gap="none">
-          <Heading variant="title">Routes</Heading>
-          <Text size="supporting" color="muted">
-            Registered route→scope mappings across all services.
-          </Text>
-        </Stack>
-        <Callout>
-          <Text size="caption" color="muted">
-            Services register their route→scope mappings at startup. This is the source of truth for
-            what scope is required to call each endpoint, compiled into OPA bundles and enforced by
-            Envoy sidecars.
-          </Text>
-        </Callout>
-        <EmptyState
-          icon="route"
-          title="No routes registered"
-          description="Routes are registered by services at startup. Once a service declares its route→scope mappings, they will appear here."
-        />
-      </Stack>
-    );
-  }
+    ];
+  }, [compact, serviceOptions, methodOptions, flatRoutes]);
 
   return (
-    <Stack gap="comfortable">
+    <Stack ref={ref} minWidth="none" gap="comfortable" style={{ overflowWrap: 'anywhere' }}>
       <Stack gap="none">
         <Heading variant="title">Routes</Heading>
         <Text size="supporting" color="muted">
-          Registered route→scope mappings across all services.
+          Find the scope each service requires for a request method and path.
         </Text>
       </Stack>
-
-      <Callout>
-        <Text size="caption" color="muted">
-          Services register their route→scope mappings at startup. This is the source of truth for
-          what scope is required to call each endpoint, compiled into OPA bundles and enforced by
-          Envoy sidecars.
-        </Text>
-      </Callout>
-
-      {initialError && (
-        <Alert variant="error">
-          <Icon name="triangle-alert" color="status-error" />
-          <Text size="caption" color="status-error">
-            {initialError}
-          </Text>
-        </Alert>
+      {initialError ? (
+        <PolicyLoadError message={initialError} />
+      ) : flatRoutes.length === 0 ? (
+        <EmptyState
+          icon="route"
+          title="No routes registered"
+          description="Routes appear here when services register their endpoints."
+        />
+      ) : (
+        <DataTable
+          data={flatRoutes}
+          columns={columns}
+          getRowKey={(r) =>
+            `${r.tenantId}-${r.service}-${r.method}-${r.pathPrefix}-${r.requiredScope}`
+          }
+          noun="routes"
+          searchPlaceholder="Search routes…"
+          searchFn={(r, q) =>
+            `${r.method} ${r.pathPrefix}`.toLowerCase().includes(q) ||
+            r.requiredScope.toLowerCase().includes(q) ||
+            r.service.toLowerCase().includes(q)
+          }
+          defaultSortId="service"
+          defaultSortDir="asc"
+          emptyMessage="No routes registered."
+          filteredEmptyMessage="No routes match your filters."
+        />
       )}
-
-      <DataTable
-        data={flatRoutes}
-        columns={columns}
-        getRowKey={(r) => `${r.service}-${r.method}-${r.pathPrefix}-${r.requiredScope}`}
-        noun="routes"
-        searchPlaceholder="Search routes…"
-        searchFn={(r, q) =>
-          r.pathPrefix.toLowerCase().includes(q) ||
-          r.requiredScope.toLowerCase().includes(q) ||
-          r.service.toLowerCase().includes(q)
-        }
-        defaultSortId="service"
-        defaultSortDir="asc"
-        emptyMessage="No routes registered."
-        filteredEmptyMessage="No routes match your filters."
-      />
     </Stack>
   );
 }

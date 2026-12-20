@@ -1,11 +1,19 @@
 'use client';
 
 import type { IntegrationInfo, PermissionGroup } from '@runkora/components';
-import { assignmentGroups, PermissionPreview } from './permission-preview';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  assignmentGroups,
+  permissionMatches,
+  PermissionPreview,
+} from '@runkora/components/permissions/permission-preview';
+import { useCompactTable } from '@runkora/components/use-compact-table';
+import { GrantsPagination } from '@runkora/components/grants-pagination';
+import { ActiveScopes, useAssignmentFilter } from './assignment-filter';
+import type { DataTableServerFilter } from '@runkora/hades';
+import { PolicyLoadError } from './policy-load-error';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Alert,
   Badge,
   Button,
   Card,
@@ -26,7 +34,7 @@ import { RoleWizard } from './role-wizard';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { isDeclared, managedInGit } from '@runkora/lib/declarative';
 import { fmtDate } from '@runkora/utils';
-import { scopeColumnFilter } from '@runkora/components';
+
 import type { ScopeOption } from '@runkora/components';
 import { ViewToggle } from '@runkora/components';
 import { ManagedInGitBadge, ManagedInGitCallout, PermissionHint } from '@runkora/components';
@@ -48,11 +56,11 @@ interface RolesTabProps {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-function roleMatches(role: RoleEntry, query: string) {
+function roleMatches(role: RoleEntry, query: string, groups: PermissionGroup[]) {
   return (
     role.role.toLowerCase().includes(query) ||
     role.description?.toLowerCase().includes(query) ||
-    (role.scopes ?? []).some((scope) => scope.toLowerCase().includes(query))
+    permissionMatches(groups, role.scopes ?? [], query)
   );
 }
 
@@ -69,24 +77,17 @@ export function RolesTab({
   const canWrite = useHasScope('platform:roles:write');
   // A locked tenant takes its roles from the configuration repository.
   const locked = useTenantLocked();
-  const [roles, setRoles] = useState(initialRoles);
-  const [error, setError] = useState(initialError);
-
-  // Sync error state when parent re-renders with new error
-  useEffect(() => {
-    setError(initialError);
-  }, [initialError]);
+  const roles = initialRoles;
+  const { ref, compact } = useCompactTable(720);
+  const [preferredView, setViewMode] = useState<'cards' | 'list'>('cards');
+  const viewMode = compact ? 'cards' : preferredView;
+  const toggle = compact ? null : <ViewToggle viewMode={viewMode} onToggle={setViewMode} />;
   const [search, setSearch] = useState('');
-  const [viewMode, setViewMode] = useState<'cards' | 'list'>('cards');
   const [editingRole, setEditingRole] = useState<RoleEntry | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteCandidate, setDeleteCandidate] = useState<RoleEntry | null>(null);
   const [deletingRole, setDeletingRole] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setRoles(initialRoles);
-  }, [initialRoles]);
 
   const groups = useMemo(
     () =>
@@ -97,11 +98,19 @@ export function RolesTab({
       ),
     [roles, availableScopes, scopeOptions, integrations],
   );
+  const [page, setPage] = useState(1);
+  const { column: scopeFilter, matches } = useAssignmentFilter(roles, setPage);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? roles.filter((role) => roleMatches(role, q)) : roles;
-  }, [roles, search]);
+    return q ? matches.filter((role) => roleMatches(role, q, groups)) : matches;
+  }, [matches, search, groups]);
 
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    setPage(1);
+  };
+  const pageSize = 50;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
   const handleDeleteConfirm = useCallback(
     async (role: string) => {
       setDeletingRole(role);
@@ -121,97 +130,105 @@ export function RolesTab({
 
   const createButton = locked ? undefined : (
     <PermissionHint allowed={canWrite} scope="platform:roles:write" action="create roles">
-      <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
+      <Button size="sm" disabled={!canWrite || !!scopesError} onClick={() => setCreating(true)}>
         <Icon name="plus" />
-        Create Role
+        Create role
       </Button>
     </PermissionHint>
   );
 
   return (
-    <Stack gap="comfortable">
+    <Stack ref={ref} gap="comfortable">
       {/* Header */}
       <PageSectionHeader
         title="Roles"
         description="People inherit permissions from every role assigned at sign-in."
-        action={createButton}
+        action={initialError ? undefined : createButton}
       />
 
       {locked && <ManagedInGitCallout subject="Roles in this tenant" />}
 
-      {error && (
-        <Alert variant="error">
-          <Icon name="triangle-alert" color="status-error" />
-          <Text size="caption" color="status-error">
-            {error}
-          </Text>
-        </Alert>
-      )}
-
-      {/* Search + view toggle — card mode only; list mode toolbar is owned by DataTable */}
-      {viewMode === 'cards' && (
-        <Stack direction="horizontal" align="center" justify="between">
-          <Stack asChild grow maxWidth="compact">
-            <Input
-              placeholder="Search roles or scopes…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </Stack>
-          <ViewToggle viewMode={viewMode} onToggle={setViewMode} />
-        </Stack>
-      )}
-
-      {/* Content */}
-      {viewMode === 'cards' ? (
-        filtered.length === 0 ? (
-          search ? (
-            <EmptyState
-              icon="search"
-              title="No matches"
-              description="No roles match your search. Try a different query."
-            />
-          ) : (
-            <EmptyState
-              icon="user-check"
-              title="No roles yet"
-              description="Create a role to give permissions to people who sign in with that role."
-              action={createButton}
-            />
-          )
-        ) : (
-          <RoleCardGrid
-            groups={groups}
-            roles={filtered}
-            onEdit={setEditingRole}
-            onDelete={setDeleteCandidate}
-            canWrite={canWrite}
-            locked={locked}
-          />
-        )
+      {initialError ? (
+        <PolicyLoadError message={initialError} />
       ) : (
-        <RoleTable
-          groups={groups}
-          roles={roles}
-          onEdit={setEditingRole}
-          onDelete={setDeleteCandidate}
-          canWrite={canWrite}
-          locked={locked}
-          viewToggle={<ViewToggle viewMode={viewMode} onToggle={setViewMode} />}
-        />
-      )}
+        <>
+          {scopesError && canWrite && !locked && <PolicyLoadError message={scopesError} />}
+          {viewMode === 'cards' && <ActiveScopes column={scopeFilter} />}
+          {viewMode === 'cards' && (
+            <Stack direction="horizontal" align="center" justify="between">
+              <Stack asChild grow maxWidth="compact">
+                <Input
+                  placeholder="Search roles or scopes…"
+                  value={search}
+                  onChange={(e) => changeSearch(e.target.value)}
+                />
+              </Stack>
+              {toggle}
+            </Stack>
+          )}
 
+          {/* Content */}
+          {viewMode === 'cards' ? (
+            filtered.length === 0 ? (
+              search.trim() || scopeFilter.selected.size ? (
+                <EmptyState
+                  icon="search"
+                  title="No matches"
+                  description="No roles match your search or filters."
+                />
+              ) : (
+                <EmptyState
+                  icon="user-check"
+                  title="No roles yet"
+                  description="Create a role to give permissions to people who sign in with that role."
+                />
+              )
+            ) : (
+              <RoleCardGrid
+                groups={groups}
+                roles={filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize)}
+                onEdit={setEditingRole}
+                onDelete={setDeleteCandidate}
+                canWrite={canWrite}
+                locked={locked}
+              />
+            )
+          ) : (
+            <RoleTable
+              groups={groups}
+              roles={filtered}
+              onEdit={setEditingRole}
+              onDelete={setDeleteCandidate}
+              canWrite={canWrite}
+              locked={locked}
+              scopeFilter={scopeFilter}
+              viewToggle={toggle}
+              search={search}
+              changeSearch={changeSearch}
+            />
+          )}
+          {viewMode === 'cards' && (
+            <GrantsPagination
+              noun="roles"
+              page={currentPage}
+              total={filtered.length}
+              limit={pageSize}
+              onPageChange={setPage}
+            />
+          )}
+        </>
+      )}
       {/* Delete confirmation modal */}
       <ConfirmDialog
         open={!!deleteCandidate}
-        title="Delete Role"
+        title="Delete role"
         description={
           deleteCandidate
-            ? `Remove the role "${deleteCandidate.role}" and all its scope mappings? ${deleteCandidate.budget ? 'This also removes the attached inference limit. ' : ''}This action cannot be undone.`
+            ? `Delete the “${deleteCandidate.role}” mapping for everyone with this role? Other roles or direct grants may still provide access. ${deleteCandidate.budget ? 'This also removes the attached inference limit. ' : ''}This action cannot be undone.`
             : ''
         }
-        confirmLabel="Delete"
-        size="md"
+        confirmLabel="Delete role"
+        size="lg"
         confirming={deletingRole === deleteCandidate?.role}
         error={deleteError}
         onConfirm={() => deleteCandidate && void handleDeleteConfirm(deleteCandidate.role)}
@@ -219,7 +236,16 @@ export function RolesTab({
           setDeleteCandidate(null);
           setDeleteError(null);
         }}
-      />
+      >
+        {deleteCandidate && (
+          <PermissionPreview
+            name={deleteCandidate.role}
+            scopes={deleteCandidate.scopes ?? []}
+            groups={groups}
+            description={deleteCandidate.description}
+          />
+        )}
+      </ConfirmDialog>
 
       {(creating || editingRole) && (
         <RoleWizard
@@ -345,7 +371,15 @@ function RoleTable({
   canWrite,
   locked,
   viewToggle,
-}: RoleViewProps & { viewToggle: React.ReactNode }) {
+  scopeFilter,
+  search,
+  changeSearch,
+}: RoleViewProps & {
+  viewToggle: React.ReactNode;
+  scopeFilter: DataTableServerFilter;
+  search: string;
+  changeSearch: (value: string) => void;
+}) {
   const columns = useMemo<DataTableColumn<RoleEntry>[]>(
     () => [
       {
@@ -386,7 +420,7 @@ function RoleTable({
         gridWidth: 'minmax(0, 3fr)',
         minWidth: '14rem',
         wrap: true,
-        filter: scopeColumnFilter(roles, (r) => r.scopes ?? []),
+        filter: scopeFilter,
         cell: (r) => (
           <PermissionPreview
             groups={groups}
@@ -429,7 +463,7 @@ function RoleTable({
         ),
       },
     ],
-    [onEdit, onDelete, canWrite, locked, roles, groups],
+    [onEdit, onDelete, canWrite, locked, scopeFilter, groups],
   );
 
   return (
@@ -440,7 +474,11 @@ function RoleTable({
       getRowKey={(r) => r.id}
       noun="roles"
       searchPlaceholder="Search roles or scopes…"
-      searchFn={roleMatches}
+      searchQuery={search}
+      onSearchChange={changeSearch}
+      pagination={
+        roles.length > 50 ? { pageSizeOptions: [25, 50, 100], defaultPageSize: 50 } : undefined
+      }
       defaultSortId="role"
       defaultSortDir="asc"
       emptyMessage="No roles yet."

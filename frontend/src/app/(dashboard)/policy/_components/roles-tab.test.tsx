@@ -132,7 +132,7 @@ describe('RolesTab managed in git', () => {
 describe('RolesTab without the scope vocabulary', () => {
   const vocabError = 'You do not have access to the scope vocabulary.';
 
-  it('lists roles without an error and limits the editor to the role scopes', () => {
+  it('keeps roles visible and limits the editor when the vocabulary is unavailable', () => {
     renderWithProviders(
       <RolesTab
         initialRoles={ROLES}
@@ -142,7 +142,8 @@ describe('RolesTab without the scope vocabulary', () => {
       />,
       { scopes: ['platform:roles:read', 'platform:roles:write'] },
     );
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(vocabError)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create role' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Edit role' }));
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
     const dialog = screen.getByRole('dialog');
@@ -179,4 +180,45 @@ describe('Role summaries', () => {
       expect(screen.getAllByText(description)).toHaveLength(2);
     },
   );
+});
+
+it('shows one recovery state on a failed role request', () => {
+  renderWithProviders(
+    <RolesTab initialRoles={[]} availableScopes={[]} initialError="Could not load roles." />,
+  );
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+  expect(screen.queryByText(/No roles yet|Create role/)).toBeNull();
+});
+
+it('keeps the action label search when switching role views', () => {
+  renderWithProviders(
+    <RolesTab
+      initialRoles={[
+        ...ROLES,
+        { ...ROLES[1]!, id: 'observer', role: 'observer', scopes: ['agents:runs:bot:read'] },
+      ]}
+      availableScopes={[]}
+      initialError={null}
+    />,
+  );
+  fireEvent.change(screen.getByPlaceholderText('Search roles or scopes…'), {
+    target: { value: 'Read runs' },
+  });
+  expect(screen.getByText('observer')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+  expect(screen.getByPlaceholderText('Search roles or scopes…')).toHaveValue('Read runs');
+  expect(screen.getByText('observer')).toBeVisible();
+  expect(screen.queryByText('platform-admin')).toBeNull();
+});
+
+it('retains the scope filter in cards and lets the reviewer clear it', async () => {
+  renderRoles(['platform:roles:read']);
+  fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'agents:types:read' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Card view' }));
+  expect(screen.queryByText('platform-admin')).toBeNull();
+  expect(screen.getByText('engineer')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear scope filter' }));
+  expect(screen.getByText('platform-admin')).toBeVisible();
 });

@@ -177,3 +177,39 @@ describe('updatePATScopesInIdentity', () => {
     });
   });
 });
+
+describe('grant attribution', () => {
+  const ids = Array.from({ length: 101 }, (_, i) => 'id-' + i);
+  it.each([false, true])(
+    'deduplicates key lookups and propagates later errors (failure %s)',
+    async (failed) => {
+      const { fetchPATAttribution } = await import('./tokens-server');
+      const batches: string[][] = [];
+      server.use(
+        http.get(API_URL + '/identity/tokens/attribution', ({ request }) => {
+          const batch = new URL(request.url).searchParams.get('ids')!.split(',');
+          batches.push(batch);
+          if (failed && batches.length === 2) return new HttpResponse(null, { status: 403 });
+          return HttpResponse.json({
+            attribution: Object.fromEntries(batch.map((id) => [id, { pat_name: id }])),
+          });
+        }),
+      );
+      const result = await fetchPATAttribution('caller', [...ids, ids[0]!]);
+      expect(batches).toEqual([ids.slice(0, 100), ids.slice(100)]);
+      if (failed) expect(result).toMatchObject({ ok: false, status: 403 });
+      else expect(result.ok && Object.keys(result.attribution)).toEqual(ids);
+    },
+  );
+  it('resolves a directory recipient beyond the first 100 IDs', async () => {
+    const { fetchUsersByIDs } = await import('./tokens-server');
+    server.use(
+      http.get(API_URL + '/identity/users', ({ request }) => {
+        const batch = new URL(request.url).searchParams.get('ids')!.split(',');
+        if (batch.length > 100) return new HttpResponse(null, { status: 400 });
+        return HttpResponse.json({ users: batch.map(user) });
+      }),
+    );
+    expect(await fetchUsersByIDs('caller', ids)).toEqual({ ok: true, users: ids.map(user) });
+  });
+});

@@ -3,14 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TooltipProvider } from '@runkora/hades';
 
 const createGrantAction = vi.fn();
+const searchUsersAction = vi.fn();
 
 vi.mock('../_actions/grants', () => ({
   createGrantAction: (...args: unknown[]) => createGrantAction(...args),
-  searchUsersAction: () =>
-    Promise.resolve({
-      ok: true,
-      data: [{ id: 'usr_1', email: 'maya@example.com', display_name: 'Maya Chen' }],
-    }),
+  searchUsersAction: (...args: unknown[]) => searchUsersAction(...args),
 }));
 
 import { GrantWizard } from './grant-wizard';
@@ -48,13 +45,53 @@ async function toReview() {
 }
 
 describe('GrantWizard', () => {
-  beforeEach(() => createGrantAction.mockReset());
+  beforeEach(() => {
+    createGrantAction.mockReset();
+    searchUsersAction.mockReset().mockResolvedValue({
+      ok: true,
+      data: [{ id: 'usr_1', email: 'maya@example.com', display_name: 'Maya Chen' }],
+    });
+  });
+
+  it('keeps the selected person visible outside filtered results until changed', async () => {
+    renderWizard();
+    await pickUser();
+    searchUsersAction.mockResolvedValue({
+      ok: true,
+      data: [{ id: 'usr_2', email: 'dev@example.com', display_name: 'Dev Operator' }],
+    });
+    fireEvent.change(screen.getByPlaceholderText('Search people…'), { target: { value: 'dev' } });
+    const other = await screen.findByRole('radio', { name: /Dev Operator/ });
+    expect(other).not.toBeChecked();
+    expect(screen.queryByRole('radio', { name: /Maya Chen/ })).toBeNull();
+    expect(screen.getByText('Maya Chen')).toBeVisible();
+    expect(screen.getByText('maya@example.com')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+    fireEvent.click(other);
+    next();
+    pickScope();
+    next();
+    expect(screen.getByText('dev@example.com')).toBeVisible();
+    expect(screen.queryByText('Maya Chen')).toBeNull();
+  });
+
+  it('clears the choice if directory access is lost and explains the restriction', async () => {
+    renderWizard();
+    await pickUser();
+    searchUsersAction.mockResolvedValue({ ok: false, status: 403, message: 'Forbidden' });
+    fireEvent.change(screen.getByPlaceholderText('Search people…'), { target: { value: 'dev' } });
+    expect(await screen.findByText(/need directory access/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByText('Maya Chen')).toBeNull();
+    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+  });
 
   it('offers no principal type and holds Continue until a user is chosen', async () => {
     renderWizard();
     expect(screen.queryByRole('radio', { name: /agent|trigger|service|pat/i })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
     await pickUser();
     expect(screen.getByRole('button', { name: /continue/i })).toBeEnabled();
@@ -123,7 +160,7 @@ describe('GrantWizard', () => {
     fireEvent.click(createButton());
     fireEvent.click(await screen.findByRole('button', { name: /create another/i }));
 
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
     await pickUser();
     next();
     expect(
@@ -140,7 +177,7 @@ describe('GrantWizard', () => {
     await toReview();
     first.unmount();
     renderWizard();
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
   });
 
   describe('hint banner', () => {
@@ -149,7 +186,7 @@ describe('GrantWizard', () => {
 
     it('shows the user hint until a user is chosen', async () => {
       renderWizard();
-      expect(banner()).toHaveTextContent('Choose a user before you continue.');
+      expect(banner()).toHaveTextContent('Choose a person before you continue.');
       await pickUser();
       expect(banner()).toBeNull();
     });

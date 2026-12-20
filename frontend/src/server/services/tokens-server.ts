@@ -104,18 +104,28 @@ export async function updatePATScopesInIdentity(
   }
 }
 
+// Both identity lookups accept up to 100 distinct IDs per request.
+function* idBatches(ids: string[]) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  for (let start = 0; start < unique.length; start += 100) {
+    yield encodeURIComponent(unique.slice(start, start + 100).join(','));
+  }
+}
+
 export async function fetchPATAttribution(
   accessToken: string,
   patIds: string[],
 ): Promise<GetPATAttributionResult> {
-  if (patIds.length === 0) return { ok: true, attribution: {} };
+  const attribution: Record<string, PATGrantAttribution> = {};
   try {
-    const ids = patIds.join(',');
-    const data = await koraClient.get<PATAttributionResponse>(
-      `/identity/tokens/attribution?ids=${encodeURIComponent(ids)}`,
-      { Authorization: `Bearer ${accessToken}` },
-    );
-    return { ok: true, attribution: data?.attribution ?? {} };
+    for (const batch of idBatches(patIds)) {
+      const data = await koraClient.get<PATAttributionResponse>(
+        `/identity/tokens/attribution?ids=${batch}`,
+        { Authorization: `Bearer ${accessToken}` },
+      );
+      Object.assign(attribution, data?.attribution);
+    }
+    return { ok: true, attribution };
   } catch (err) {
     return fromApiError(err);
   }
@@ -137,14 +147,16 @@ export async function fetchUsersByIDs(
   accessToken: string,
   userIds: string[],
 ): Promise<GetUsersResult> {
-  if (userIds.length === 0) return { ok: true, users: [] };
+  const users: PATAttributionEntry[] = [];
   try {
-    const ids = userIds.join(',');
-    const data = await koraClient.get<IdentityUsersResponse>(
-      `/identity/users?ids=${encodeURIComponent(ids)}&limit=100`,
-      { Authorization: `Bearer ${accessToken}` },
-    );
-    return { ok: true, users: data?.users ?? [] };
+    for (const batch of idBatches(userIds)) {
+      const data = await koraClient.get<IdentityUsersResponse>(
+        `/identity/users?ids=${batch}&limit=100`,
+        { Authorization: `Bearer ${accessToken}` },
+      );
+      users.push(...(data?.users ?? []));
+    }
+    return { ok: true, users };
   } catch (err) {
     return fromApiError(err);
   }
