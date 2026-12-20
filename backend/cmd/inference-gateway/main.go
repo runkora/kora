@@ -146,6 +146,10 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 
 	conns, infos := providers.Load(ctx)
 	router := inferencegw.NewRoutingEngine(conns, infos, prices.Record)
+	source := inferencegw.NewLiteLLMPricingSource(igc.Current.Pricing.SourceURL)
+	if err = router.ConfigureMetadata(igc.Current.Catalog.ModelLimits, source); err != nil {
+		return nil, nil, fmt.Errorf("configure model metadata: %w", err)
+	}
 	go func() {
 		if _, discoverErr := router.ListModels(ctx); discoverErr != nil {
 			logger.Warn(ctx, "provider model discovery failed", logging.Field{Key: "error", Value: discoverErr.Error()})
@@ -182,7 +186,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	register := initScopeRegistration(logger, selfToken, router, catalog.SyncForScopeRegistration)
 
 	pricingSyncWorker := inferencegw.NewPricingSyncWorker(
-		inferencegw.NewLiteLLMPricingSource(igc.Current.Pricing.SourceURL),
+		source,
 		pricingCatalogRepo,
 		igc.Current.Pricing.SyncInterval(),
 		logger,

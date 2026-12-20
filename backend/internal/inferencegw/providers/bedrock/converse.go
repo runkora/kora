@@ -323,9 +323,8 @@ func (s *converseState) chunk(event types.ConverseStreamOutput) *openai.ChatComp
 func converseLimit(id string, limit int64) int64 {
 	// Nova v1 rejects larger upper bounds, including Claude Code's
 	// default 32K. Never raise a smaller caller limit.
-	switch stripRegionPrefix(id) {
-	case "amazon.nova-micro-v1:0", "amazon.nova-lite-v1:0", "amazon.nova-pro-v1:0":
-		limit = min(limit, 10000)
+	if maxOutput := novaLimits(id).Output; maxOutput > 0 {
+		limit = min(limit, maxOutput)
 	}
 	return limit
 }

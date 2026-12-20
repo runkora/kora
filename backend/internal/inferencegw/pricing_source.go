@@ -56,8 +56,9 @@ type PricingSource interface {
 // model_prices_and_context_window.json file. It converts per-token costs to
 // per-million-token costs and maps LiteLLM provider names to kora ProviderNames.
 type LiteLLMPricingSource struct {
-	url    string
-	client *http.Client
+	metadata *modelMetadata
+	url      string
+	client   *http.Client
 }
 
 // NewLiteLLMPricingSource returns a LiteLLMPricingSource using the given URL.
@@ -365,6 +366,9 @@ func (s *LiteLLMPricingSource) Fetch(ctx context.Context) ([]ModelPriceEntry, er
 		return nil, fmt.Errorf("litellm pricing source decode: %w", err)
 	}
 
+	if s.metadata != nil {
+		s.metadata.refresh(raw, time.Now().UTC())
+	}
 	const perTokenToPerMillion = 1_000_000
 	entries := make([]ModelPriceEntry, 0, len(raw))
 	for key, v := range raw {
