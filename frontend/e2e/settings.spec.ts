@@ -246,7 +246,7 @@ for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await session(page, ['platform:roles:read']);
     await page.goto('/policy/roles');
-    const trigger = page.getByRole('button', { name: 'Inspect release-engineer' });
+    const trigger = page.getByRole('button', { name: 'Inspect release-engineer, 1 scope' });
     await trigger.click();
     const panel = page.getByRole('dialog', { name: 'Permissions for release-engineer' });
     const row = panel.getByRole('button', { name: 'Agents 1 scope' });

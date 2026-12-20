@@ -18,7 +18,7 @@ describe('PermissionPreview', () => {
       />,
     );
     expect(screen.getByText('View agent (1) · Read runs (1)')).toBeVisible();
-    const trigger = screen.getByRole('button', { name: 'Inspect Operations' });
+    const trigger = screen.getByRole('button', { name: 'Inspect Operations, 2 scopes' });
     expect(trigger).toHaveTextContent('2 scopes');
     fireEvent.click(trigger);
     const panel = within(screen.getByRole('dialog', { name: 'Permissions for Operations' }));
@@ -44,7 +44,9 @@ describe('PermissionPreview', () => {
     renderWithProviders(<PermissionPreview name="Support" groups={groups} scopes={scopes} />);
     expect(screen.getByText('All triggers')).toBeVisible();
     expect(screen.queryByText('Agents')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Inspect Support' })).toHaveTextContent('1 scope');
+    expect(screen.getByRole('button', { name: 'Inspect Support, 1 scope' })).toHaveTextContent(
+      '1 scope',
+    );
   });
 
   it('uses the builder’s integration ownership and disambiguates equal display names', () => {
@@ -69,6 +71,8 @@ describe('PermissionPreview', () => {
     renderWithProviders(<PermissionPreview name="Support" groups={groups} scopes={scopes} />);
     expect(screen.getByText('Integrations')).toBeVisible();
     expect(screen.getByText('GitHub · Engineering (team)')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Inspect Support' })).toHaveTextContent('2 scopes');
+    expect(screen.getByRole('button', { name: 'Inspect Support, 2 scopes' })).toHaveTextContent(
+      '2 scopes',
+    );
   });
 });

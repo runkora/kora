@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -32,6 +33,9 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Description != nil {
+		*req.Description = trimRoleDescription(*req.Description)
+	}
 	if apiErr := validateRoleWrite(req); apiErr != nil {
 		platformapi.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
@@ -88,13 +92,25 @@ func validateRoleWrite(req upsertRoleRequest) *platformapi.APIError {
 	if req.ExpectedDescription != nil && !editing {
 		return platformapi.ValidationError(platformapi.ErrCodeInvalidField, "expected_description requires expected_id and expected_scopes.", nil)
 	}
-	// Pruning a deleted model can leave an existing role empty. A conditional
-	// description edit may retain that empty selection, never create or clear it.
-	keepEmpty := editing && len(req.ExpectedScopes) == 0 && req.Scopes != nil && req.Description != nil && req.ExpectedDescription != nil && req.Budget == nil
-	return validateRole(req.Role, req.Scopes, req.Description, keepEmpty)
+	return validateRole(req.Role, req.Scopes, req.Description, req.keepsEmptyRole())
 }
 
-// validateRole checks every role write and trims the optional description.
+// Pruning a deleted model can leave a role empty. A conditional description
+// edit can retain the empty selection without granting new access.
+func (req upsertRoleRequest) keepsEmptyRole() bool {
+	return req.ExpectedID != "" && req.ExpectedScopes != nil && len(req.ExpectedScopes) == 0 &&
+		req.Scopes != nil && len(req.Scopes) == 0 && req.Description != nil && req.ExpectedDescription != nil && req.Budget == nil
+}
+
+const maxRoleDescriptionLength = 500
+
+// Match the console's String.trim so its write confirmation compares like for like.
+func trimRoleDescription(text string) string {
+	return strings.TrimFunc(text, func(r rune) bool {
+		return r == '\ufeff' || (r != '\u0085' && unicode.IsSpace(r))
+	})
+}
+
 func validateRole(role string, scopes []string, description *string, keepEmpty bool) *platformapi.APIError {
 	if role == "" || (len(scopes) == 0 && !keepEmpty) {
 		return platformapi.ValidationError(platformapi.ErrCodeMissingField, "role and scopes are required", nil)
@@ -103,14 +119,10 @@ func validateRole(role string, scopes []string, description *string, keepEmpty b
 		return platformapi.ValidationError(platformapi.ErrCodeInvalidField, "role name must not exceed 255 characters", nil)
 	}
 	if description != nil {
-		// Match the console's String.trim so its write confirmation compares like for like.
-		*description = strings.TrimFunc(*description, func(r rune) bool {
-			return r == '\ufeff' || (r != '\u0085' && unicode.IsSpace(r))
-		})
-		if utf8.RuneCountInString(*description) > 500 || strings.IndexFunc(*description, func(r rune) bool {
+		if utf8.RuneCountInString(*description) > maxRoleDescriptionLength || strings.IndexFunc(*description, func(r rune) bool {
 			return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
 		}) >= 0 {
-			return platformapi.ValidationError(platformapi.ErrCodeInvalidField, "Use a single line of up to 500 characters without control characters for the role description.", nil)
+			return platformapi.ValidationError(platformapi.ErrCodeInvalidField, fmt.Sprintf("Use a single line of up to %d characters without control characters for the role description.", maxRoleDescriptionLength), nil)
 		}
 	}
 	return nil

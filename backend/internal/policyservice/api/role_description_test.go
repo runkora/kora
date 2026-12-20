@@ -27,7 +27,7 @@ func (r *roleDescriptionRepo) Upsert(_ context.Context, _ *roles.RoleEntry, cond
 
 func TestRoleDescription(t *testing.T) {
 	system := &token.PlatformClaims{Kora: token.KoraClaims{PrincipalType: token.PrincipalTypeSystem}}
-	limit := strings.Repeat("🌱", 500)
+	limit := strings.Repeat("🌱", maxRoleDescriptionLength)
 	for _, tt := range []struct {
 		name        string
 		description *string

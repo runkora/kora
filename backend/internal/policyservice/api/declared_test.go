@@ -106,7 +106,7 @@ func TestRoleApplier_Refusals(t *testing.T) {
 		outcome string
 		message string
 	}{
-		{"long description", map[string]any{"description": strings.Repeat("a", 501), "scopes": []string{"agents:runs:read"}}, declarative.OutcomeInvalid, ""},
+		{"long description", map[string]any{"description": strings.Repeat("a", maxRoleDescriptionLength+1), "scopes": []string{"agents:runs:read"}}, declarative.OutcomeInvalid, ""},
 		{"reserved role", map[string]any{"role": "platform-admin", "scopes": []string{"agents:runs:read"}}, declarative.OutcomeInvalid, ""},
 		{"no scopes", map[string]any{"scopes": []string{}}, declarative.OutcomeInvalid, ""},
 		{"zero budget", map[string]any{"scopes": []string{"agents:runs:read"}, "budget": map[string]any{"limitUSD": 0}}, declarative.OutcomeInvalid, ""},

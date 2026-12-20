@@ -119,8 +119,7 @@ export function PermissionPreview({
             <Button
               variant="ghost"
               size="sm"
-              aria-label={'Inspect ' + name}
-              aria-description={countScopes(scopes.length)}
+              aria-label={'Inspect ' + name + ', ' + countScopes(scopes.length)}
               onClick={(e) => e.stopPropagation()}
             >
               {countScopes(scopes.length)}

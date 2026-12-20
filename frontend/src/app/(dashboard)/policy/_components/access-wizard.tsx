@@ -85,7 +85,9 @@ export function AccessWizard({
   // Policy may have pruned the last scope when a model was deleted.
   const keepEmpty = !grant && editing && !initialScopes.length && detailsChanged;
   const scopeHint = outside.length
-    ? 'You can only assign permissions you hold. Remove the unavailable selections or ask another administrator.'
+    ? !grant && editing && detailsChanged && !scopesChanged
+      ? 'Saving a description checks every permission on the role. Ask an administrator who holds them all to update it.'
+      : 'You can only assign permissions you hold. Remove the unavailable selections or ask another administrator.'
     : !scopes.length && !keepEmpty
       ? 'Choose at least one permission before you continue.'
       : editing && !detailsChanged && !scopesChanged

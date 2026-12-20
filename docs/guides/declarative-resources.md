@@ -280,11 +280,14 @@ metadata:
   name: reviewers
 spec:
   role: Reviewers
+  description: For maintainers who run the code review agent.
   scopes:
     - agents:runs:code-reviewer:read
     - agents:runs:code-reviewer:write
   budget: { limitUSD: 200, resetCadence: monthly }
 ```
+
+Use the optional `spec.description` to explain who should receive the role. Settings shows this text alongside the permission groups. It can contain up to 500 characters on one line and has no effect on access.
 
 `budget` gives each holder the limit, or one shared limit with `pooled: true`. A role in a tenant namespace cannot hold `platform:` scopes. Declare such a role in the system namespace and set `spec.tenant` to the tenant's name. See [Policy and roles](policy-and-roles.md) for scopes.
 

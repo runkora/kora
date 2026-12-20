@@ -11,7 +11,7 @@ vi.mock('../_actions/roles', () => ({
 }));
 
 import type { RoleEntry } from '../_types';
-import { RoleWizard } from './role-wizard';
+import { MAX_ROLE_DESCRIPTION_LENGTH, RoleWizard } from './role-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 
@@ -74,14 +74,18 @@ describe('RoleWizard', () => {
     budget: { limit_usd: 25, reset_cadence: 'monthly' },
   };
 
-  it('accepts 500 Unicode code points, trims and resets the description after creation', async () => {
+  it('accepts Unicode code points up to the limit, trims and resets the description after creation', async () => {
     createRoleAction.mockResolvedValue({ ok: true });
     renderWizard();
     fillName();
-    const description = '🪐'.repeat(500);
+    const description = '🪐'.repeat(MAX_ROLE_DESCRIPTION_LENGTH);
     fillDescription(description + 'a');
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
-    expect(screen.getByText(/500 characters or fewer/)).toBeVisible();
+    expect(
+      screen.getByText(
+        `Use ${MAX_ROLE_DESCRIPTION_LENGTH} characters or fewer for the description.`,
+      ),
+    ).toBeVisible();
     fillDescription('first\u2028second');
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
     expect(screen.getByText(/single line/)).toBeVisible();
@@ -161,7 +165,7 @@ describe('RoleWizard', () => {
     fillDescription('New');
     next();
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
-    expect(screen.getByText(/You can only assign/)).toBeVisible();
+    expect(screen.getByText(/Saving a description checks every permission/)).toBeVisible();
     expect(upsertRoleAction).not.toHaveBeenCalled();
   });
 

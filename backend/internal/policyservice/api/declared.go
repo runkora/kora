@@ -43,7 +43,7 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 	if err := json.Unmarshal(item.Spec, &spec); err != nil {
 		return invalidRole("spec is not a PolicyRole spec"), nil
 	}
-	entry := roles.RoleEntry{TenantID: item.TenantID, Role: spec.Role, Description: spec.Description, Scopes: spec.Scopes, ResourceName: item.Name, ResourceUID: item.UID, Repository: item.Repository}
+	entry := roles.RoleEntry{TenantID: item.TenantID, Role: spec.Role, Description: trimRoleDescription(spec.Description), Scopes: spec.Scopes, ResourceName: item.Name, ResourceUID: item.UID, Repository: item.Repository}
 	if entry.Role == "" {
 		entry.Role = item.Name
 	}

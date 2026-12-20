@@ -190,7 +190,7 @@ describe('Grant summaries', () => {
       );
       if (view === 'list') fireEvent.click(screen.getByRole('button', { name: 'List view' }));
       expect(screen.getByText('Maya Chen · maya@example.test')).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Inspect release-monitor' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Inspect release-monitor, 1 scope' }));
       expect(await screen.findByRole('searchbox', { name: 'Search scopes' })).toBeVisible();
       expect(screen.queryByText('Principal ID')).toBeNull();
     },

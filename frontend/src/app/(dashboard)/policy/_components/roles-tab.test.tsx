@@ -174,7 +174,7 @@ describe('Role summaries', () => {
       });
       expect(screen.queryByText('platform-admin')).toBeNull();
       expect(screen.getByText(description)).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Inspect engineer' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Inspect engineer, 1 scope' }));
       expect(await screen.findByRole('searchbox', { name: 'Search scopes' })).toBeVisible();
       expect(screen.getAllByText(description)).toHaveLength(2);
     },

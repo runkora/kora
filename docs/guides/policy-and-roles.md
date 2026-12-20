@@ -137,7 +137,7 @@ These scopes administer the tenant or confer authority beyond the holder. Keep t
 
 ## Managing Roles
 
-Role management needs `platform:roles:write`. A caller can only put scopes it holds into a role.
+Role management needs `platform:roles:write`. Saving a role checks the entire scope list, even when only the description changes. If you lack a scope, ask an administrator who holds all the role’s scopes to update the description.
 
 In **Settings → Roles** and **Settings → Direct grants**, select a scope count to inspect the assigned permissions. Expand a group or search for an exact scope name. The groups and action labels match the API key builder. Counts cover the scopes stored on that assignment. Check access shows how policy evaluates a request.
 

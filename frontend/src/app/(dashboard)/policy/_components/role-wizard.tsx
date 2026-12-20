@@ -7,6 +7,8 @@ import { createRoleAction, upsertRoleAction } from '../_actions/roles';
 import type { RoleEntry } from '../_types';
 import { AccessWizard, type AccessWizardProps } from './access-wizard';
 
+export const MAX_ROLE_DESCRIPTION_LENGTH = 500;
+
 interface Props extends AccessWizardProps {
   existingRoleNames: string[];
   role?: RoleEntry;
@@ -21,8 +23,8 @@ export function RoleWizard({ role, existingRoleNames, ...props }: Props) {
   const changed = description !== original;
   const descriptionError = /[\p{Cc}\p{Zl}\p{Zp}]/u.test(description)
     ? 'Keep the description on a single line without control characters.'
-    : [...description].length > 500
-      ? 'Use 500 characters or fewer for the description.'
+    : [...description].length > MAX_ROLE_DESCRIPTION_LENGTH
+      ? `Use ${MAX_ROLE_DESCRIPTION_LENGTH} characters or fewer for the description.`
       : undefined;
   const hint = !name
     ? 'Name the role before you continue.'
