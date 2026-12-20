@@ -50,10 +50,10 @@ A reviewer can inspect all scopes from a single row in the roles, grants and My 
 
 Members can create, review, change permissions on and revoke their own keys from Settings → Personal → API keys. Profile no longer lists or loads keys. The creation flow starts with no permissions selected and reveals the secret once. A member following setup guidance can return to the same console location. Existing key bookmarks still work. Inference history remains available for each key in Model Gateway.
 
-### Personal settings review · 19 December
+## Personal settings
 
 A member can check which identity and organisation they are using, switch among eligible organisations, change console defaults, connect an external identity, inspect permissions and manage personal API keys. Give each task its own Personal entry. Keep sign-in details read-only. An account link explains how events are attributed. A role or direct grant explains access. An account link alone grants no platform scopes.
 
-Show permissions in everyday language and offer the underlying scopes grouped by source. Distinguish narrower grants, absent scopes and unavailable data. Use only the person's own access. Keep specific decisions in the resource and administrative diagnostics. Retain deep links, including sign-ins already underway. Defer sessions, notifications and organisation administration.
+Show permissions in everyday language and offer the underlying scopes grouped by source. Distinguish narrower grants, absent scopes and unavailable data. Use only the person's own access. Keep specific decisions in the resource and administrative diagnostics. Retain deep links, including sign-ins already underway.
 
-Test on desktop and phone with a member and administrator, multiple organisations, empty data, a permission lookup failure and a failed save. Resetting layouts must preserve favourites. The preferred landing page must never override a deep link or open an unavailable destination.
+Members and administrators must be able to distinguish an empty result from a failed permission lookup and retry a failed save. Resetting layouts must preserve favourites. The preferred landing page must never override a deep link or open an unavailable destination.
