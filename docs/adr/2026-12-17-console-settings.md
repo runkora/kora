@@ -76,8 +76,8 @@ Extend the existing [preferences document](2026-05-08-user-app-preferences.md) f
 
 ### Shared select controls · 19 December 2026
 
-**Context and options.** The browser owns the open panel of a native select. Styling the closed control leaves search and selection feedback inconsistent. A separate picker in each feature duplicates keyboard, focus and layout behaviour. The approved Preferences study established two trigger treatments and a common panel.
+**Context and options.** The browser owns the open panel of a native select. Styling the closed control leaves search and selection feedback inconsistent. A separate picker in each feature duplicates keyboard, focus and layout behaviour.
 
-**Decision.** Promote the study into a controlled Hades Select. The feature provides value, label, optional grouping and descriptions. Hades owns the anchored panel, filtering, focus and selection. A labelled current value uses the borderless treatment. Standalone fields use soft fill. Reuse those surfaces for specialised choice lists while preserving sentence tokens, action menus, free text suggestions, multi-selects and table pickers. Keep the existing native export for consumers that require browser-native form semantics.
+**Decision.** Use a controlled Hades Select with a shared panel and two trigger styles. The feature provides value, label, optional grouping and descriptions. Hades owns the anchored panel, filtering, focus and selection. A labelled current value uses the borderless treatment. Standalone fields use soft fill. Reuse those surfaces for specialised choice lists while preserving sentence tokens, action menus, free text suggestions, multi-selects and table pickers. Keep the existing native export for consumers that require browser-native form semantics.
 
 **Consequences.** Tests exercise the visible trigger and options. The application continues to own the allowed choices and every write. This changes presentation only. Agent identity, policy checks and credential handling remain unchanged.

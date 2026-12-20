@@ -58,6 +58,6 @@ Show permissions in everyday language and offer the underlying scopes grouped by
 
 Members and administrators must be able to distinguish an empty result from a failed permission lookup and retry a failed save. Resetting layouts must preserve favourites. The preferred landing page must never override a deep link or open an unavailable destination.
 
-### Shared selects · 19 December 2026
+## Shared select controls
 
 A person changing a preference, filtering runs or completing a wizard should recognise the same choice and selection behaviour throughout the console. A labelled row with a current value can use a borderless trigger. A field in a form, a standalone filter or a stacked phone layout needs a soft fill. A menu must distinguish the current choice from the option being explored, support keyboard dismissal without a write, and keep long lists searchable. Preserve the available options, groups, permissions and stored values, including empty values that clear filters.
