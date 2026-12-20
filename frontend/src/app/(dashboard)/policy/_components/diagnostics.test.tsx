@@ -88,7 +88,7 @@ it('combines method and scope selections with the compact route search', async (
   renderWithProviders(<RoutesTab initialRegistrations={ROUTE_REGISTRATIONS} initialError={null} />);
   fireEvent.click(screen.getByRole('button', { name: 'Filter and sort routes' }));
   fireEvent.click(await screen.findByRole('checkbox', { name: 'POST' }));
-  fireEvent.change(screen.getByLabelText('Search required scopes'), {
+  fireEvent.change(screen.getByLabelText('Search route requirements'), {
     target: { value: 'agents:write' },
   });
   fireEvent.click(screen.getByRole('checkbox', { name: 'agents:write' }));
@@ -97,4 +97,41 @@ it('combines method and scope selections with the compact route search', async (
   expect(row.getByText('/v1/agents')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters (2)' }));
   expect(screen.getAllByRole('cell').length).toBeGreaterThan(1);
+});
+
+it('only labels a blank scope as authenticated when the route registration says so', () => {
+  const identity = ROUTE_REGISTRATIONS[0]!;
+  renderWithProviders(
+    <RoutesTab
+      initialRegistrations={[
+        {
+          ...identity,
+          routes: [
+            ...identity.routes,
+            { path_prefix: '/unknown', method: 'GET', required_scope: '' },
+          ],
+        },
+      ]}
+      initialError={null}
+    />,
+  );
+  expect(screen.getByText('Authentication required')).toBeVisible();
+  expect(screen.getByText('Unknown requirement')).toBeVisible();
+  expect(screen.getByText('/api/v1/identity/users')).toBeVisible();
+  fireEvent.change(screen.getByPlaceholderText('Search routes…'), {
+    target: { value: 'authentication' },
+  });
+  expect(screen.getByText('/api/v1/identity/tokens')).toBeVisible();
+  expect(screen.queryByText('/unknown')).toBeNull();
+  expect(screen.queryByText('/api/v1/identity/users')).toBeNull();
+});
+
+it('can filter by authentication at phone width', async () => {
+  usePhoneWidth();
+  renderWithProviders(<RoutesTab initialRegistrations={ROUTE_REGISTRATIONS} initialError={null} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Filter and sort routes' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Authentication required' }));
+  const row = within(screen.getByRole('cell'));
+  expect(row.getByText('Authentication required')).toBeVisible();
+  expect(row.getByText('/api/v1/identity/tokens')).toBeVisible();
 });
