@@ -19,7 +19,7 @@ import { policyParameters, withPolicy } from './policy-story-setup';
 const meta: Meta<typeof GrantsTab> = {
   title: 'Pages/Policy/Grants',
   component: GrantsTab,
-  parameters: policyParameters('/policy/grants'),
+  parameters: { ...policyParameters('/policy/grants') },
   decorators: withPolicy(),
   args: {
     initialGrants: GRANTS,

@@ -1,4 +1,4 @@
-// Stands in for policy/_actions/grants.ts in Storybook. The real module is a server action file
+// Stands in for role and grant actions in Storybook. The real module is a server action file
 // whose import chain reaches `server-only`, which throws when bundled for the browser.
 type Result<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
 
@@ -31,3 +31,8 @@ export async function searchUsersAction(): Promise<
     ],
   };
 }
+
+export const createRoleAction = createGrantAction;
+export const upsertRoleAction = updateGrantScopesAction;
+export const deleteRoleAction = deleteGrantAction;
+export const updateRoleBudgetAction = updateGrantBudgetAction;

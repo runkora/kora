@@ -54,25 +54,26 @@ const config: StorybookConfig = {
     const webpack = createRequire(createRequire(import.meta.url).resolve('@storybook/nextjs'))(
       'webpack',
     ) as typeof import('webpack');
-    // The grants and API key server actions reach `server-only`, which throws in the browser bundle.
+    // The grants, roles and API key server actions reach `server-only`, which throws in the browser bundle.
     // Imports are relative (`../_actions/grants`, `../../../policy/_actions/grants`), so match on
     // where the request resolves, not on its text: only the intended modules are replaced.
     const policyGrantsActions = resolve(
       process.cwd(),
       'src/app/(dashboard)/policy/_actions/grants',
     );
+    const roleActions = resolve(process.cwd(), 'src/app/(dashboard)/policy/_actions/roles');
     const tokenActions = resolve(
       process.cwd(),
       'src/app/(dashboard)/settings/api-keys/_actions/tokens',
     );
     webpackConfig.plugins = [
       ...(webpackConfig.plugins ?? []),
-      new webpack.NormalModuleReplacementPlugin(/_actions\/(grants|tokens)$/, (resource) => {
+      new webpack.NormalModuleReplacementPlugin(/_actions\/(grants|roles|tokens)$/, (resource) => {
         const target = resolve(resource.context, resource.request);
         if (target === tokenActions) {
           resource.request = resolve(import.meta.dirname, 'mocks/token-actions.ts');
-        } else if (target === policyGrantsActions) {
-          resource.request = resolve(import.meta.dirname, 'mocks/policy-grants-actions.ts');
+        } else if (target === policyGrantsActions || target === roleActions) {
+          resource.request = resolve(import.meta.dirname, 'mocks/policy-actions.ts');
         }
       }),
     ];

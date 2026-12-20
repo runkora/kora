@@ -227,11 +227,13 @@ export function MyAccess({
           )}
         </Stack>
       ) : (
-        <Tabs defaultValue="permissions">
-          <TabsList>
+        <Tabs defaultValue="permissions" size={compact ? 'compact' : 'default'}>
+          <TabsList style={compact ? { paddingInline: 0 } : undefined}>
             <TabsTrigger value="permissions">Permissions</TabsTrigger>
             <TabsTrigger value="coverage">Coverage</TabsTrigger>
-            <TabsTrigger value="sources">Access sources</TabsTrigger>
+            <TabsTrigger value="sources" aria-label="Access sources">
+              {compact ? 'Sources' : 'Access sources'}
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="permissions">
             <PermissionLibrary

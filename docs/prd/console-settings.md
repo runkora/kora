@@ -2,7 +2,7 @@
 
 **Status:** Implemented
 **Created:** 2026-12-17
-**Last Updated:** 2026-12-19
+**Last Updated:** 2026-12-20
 **Owner:** Console
 **Stakeholders:** Agent builders, tenant administrators, auditors and inference administrators
 
