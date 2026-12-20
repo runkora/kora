@@ -32,7 +32,7 @@ One console shell preserves current session and drawer behaviour. A hard reload 
 
 ### Context
 
-The review calls for the same scope selection and review steps when editing a role or a person's grant. The [authorisation model](2026-04-14-policy-gateway-and-authorisation-model.md) treated scopes as immutable. The existing grant PATCH is authorised for budget administrators only.
+Administrators need to change a person's permissions without losing the grant ID, spend attribution or budget. The [authorisation model](2026-04-14-policy-gateway-and-authorisation-model.md) treated scopes as immutable. The existing grant PATCH is authorised for budget administrators only.
 
 ### Options
 
@@ -42,7 +42,7 @@ The review calls for the same scope selection and review steps when editing a ro
 
 ### Decision
 
-Use the third option for the review branch. Amend the immutability rule only for direct human grants. Register PUT on `/api/v1/policy/grants/{id}/scopes` under `platform:grants:write` at both enforcement layers. Reject delegation, check tenant ownership and stored principal type, then enforce the caller's scope ceiling and the same vocabulary rules as creation. Compare the original scopes under a row lock before updating only the scope array. Commit the existing grant update event with the change and kick bundle compilation. An empty replacement requires explicit revocation through Delete.
+Allow scope changes through a dedicated operation on direct human grants. Register PUT on `/api/v1/policy/grants/{id}/scopes` under `platform:grants:write` at both enforcement layers. Reject delegation, check tenant ownership and stored principal type, then enforce the caller's scope ceiling and the same vocabulary rules as creation. Compare the original scopes under a row lock before updating only the scope array. Commit the existing grant update event with the change and kick bundle compilation. An empty replacement requires explicit revocation through Delete.
 
 ### Consequences
 
