@@ -7,8 +7,8 @@ In runkora, budgets cap what people and agents spend on models. The inference ga
 | Budget | Applies to | Set on |
 | --- | --- | --- |
 | Tenant cap | All spend in the tenant, by every person and agent | The **Tenant Cap** card on the Budgets page |
-| Role budget | Each member of an OIDC role, or one shared pool for all members | The **Role Budgets** tab, or when creating a role |
-| Grant budget | One person, with an optional limit on each run they start | The **Grant Budgets** tab, or when creating a grant |
+| Role budget | Each member of an OIDC role, or one shared pool for all members | **Model Gateway** → **Budgets** → **Role budgets** |
+| Grant budget | One person, with an optional limit on each run they start | **Model Gateway** → **Budgets** → **Grant budgets** |
 | Agent budget | One agent, with an optional limit on each of its runs | The agent's guardrails, when you [create an agent](create-an-agent.md) or on its configuration page |
 
 Every budget that applies is checked on its own. A call is blocked when any one of them is reached. When a person has a grant budget and a role budget for the same period, the higher limit is the one that counts. The tenant cap, a shared pool and a run limit are always checked separately. Role budgets apply to people only. The built-in roles cannot carry a budget.

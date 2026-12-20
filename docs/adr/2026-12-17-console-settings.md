@@ -114,6 +114,8 @@ Keep the optional description on the role mapping. Authors supply it in the cons
 
 Use the API key builder’s permission groups, action labels and counts to summarise assigned scopes. Inspect exact scopes on demand. Keep grants focused on the recipient and permissions.
 
+The console reads roles and grants in batches so search covers every page. Larger tenants can take longer to load.
+
 ### Consequences
 
 Descriptions can become outdated. Administrators can inspect the assigned permissions to check what a role or grant allows. Identity, credential handling and budget ownership stay unchanged.
