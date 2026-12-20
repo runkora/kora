@@ -32,12 +32,12 @@ type PATRepository interface {
 	// within a tenant. IDs not found in the table are simply omitted.
 	GetOwnersByIDs(ctx context.Context, tenantID string, ids []string) (map[string]PATOwnerInfo, error)
 
-	// UpdateScopes replaces the scopes and grant_id on an existing PAT.
-	UpdateScopes(ctx context.Context, tenantID, userID, id string, scopes []string, grantID string) error
+	// UpdateScopes locks the key and checks its revision before calling createGrant.
+	// The caller cleans up any new grant on failure.
+	UpdateScopes(ctx context.Context, tenantID, userID, id, expectedRevision string, scopes []string, createGrant func(context.Context) (string, error)) error
 
-	// Revoke marks a PAT as revoked. Returns ErrPATNotFound if the PAT does not
-	// exist or belongs to a different user (prevents cross-user information leakage).
-	Revoke(ctx context.Context, tenantID, userID, id string, revokedAt time.Time) error
+	// Revoke returns the row locked for revocation so cleanup targets the current grant.
+	Revoke(ctx context.Context, tenantID, userID, id string, revokedAt time.Time) (*PAT, error)
 }
 
 // ─── PostgreSQL implementation ────────────────────────────────────────────────
@@ -172,13 +172,20 @@ func (r *postgresPATRepository) GetOwnersByIDs(ctx context.Context, tenantID str
 	return owners, nil
 }
 
-func (r *postgresPATRepository) UpdateScopes(ctx context.Context, tenantID, userID, id string, scopes []string, grantID string) error {
+func (r *postgresPATRepository) UpdateScopes(ctx context.Context, tenantID, userID, id, expectedRevision string, scopes []string, createGrant func(context.Context) (string, error)) error {
 	scopesJSON, err := json.Marshal(scopes)
 	if err != nil {
 		return fmt.Errorf("marshal scopes: %w", err)
 	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		before, err := r.lockLive(ctx, tenantID, userID, id)
+		if err != nil {
+			return err
+		}
+		if before.revision() != expectedRevision {
+			return ErrPATChanged
+		}
+		grantID, err := createGrant(ctx)
 		if err != nil {
 			return err
 		}
@@ -225,8 +232,9 @@ func (r *postgresPATRepository) lockLive(ctx context.Context, tenantID, userID, 
 	return &p, nil
 }
 
-func (r *postgresPATRepository) Revoke(ctx context.Context, tenantID, userID, id string, revokedAt time.Time) error {
-	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+func (r *postgresPATRepository) Revoke(ctx context.Context, tenantID, userID, id string, revokedAt time.Time) (*PAT, error) {
+	var revoked *PAT
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		pat, err := r.lockLive(ctx, tenantID, userID, id)
 		if err != nil {
 			return err
@@ -235,6 +243,11 @@ func (r *postgresPATRepository) Revoke(ctx context.Context, tenantID, userID, id
 			return fmt.Errorf("revoke PAT: %w", err)
 		}
 		pat.RevokedAt = &revokedAt
+		revoked = pat
 		return events.Publish(ctx, r.pool, patEvent(events.PATRevoked, pat, nil))
 	})
+	if err != nil {
+		return nil, err
+	}
+	return revoked, nil
 }

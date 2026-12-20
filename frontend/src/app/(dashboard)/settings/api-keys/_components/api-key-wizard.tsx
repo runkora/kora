@@ -147,7 +147,7 @@ export function ApiKeyWizard({
     setSubmitError(null);
     try {
       if (editing) {
-        const result = await updateTokenScopes(editing.id, scopes);
+        const result = await updateTokenScopes(editing.id, scopes, editing.revision ?? '');
         if (!result.ok) {
           setSubmitError(result.message);
           return;
@@ -171,7 +171,7 @@ export function ApiKeyWizard({
       // A transport failure reaches here instead of a result; the wizard stays open to retry.
       setSubmitError(
         editing
-          ? 'Could not update permissions. Check your connection and try again.'
+          ? 'Could not confirm which permissions are active. Refresh the page. If you need to remove access immediately, revoke the key.'
           : 'Could not create the key. Check your connection and try again.',
       );
     } finally {

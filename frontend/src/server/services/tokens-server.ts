@@ -92,6 +92,14 @@ export async function updatePATScopesInIdentity(
     });
     return { ok: true };
   } catch (err) {
+    if (!(err instanceof ApiError)) {
+      return {
+        ok: false,
+        status: 502,
+        message:
+          'Could not confirm which permissions are active. Refresh the page. If you need to remove access immediately, revoke the key.',
+      };
+    }
     return fromApiError(err);
   }
 }

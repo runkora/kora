@@ -15,6 +15,7 @@ vi.mock('../_actions/tokens', () => ({
 
 const key: PAT = {
   id: 'key-1',
+  revision: 'v2',
   name: 'laptop-cli',
   created_at: '2026-01-01',
   expires_at: '2099-01-01',
@@ -76,7 +77,7 @@ describe('Personal API keys', () => {
     expect(screen.getByText('After saving')).toBeVisible();
     fireEvent.click(button('Save permissions'));
     await waitFor(() =>
-      expect(updateTokenScopes).toHaveBeenCalledWith(key.id, ['agents:types:read']),
+      expect(updateTokenScopes).toHaveBeenCalledWith(key.id, ['agents:types:read'], key.revision),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByText('Copy this key now.')).toBeNull();

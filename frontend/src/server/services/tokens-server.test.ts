@@ -121,3 +121,34 @@ describe('fetchAllTenantUsers', () => {
     expect(result.ok).toBe(false);
   });
 });
+
+describe('updatePATScopesInIdentity', () => {
+  const request = { scopes: ['agents:read'], expected_revision: 'v1' };
+  const url = API_URL + '/identity/tokens/key/scopes';
+
+  it('sends the original revision and preserves conflict guidance', async () => {
+    const { updatePATScopesInIdentity } = await import('./tokens-server');
+    const message = 'This key changed. Refresh the page.';
+    server.use(
+      http.patch(url, async ({ request: incoming }) => {
+        expect(await incoming.json()).toEqual(request);
+        return HttpResponse.json({ code: 'conflict', message }, { status: 409 });
+      }),
+    );
+    expect(await updatePATScopesInIdentity('token', 'key', request)).toEqual({
+      ok: false,
+      status: 409,
+      message,
+    });
+  });
+
+  it('does not claim success or request a retry on a lost response', async () => {
+    const { updatePATScopesInIdentity } = await import('./tokens-server');
+    server.use(http.patch(url, () => HttpResponse.error()));
+    expect(await updatePATScopesInIdentity('token', 'key', request)).toMatchObject({
+      ok: false,
+      status: 502,
+      message: expect.stringContaining('revoke the key'),
+    });
+  });
+});

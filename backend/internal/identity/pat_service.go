@@ -160,6 +160,7 @@ func (s *Service) ListPATs(ctx context.Context, tenantID, userID string) (*ListP
 			revokedAt = &s
 		}
 		summaries = append(summaries, PATSummary{
+			Revision:  p.revision(),
 			ID:        p.ID,
 			Name:      p.Name,
 			Scopes:    scopes,
@@ -209,49 +210,39 @@ func (s *Service) UpdatePATScopes(ctx context.Context, tenantID, userID, patID s
 		return fmt.Errorf("get PAT: %w", err)
 	}
 
+	if req.ExpectedRevision != nil && *req.ExpectedRevision != pat.revision() {
+		return ErrPATChanged
+	}
 	err = s.validateScopesAgainstUser(ctx, userClaims, req.Scopes)
 	if err != nil {
 		return err
 	}
 
-	// Create new grant first, then persist the PAT update, then remove old grant.
-	// This ordering ensures the PAT is never left without a valid grant:
-	//   - If CreateGrant fails:    old grant still active, no change.
-	//   - If UpdateScopes fails:   new grant is cleaned up, old grant still referenced.
-	//   - If old grant deletion fails: it becomes an inert orphan — the PAT now
-	//     references the new grant so no live token can exercise the old grant.
-	newGrantID, err := s.policyClient.CreateGrant(ctx, tenantID, string(token.PrincipalTypePAT), patID, req.Scopes, nil, false)
-	if err != nil {
-		observability.RecordFailure(span, err, errSpanCreateNewGrantFailed)
-		return fmt.Errorf("create new PAT grant: %w", err)
+	// Policy indexes grants by PAT ID. Only the writer holding the current
+	// revision may publish a replacement, even briefly.
+	var newGrantID string
+	createGrant := func(ctx context.Context) (string, error) {
+		id, createErr := s.policyClient.CreateGrant(ctx, tenantID, string(token.PrincipalTypePAT), patID, req.Scopes, nil, false)
+		if createErr != nil {
+			observability.RecordFailure(span, createErr, errSpanCreateNewGrantFailed)
+			return "", fmt.Errorf("create new PAT grant: %w", createErr)
+		}
+		newGrantID = id
+		return id, nil
 	}
-
-	oldGrantID := pat.GrantID
-
-	if err := s.pats.UpdateScopes(ctx, tenantID, userID, patID, req.Scopes, newGrantID); err != nil {
-		// DB update failed — clean up the new grant; old grant remains active.
-		if delErr := s.policyClient.DeleteGrant(ctx, newGrantID); delErr != nil {
-			span.RecordError(delErr)
-			s.logger.Error(ctx, "PAT scope update failed and new grant cleanup failed",
-				logging.Field{Key: "pat.id", Value: patID},
-				logging.Field{Key: "grant_id", Value: newGrantID},
-				logging.Field{Key: "error", Value: delErr.Error()},
-			)
+	err = s.pats.UpdateScopes(ctx, tenantID, userID, patID, pat.revision(), req.Scopes, createGrant)
+	if err != nil {
+		if newGrantID != "" {
+			if cleanupErr := s.cleanupPATGrant(ctx, patID, newGrantID); cleanupErr != nil {
+				return cleanupErr
+			}
 		}
 		observability.RecordFailure(span, err, ErrPATUpdateFailed)
 		return fmt.Errorf("update PAT scopes: %w", err)
 	}
-
-	// PAT now references newGrantID. Remove the old grant — best-effort; failure
-	// leaves an inert orphan (no live token can exercise it).
-	if oldGrantID != nil {
-		if delErr := s.policyClient.DeleteGrant(ctx, *oldGrantID); delErr != nil && !errors.Is(delErr, policyclient.ErrGrantNotFound) {
-			span.RecordError(delErr)
-			s.logger.Error(ctx, "failed to delete old PAT grant after scope update",
-				logging.Field{Key: "pat.id", Value: patID},
-				logging.Field{Key: "grant_id", Value: *oldGrantID},
-				logging.Field{Key: "error", Value: delErr.Error()},
-			)
+	if pat.GrantID != nil {
+		if err = s.cleanupPATGrant(ctx, patID, *pat.GrantID); err != nil {
+			return err
 		}
 	}
 
@@ -275,14 +266,9 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 	)
 	defer span.End()
 
-	pat, err := s.pats.GetByID(ctx, tenantID, userID, patID)
-	if err != nil {
-		observability.RecordFailure(span, err, ErrPATNotFound)
-		return fmt.Errorf("get PAT for revocation: %w", err)
-	}
-
 	now := time.Now().UTC()
-	if err := s.pats.Revoke(ctx, tenantID, userID, patID, now); err != nil {
+	pat, err := s.pats.Revoke(ctx, tenantID, userID, patID, now)
+	if err != nil {
 		observability.RecordFailure(span, err, ErrPATRevokeFailed)
 		return fmt.Errorf("revoke PAT: %w", err)
 	}
@@ -322,17 +308,9 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 		}
 	}
 
-	// Delete the policy grant. JTI blocklisting is the primary revocation
-	// mechanism (already effective above); grant deletion is a cleanup step
-	// that keeps the policy dashboard accurate.
 	if pat.GrantID != nil {
-		if err := s.policyClient.DeleteGrant(ctx, *pat.GrantID); err != nil && !errors.Is(err, policyclient.ErrGrantNotFound) {
-			s.logger.Error(ctx, "failed to delete PAT grant on revocation",
-				logging.Field{Key: "pat.id", Value: patID},
-				logging.Field{Key: "grant_id", Value: *pat.GrantID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
+		// A revoked key is already blocked. Cleanup can only affect grant visibility.
+		_ = s.cleanupPATGrant(ctx, patID, *pat.GrantID)
 	}
 
 	span.SetStatus(codes.Ok, "PAT revoked")
@@ -341,6 +319,22 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 		logging.Field{Key: "tenant_id", Value: tenantID},
 		logging.Field{Key: "user_id", Value: userID},
 	)
+	return nil
+}
+
+// The policy client bounds the request. Finish cleanup even if the caller
+// disconnects, since a leftover grant can still contribute permissions.
+func (s *Service) cleanupPATGrant(ctx context.Context, patID, grantID string) error {
+	ctx = context.WithoutCancel(ctx)
+	if err := s.policyClient.DeleteGrant(ctx, grantID); err != nil && !errors.Is(err, policyclient.ErrGrantNotFound) {
+		observability.RecordFailure(trace.SpanFromContext(ctx), err, ErrPATGrantCleanup)
+		s.logger.Error(ctx, "failed to clean up PAT grant",
+			logging.Field{Key: "pat.id", Value: patID},
+			logging.Field{Key: "grant_id", Value: grantID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return fmt.Errorf("%w: %w", ErrPATGrantCleanup, err)
+	}
 	return nil
 }
 

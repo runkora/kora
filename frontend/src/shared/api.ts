@@ -106,6 +106,8 @@ export interface ModelsListResponse {
  * Mirrors Go: identity.PATSummary
  */
 export interface PAT {
+  /** Opaque edit revision from Identity. */
+  revision?: string;
   id: string;
   name: string;
   scopes: string[];
@@ -139,6 +141,7 @@ export interface CreatePATResponse {
 
 /** Request body for PATCH /tokens/{id}/scopes. Mirrors Go: identity.UpdatePATScopesRequest */
 export interface UpdatePATScopesRequest {
+  expected_revision: string;
   scopes: string[];
 }
 

@@ -181,6 +181,12 @@ func (c *Controller) handleUpdatePATScopes(w http.ResponseWriter, r *http.Reques
 		case errors.Is(err, ErrPATPrincipalType):
 			api.ErrorResponse(ctx, w, c.logger,
 				api.ForbiddenError(api.ErrCodeForbidden, ErrPATPrincipalType.Error(), nil), nil)
+		case errors.Is(err, ErrPATGrantCleanup):
+			api.ErrorResponse(ctx, w, c.logger,
+				api.InternalError(api.ErrCodeInternalError, "A grant could not be removed. This key may have more permissions than shown. Revoke it and create a new key.", nil), err)
+		case errors.Is(err, ErrPATChanged):
+			api.ErrorResponse(ctx, w, c.logger,
+				api.ConflictError(api.ErrCodeConflict, "This API key changed. Refresh the page and reopen it to review the latest permissions.", nil), nil)
 		case errors.Is(err, ErrPATNotFound):
 			api.ErrorResponse(ctx, w, c.logger,
 				api.NotFoundError(api.ErrCodeResourceNotFound, "PAT not found", nil), nil)

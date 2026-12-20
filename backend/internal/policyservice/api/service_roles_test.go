@@ -61,7 +61,7 @@ func TestReservedRoles_RejectWrites(t *testing.T) {
 		t.Run(role, func(t *testing.T) {
 			t.Parallel()
 			var reserved *ReservedRoleError
-			if _, err := svc.UpsertRole(context.Background(), "acme", role, []string{"agents:types:read"}, nil); !errors.As(err, &reserved) {
+			if _, err := svc.UpsertRole(context.Background(), "acme", role, []string{"agents:types:read"}, nil, roles.WriteCondition{}); !errors.As(err, &reserved) {
 				t.Errorf("UpsertRole(%q) err = %v, want ReservedRoleError", role, err)
 			}
 			if err := svc.DeleteRole(context.Background(), "acme", role); !errors.As(err, &reserved) {

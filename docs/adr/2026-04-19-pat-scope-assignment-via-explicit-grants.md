@@ -258,11 +258,9 @@ The handler first verifies that the PAT identified by `{id}` belongs to the call
 
 Validation is otherwise identical to creation: the new scope set must be a subset of the caller's current effective scopes at update time. The full scope set is replaced (not merged) — the caller must send the complete desired scope list.
 
-The grant is updated via create-new → update-DB → delete-old. This ordering ensures the PAT always references a valid grant: if the DB update fails the new grant is cleaned up and the old grant remains active; if old-grant deletion fails it becomes an inert orphan (no live token references it).
+The console sends the key's listed `revision` as `expected_revision`. Identity locks the key row and checks its revision before publishing a replacement grant. A stale edit receives a conflict. Existing clients may omit the revision. Identity checks the full proposed selection against the caller's current permissions on every edit.
 
-**Scope reduction** (removing scopes the user still holds) is always permitted without re-validation — a user can always narrow a PAT's access.
-
-**Scope addition** is validated: the user must currently hold each scope being added. If a scope was previously held (and thus previously grantable) but the user's role has since been revoked, adding that scope to a PAT will fail at update time with `403 Forbidden`.
+Identity releases the lock after saving the new reference, then removes the previous grant. If saving fails, Identity attempts to remove the replacement. Policy resolves every grant matching the key's principal ID. A failed cleanup can leave additional permissions active. Identity reports that failure and advises the owner to revoke and replace the key.
 
 ### Identity Service: PAT Revocation Changes
 

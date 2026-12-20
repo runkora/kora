@@ -29,7 +29,14 @@ export function RoleWizard({ role, existingRoleNames, ...props }: Props) {
       firstHint={hint}
       resetSubject={() => setRoleName('')}
       save={(scopes) =>
-        role ? upsertRoleAction({ role: name, scopes }) : createRoleAction({ role: name, scopes })
+        role
+          ? upsertRoleAction({
+              role: name,
+              scopes,
+              expected_id: role.id,
+              expected_scopes: role.scopes ?? [],
+            })
+          : createRoleAction({ role: name, scopes })
       }
       firstStep={
         <SectionHeading

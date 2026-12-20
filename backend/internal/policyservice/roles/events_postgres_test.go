@@ -19,14 +19,30 @@ func TestPostgres_RoleEvents(t *testing.T) {
 	repo, tenant := testRolesRepo(t)
 	pool := repo.(*postgresRepository).pool
 	err := storage.WithTransaction(context.Background(), pool, func(ctx context.Context, _ pgx.Tx) error {
-		if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "eng", Scopes: []string{"agents:read"}}); err != nil {
-			t.Fatalf("Upsert: %v", err)
+		original := &RoleEntry{TenantID: tenant, Role: "eng", Scopes: []string{"agents:read"}}
+		create := WriteCondition{CreateOnly: true}
+		if err := repo.Upsert(ctx, original, create); err != nil {
+			t.Fatalf("create: %v", err)
 		}
-		if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "eng", Scopes: []string{"agents:read", "runs:read"}}); err != nil {
-			t.Fatalf("Upsert: %v", err)
+		edit := &RoleEntry{TenantID: tenant, Role: "eng", Scopes: []string{"agents:read", "runs:read"}}
+		if err := repo.Upsert(ctx, edit, create); !errors.Is(err, ErrRoleExists) {
+			t.Fatalf("duplicate create: %v", err)
+		}
+		expected := WriteCondition{ExpectedID: original.ID, ExpectedScopes: original.Scopes}
+		if err := repo.Upsert(ctx, edit, expected); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		if err := repo.Upsert(ctx, original, expected); !errors.Is(err, ErrRoleChanged) {
+			t.Fatalf("stale update: %v", err)
+		}
+		if err := repo.Upsert(ctx, original, WriteCondition{ExpectedID: "replaced", ExpectedScopes: edit.Scopes}); !errors.Is(err, ErrRoleChanged) {
+			t.Fatalf("update after replacement: %v", err)
 		}
 		if err := repo.Delete(ctx, tenant, "eng"); err != nil {
 			t.Fatalf("Delete: %v", err)
+		}
+		if err := repo.Upsert(ctx, original, expected); !errors.Is(err, ErrRoleChanged) {
+			t.Fatalf("update after deletion: %v", err)
 		}
 		declared := &RoleEntry{TenantID: tenant, Role: "sre", Scopes: []string{"agents:read"}, ResourceName: "oncall", ResourceUID: "uid-1"}
 		if err := repo.UpsertDeclared(ctx, declared); err != nil {

@@ -67,6 +67,8 @@ describe('RolesTab permissions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
     expect(upsertRoleAction).toHaveBeenCalledWith({
       role: role.role,
+      expected_id: role.id,
+      expected_scopes: role.scopes,
       scopes: [...role.scopes, 'agents:read'],
     });
     expect(await screen.findByText('Role updated')).toBeVisible();

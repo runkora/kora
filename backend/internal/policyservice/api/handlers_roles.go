@@ -29,7 +29,7 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if apiErr := validateRole(req.Role, req.Scopes); apiErr != nil {
+	if apiErr := validateRoleWrite(req); apiErr != nil {
 		platformapi.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
 	}
@@ -63,7 +63,7 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := c.svc.UpsertRole(ctx, tenantID, req.Role, req.Scopes, budget)
+	entry, err := c.svc.UpsertRole(ctx, tenantID, req.Role, req.Scopes, budget, req.WriteCondition)
 	if declarative.WriteRefusal(ctx, w, c.logger, err) {
 		return
 	}
@@ -73,6 +73,15 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	platformapi.JSON(ctx, w, c.logger, http.StatusOK, roleWriteResponse{RoleEntry: entry, Warnings: c.svc.LintScopes(ctx, req.Scopes)})
+}
+
+func validateRoleWrite(req upsertRoleRequest) *platformapi.APIError {
+	editing := req.ExpectedID != ""
+	if editing != (req.ExpectedScopes != nil) || (req.CreateOnly && editing) {
+		return platformapi.ValidationError(platformapi.ErrCodeInvalidField,
+			"Use create_only to create a role or supply both expected_id and expected_scopes to edit one.", nil)
+	}
+	return validateRole(req.Role, req.Scopes)
 }
 
 // validateRole checks a role name and its scopes as every role write does.
@@ -310,6 +319,10 @@ func roleErrorResponse(err error) *platformapi.APIError {
 	case isReservedRoleError(err):
 		return platformapi.ValidationError(platformapi.ErrCodeInvalidField,
 			err.Error(), nil)
+	case errors.Is(err, roles.ErrRoleExists):
+		return platformapi.ConflictError(platformapi.ErrCodeConflict, "A role with this name already exists. Choose a different name.", nil)
+	case errors.Is(err, roles.ErrRoleChanged):
+		return platformapi.ConflictError(platformapi.ErrCodeConflict, "This role changed or was deleted. Refresh the page and reopen it to review the latest permissions.", nil)
 	case isRoleNotFound(err):
 		return platformapi.NotFoundError(platformapi.ErrCodeResourceNotFound, "role not found", nil)
 	default:

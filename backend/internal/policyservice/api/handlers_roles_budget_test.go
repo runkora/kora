@@ -115,3 +115,40 @@ func TestHandleUpdateRoleBudget_Refusals(t *testing.T) {
 		})
 	}
 }
+
+type conflictingRoleRepo struct {
+	oneRoleRepo
+}
+
+func (conflictingRoleRepo) Upsert(_ context.Context, _ *roles.RoleEntry, condition roles.WriteCondition) error {
+	if condition.CreateOnly {
+		return roles.ErrRoleExists
+	}
+	if condition.ExpectedID == "r1" && len(condition.ExpectedScopes) == 1 && condition.ExpectedScopes[0] == "old" {
+		return roles.ErrRoleChanged
+	}
+	return roles.ErrRoleNotFound
+}
+
+func TestRoleWriteConditions(t *testing.T) {
+	system := &token.PlatformClaims{Kora: token.KoraClaims{PrincipalType: token.PrincipalTypeSystem}}
+	c := &Controller{svc: newDeclaredTestService(t, conflictingRoleRepo{}), logger: logging.NewLoggerWithOutput(io.Discard), registry: fakeRegistry{}}
+	for _, tt := range []struct {
+		condition string
+		status    int
+	}{
+		{`"create_only":true`, http.StatusConflict},
+		{`"expected_id":"r1","expected_scopes":["old"]`, http.StatusConflict},
+		{`"expected_id":"r1"`, http.StatusBadRequest},
+		{`"expected_scopes":[]`, http.StatusBadRequest},
+		{`"create_only":true,"expected_id":"r1","expected_scopes":[]`, http.StatusBadRequest},
+	} {
+		body := `{"tenant_id":"t1","role":"engineer","scopes":["agents:runs:read"],` + tt.condition + `}`
+		req := httptest.NewRequest(http.MethodPut, "/roles", bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+		c.handleUpsertRole(w, req.WithContext(token.WithClaims(req.Context(), system)))
+		if w.Code != tt.status {
+			t.Errorf("%s: status %d, want %d (%s)", tt.condition, w.Code, tt.status, w.Body)
+		}
+	}
+}

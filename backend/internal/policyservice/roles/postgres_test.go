@@ -57,14 +57,14 @@ func TestPostgres_PurgeScopeFromAll_Roles(t *testing.T) {
 		TenantID: tenant,
 		Role:     "role-a",
 		Scopes:   []string{keep, purge},
-	}); err != nil {
+	}, WriteCondition{}); err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
 	if err := repo.Upsert(ctx, &RoleEntry{
 		TenantID: tenant,
 		Role:     "role-b",
 		Scopes:   []string{keep},
-	}); err != nil {
+	}, WriteCondition{}); err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
 
@@ -103,7 +103,7 @@ func TestPostgres_UpdateBudget_Roles(t *testing.T) {
 	repo, tenant := testRolesRepo(t)
 	ctx := context.Background()
 
-	if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "role-a", Scopes: []string{"keep:scope"}}); err != nil {
+	if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "role-a", Scopes: []string{"keep:scope"}}, WriteCondition{}); err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
 	budget := &BudgetAssignment{LimitUSD: 50, ResetCadence: "monthly"}
@@ -116,7 +116,7 @@ func TestPostgres_UpdateBudget_Roles(t *testing.T) {
 	}
 
 	edit := &RoleEntry{TenantID: tenant, Role: "role-a", Scopes: []string{"changed:scope"}}
-	if err := repo.Upsert(ctx, edit); err != nil {
+	if err := repo.Upsert(ctx, edit, WriteCondition{ExpectedID: got.ID, ExpectedScopes: got.Scopes}); err != nil {
 		t.Fatalf("scope-only Upsert: %v", err)
 	}
 	saved, err := repo.GetByRole(ctx, tenant, "role-a")
@@ -148,7 +148,7 @@ func TestPostgres_ListAndCountByTenant_Exclude(t *testing.T) {
 	repo, tenant := testRolesRepo(t)
 	ctx := context.Background()
 	for _, role := range []string{"a-role", "b-reserved", "c-role", "d-role"} {
-		if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: role, Scopes: []string{"x:read"}}); err != nil {
+		if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: role, Scopes: []string{"x:read"}}, WriteCondition{}); err != nil {
 			t.Fatalf("Upsert %s: %v", role, err)
 		}
 	}
@@ -195,7 +195,7 @@ func TestPostgres_DeclaredRoles(t *testing.T) {
 	repo, tenant := testRolesRepo(t)
 	ctx := context.Background()
 
-	if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "api-role", Scopes: []string{"a:read"}}); err != nil {
+	if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "api-role", Scopes: []string{"a:read"}}, WriteCondition{}); err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
 	if err := repo.UpsertDeclared(ctx, &RoleEntry{TenantID: tenant, Role: "api-role", Scopes: []string{"b:read"}, ResourceName: "x", ResourceUID: "uid-x"}); !errors.Is(err, ErrRoleTaken) {
@@ -215,7 +215,7 @@ func TestPostgres_DeclaredRoles(t *testing.T) {
 		t.Errorf("api row = %+v", got)
 	}
 
-	if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "declared", Scopes: []string{"c:read"}}); !errors.Is(err, declarative.ErrManagedByResource) {
+	if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "declared", Scopes: []string{"c:read"}}, WriteCondition{}); !errors.Is(err, declarative.ErrManagedByResource) {
 		t.Errorf("api upsert over a crd row: err = %v", err)
 	}
 	if _, err := repo.UpdateBudget(ctx, tenant, "declared", nil); !errors.Is(err, ErrRoleNotFound) {

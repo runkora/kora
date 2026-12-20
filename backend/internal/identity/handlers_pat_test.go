@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -650,5 +651,48 @@ func TestPATMissingRequirement(t *testing.T) {
 	c.handleUpdatePATScopes(w, req.WithContext(token.WithClaims(req.Context(), claims)))
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "required permission") {
 		t.Fatalf("patch status = %d, want forbidden for missing dependency", w.Code)
+	}
+}
+
+func TestPATRevision(t *testing.T) {
+	c, _, _, _, _, pats := newTestController(t)
+	claims := humanClaims("t1", "user-1")
+	pat := &PAT{ID: "key", TenantID: "t1", UserID: "user-1", GrantID: new("original"), Scopes: []string{"inference:invoke"}}
+	if err := pats.CreatePAT(t.Context(), pat, ""); err != nil {
+		t.Fatal(err)
+	}
+	list := getWithClaims(t, c.handleListPATs, claims)
+	var data ListPATsResponse
+	if err := json.Unmarshal(list.Body.Bytes(), &data); err != nil || len(data.Tokens) != 1 || data.Tokens[0].Revision != "original" {
+		t.Fatalf("list revision: %v, %s", err, list.Body)
+	}
+	for _, status := range []int{http.StatusNoContent, http.StatusConflict} {
+		req := httptest.NewRequest(http.MethodPatch, "/tokens/key/scopes", strings.NewReader(`{"scopes":["inference:invoke"],"expected_revision":"original"}`))
+		req.SetPathValue("id", "key")
+		w := httptest.NewRecorder()
+		c.handleUpdatePATScopes(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+		if w.Code != status {
+			t.Fatalf("patch: %d, want %d (%s)", w.Code, status, w.Body)
+		}
+	}
+}
+
+func TestPATCleanupWarning(t *testing.T) {
+	c, svc, _, _, _, pats := newTestController(t)
+	svc.policyClient = &mockPolicyClient{deleteGrantErr: errors.New("cleanup failed")}
+	pat := &PAT{ID: "key", TenantID: "t1", UserID: "user-1", GrantID: new("original"), Scopes: []string{"inference:invoke", "agents:read"}}
+	if err := pats.CreatePAT(t.Context(), pat, ""); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPatch, "/tokens/key/scopes", strings.NewReader(`{"scopes":["inference:invoke"],"expected_revision":"original"}`))
+	req.SetPathValue("id", "key")
+	w := httptest.NewRecorder()
+	c.handleUpdatePATScopes(w, req.WithContext(token.WithClaims(req.Context(), humanClaims("t1", "user-1"))))
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "Revoke it") {
+		t.Fatalf("cleanup failure: %d, %s", w.Code, w.Body)
+	}
+	saved, err := pats.GetByID(t.Context(), "t1", "user-1", "key")
+	if err != nil || saved.revision() == pat.revision() {
+		t.Fatalf("warning should follow a saved change: %v", err)
 	}
 }
