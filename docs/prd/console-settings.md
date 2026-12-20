@@ -2,7 +2,7 @@
 
 **Status:** Implemented
 **Created:** 2026-12-17
-**Last Updated:** 2026-12-19
+**Last Updated:** 2026-12-20
 **Owner:** Console
 **Stakeholders:** Agent builders, tenant administrators, auditors and inference administrators
 
@@ -61,3 +61,11 @@ Members and administrators must be able to distinguish an empty result from a fa
 ## Shared select controls
 
 A person changing a preference, filtering runs or completing a wizard should recognise the same choice and selection behaviour throughout the console. A labelled row with a current value can use a borderless trigger. A field in a form, a standalone filter or a stacked phone layout needs a soft fill. A menu must distinguish the current choice from the option being explored, support keyboard dismissal without a write, and keep long lists searchable. Preserve the available options, groups, permissions and stored values, including empty values that clear filters.
+
+## Permissions
+
+People composing direct grants, role mappings and personal API keys should recognise the same permission categories, actions, search, review and live explanations of required access. Keep broad access separate from selecting individual resources. Show what will be added or removed before saving. If the saved selection changed during editing, keep the newer state and ask the editor to reload. Preserve budgets and the existing ownership rules.
+
+A member investigating a refusal can open My access at the relevant permission. Use the same categories in read-only mode. Identify the source of access and distinguish a partial match from unavailable data. Administrators can choose a principal, an action and a resource, inspect known grants, and try a separate simulation. Unknown role membership must remain visible. A reviewer with event access can open relevant history from a role, grant, key or access check.
+
+Keep spending controls in Model Gateway. Explain that personal keys spend against their owner's limits.

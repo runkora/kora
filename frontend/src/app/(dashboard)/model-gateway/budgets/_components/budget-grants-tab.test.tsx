@@ -36,6 +36,14 @@ describe('BudgetGrantsTab', () => {
     ).toBeNull();
   });
 
+  it('attributes key usage to the owner even when a token grant carries a limit', () => {
+    renderWithProviders(<BudgetGrantsTab grants={[grant('g4', 'PAT')]} identities={{}} />, {
+      scopes: ['platform:budgets:read'],
+    });
+    expect(screen.getByText('Owner’s budget')).toBeVisible();
+    expect(screen.queryByText(/\$10/)).toBeNull();
+  });
+
   it('finds a SERVICE grant by searching "trigger"', () => {
     const service = { ...grant('g3', 'SERVICE'), principal_id: 'svc-1' };
     renderWithProviders(

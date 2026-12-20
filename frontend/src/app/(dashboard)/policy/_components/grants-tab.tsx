@@ -1,5 +1,6 @@
 'use client';
 
+import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -76,6 +77,8 @@ interface GrantsTabProps {
   initialGrants: Grant[];
   availableScopes: string[];
   /** The vocabulary entries behind `availableScopes`, so the wizard can group and describe them. */
+  integrations?: IntegrationInfo[];
+  scopesError?: string | null;
   scopeOptions?: ScopeOption[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
@@ -95,6 +98,8 @@ export function GrantsTab({
   initialGrants,
   availableScopes,
   scopeOptions,
+  integrations,
+  scopesError,
   patAttribution,
   userAttribution,
   sourceAttribution = NO_SOURCES,
@@ -353,6 +358,8 @@ export function GrantsTab({
           owner={editing ? userAttribution[editing.principal_id] : undefined}
           availableScopes={availableScopes}
           scopeOptions={scopeOptions}
+          integrations={integrations}
+          scopesError={scopesError}
           onClose={() => {
             setCreating(false);
             setEditing(null);

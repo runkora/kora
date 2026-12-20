@@ -1,5 +1,6 @@
 'use client';
 
+import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -40,6 +41,7 @@ interface RolesTabProps {
   initialRoles: RoleEntry[];
   availableScopes: string[];
   /** The vocabulary entries behind `availableScopes`, for grouping and descriptions. */
+  integrations?: IntegrationInfo[];
   scopeOptions?: ScopeOption[];
   /** Set when the scope vocabulary failed to load. The editor shows it in place of a full picker. */
   scopesError?: string | null;
@@ -52,6 +54,7 @@ export function RolesTab({
   initialRoles,
   availableScopes,
   scopeOptions,
+  integrations,
   scopesError = null,
   initialError,
 }: RolesTabProps) {
@@ -219,6 +222,7 @@ export function RolesTab({
           role={editingRole ?? undefined}
           availableScopes={availableScopes}
           scopeOptions={scopeOptions}
+          integrations={integrations}
           scopesError={scopesError}
           existingRoleNames={roles.map((r) => r.role)}
           onClose={() => {

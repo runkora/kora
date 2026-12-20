@@ -151,17 +151,17 @@ describe('Editing direct grants', () => {
       if (view === 'list') fireEvent.click(screen.getByRole('button', { name: 'List view' }));
       fireEvent.click(screen.getByRole('button', { name: 'Edit grant' }));
       expect(screen.queryByPlaceholderText('Search users…')).toBeNull();
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select agents:read' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Read · All agents' }));
       expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select agents:write' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Write · All agents' }));
       fireEvent.click(screen.getByRole('button', { name: /continue/i }));
       expect(screen.getByText('Removed')).toBeVisible();
       expect(screen.getByText('Added')).toBeVisible();
       expect(action).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
       expect(action).toHaveBeenCalledWith('g1', ['agents:read'], ['agents:write']);
       expect(await screen.findByText('Grant has changed.')).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Save permissions' })).toBeEnabled();
     },
   );
 });

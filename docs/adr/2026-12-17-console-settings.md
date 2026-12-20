@@ -81,3 +81,19 @@ Extend the existing [preferences document](2026-05-08-user-app-preferences.md) f
 **Decision.** Use a controlled Hades Select with a shared panel and two trigger styles. The feature provides value, label, optional grouping and descriptions. Hades owns the anchored panel, filtering, focus and selection. A labelled current value uses the borderless treatment. Standalone fields use soft fill. Reuse those surfaces for specialised choice lists while preserving sentence tokens, action menus, free text suggestions, multi-selects and table pickers. Keep the existing native export for consumers that require browser-native form semantics.
 
 **Consequences.** Tests exercise the visible trigger and options. The application continues to own the allowed choices and every write. This changes presentation only. Agent identity, policy checks and credential handling remain unchanged.
+
+## Unified permission review · 20 December 2026
+
+### Context and options
+
+The key builder shows required access while the grant and role wizards show only selected scopes. Separate pickers can disagree about the same scope. Replacing policy with client-side checks would also lose the context of a real request. Reuse the key builder's presentation and keep the existing authorities for each workflow.
+
+### Decision
+
+Share permission grouping, selection, review and dependency explanations in the console. Each caller supplies its permitted vocabulary and its own save operation. Preserve explicit choices separately from policy expansion. My access uses the caller's explanation in read-only mode. Use existing lookup and simulation APIs in Check access. Label incomplete evidence and assumed roles. A simulated result cannot establish membership or replay a past decision. Link to Events for history and to My access from access denials. Keep links subject to the viewer's permissions.
+
+Use conditional writes for role and personal key edits, following the existing direct grant conflict handling. Check the original selection or revision at the write boundary. Distinguish role creation from editing to avoid overwriting an existing mapping or recreating a removed one. Preserve the existing API contracts for other clients. Reject a stale console write and show how to reload. Keep the key grant replacement and cleanup under Identity.
+
+### Consequences
+
+This changes how users inspect and edit what a principal can access. Identity, authorisation and outbound credential handling retain their existing responsibilities. The UI still cannot guarantee a first-use spending cap across separate writes. Keep atomic onboarding in the existing combined API or declared configuration where a cap is mandatory.

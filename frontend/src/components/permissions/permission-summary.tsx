@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — The API key builder and its final review share counts and permission categories. */
+/** @tier 2 — Shared permission selection and review. Used by: API keys, direct grants and roles. */
 import { Fragment, useState } from 'react';
 import {
   Button,
@@ -77,7 +77,7 @@ export function breakdown(groups: PermissionGroup[], all: string[]) {
   });
 }
 
-function ReviewRow({
+export function ReviewRow({
   icon,
   title,
   count,
@@ -191,7 +191,7 @@ function describeChanges(groups: PermissionGroup[], changes: string[]) {
   return previewLabels(changes.map((name) => labels.get(name) ?? name));
 }
 
-function previewLabels(labels: string[]) {
+export function previewLabels(labels: string[]) {
   return (
     labels.slice(0, 3).join(' · ') +
     (labels.length > 3 ? ' · +' + (labels.length - 3) + ' more' : '')
@@ -324,7 +324,7 @@ export function AccessReview({
             icon="sparkles"
             title="Suggested permissions"
             count={access.suggestions.length}
-            description="Optional and excluded from this key"
+            description="Optional and excluded from this selection"
           >
             <ScopeNames names={access.suggestions} />
           </ReviewRow>

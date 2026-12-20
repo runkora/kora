@@ -2,6 +2,7 @@
 /** @tier 3 — Personal access review in Settings. */
 import {
   Badge,
+  Callout,
   PageSectionHeader,
   Tabs,
   TabsList,
@@ -12,6 +13,9 @@ import {
   Text,
   type DataTableColumn,
 } from '@runkora/hades';
+import { PermissionLibrary } from './permission-library';
+import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
+import type { scopeOptionsFor } from '@runkora/components/scope-option';
 import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import { loadErrorMessage } from '@runkora/lib/load-error';
@@ -156,21 +160,57 @@ function capabilityColumns(compact: boolean): DataTableColumn<Capability>[] {
 
 interface MyAccessProps {
   explain: AccessResult;
-  entries?: { scope: string; description?: string }[];
+  entries?: Parameters<typeof scopeOptionsFor>[1];
+  requestedScope?: string;
+  integrations?: IntegrationInfo[];
   fallback?: string[];
 }
 
-export function MyAccess({ explain, entries, fallback }: MyAccessProps) {
+export function MyAccess({
+  explain,
+  entries,
+  fallback,
+  requestedScope,
+  integrations,
+}: MyAccessProps) {
   const { ref, compact } = useCompactTable(800);
   const { scopes: cached } = usePermissions();
   const scopes = fallback ?? cached;
   const sources = explain.ok ? permissionSources(explain.data) : [];
+  const requested =
+    requestedScope && explain.ok
+      ? accessSummary(explain.data, entries, requestedScope)[0]
+      : undefined;
   return (
     <Stack ref={ref} minWidth="none" gap="comfortable" style={{ overflowWrap: 'anywhere' }}>
       <PageSectionHeader
         title="My access"
         description="See what your roles and direct grants cover in this organisation. Individual resources may have additional checks."
       />
+      {requested && (
+        <Callout>
+          <Stack gap="snug">
+            <Stack direction="horizontal" gap="snug" align="center" wrap>
+              <Text size="supporting" weight="strong">
+                Requested permission
+              </Text>
+              {coverage(requested)}
+            </Stack>
+            <Text size="supporting" mono>
+              {requested.scope}
+            </Text>
+            <Text size="supporting">
+              {requested.coverage === 'Granted'
+                ? 'Your scopes cover this action. The resource may have additional restrictions.'
+                : requested.coverage === 'Limited'
+                  ? 'Only some resources are covered. Ask an administrator about the resource you need.'
+                  : 'Ask an administrator for this permission on the resource you need.'}
+            </Text>
+            {requested.sources.length > 0 && source(requested)}
+            {requested.matches.length > 0 && scopeChips(requested)}
+          </Stack>
+        </Callout>
+      )}
       {!explain.ok ? (
         <Stack gap="cozy">
           <Text size="supporting" color="status-error">
@@ -187,12 +227,23 @@ export function MyAccess({ explain, entries, fallback }: MyAccessProps) {
           )}
         </Stack>
       ) : (
-        <Tabs defaultValue="permissions">
-          <TabsList>
+        <Tabs defaultValue="permissions" size={compact ? 'compact' : 'default'}>
+          <TabsList style={compact ? { paddingInline: 0 } : undefined}>
             <TabsTrigger value="permissions">Permissions</TabsTrigger>
-            <TabsTrigger value="sources">Access sources</TabsTrigger>
+            <TabsTrigger value="coverage">Coverage</TabsTrigger>
+            <TabsTrigger value="sources" aria-label="Access sources">
+              {compact ? 'Sources' : 'Access sources'}
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="permissions">
+            <PermissionLibrary
+              scopes={explain.data.effective_scopes}
+              entries={entries}
+              sources={sources}
+              integrations={integrations}
+            />
+          </TabsContent>
+          <TabsContent value="coverage">
             <Stack gap="cozy">
               <Text size="supporting" color="muted">
                 Limited means only some resources are covered. No match means you don’t hold a scope

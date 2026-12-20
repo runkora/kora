@@ -7,7 +7,6 @@ export { StatusBadge } from './status-badge';
 export type { StatusBadgeProps, KoraStatus } from './status-badge';
 
 export { GrantsPagination, type GrantPage } from './grants-pagination';
-export { ScopeReview } from './scope-review';
 
 /** Syntax-highlighted kora scope chip (resource:path:action). */
 export { ScopeChip } from './scope-chip';
@@ -19,9 +18,6 @@ export { ClampedList } from './clamped-list';
 export type { ClampedListProps } from './clamped-list';
 export { scopeColumnFilter } from './scope-column-filter';
 
-/** Tri-state scope selector grouped by resource type and server or connection, searchable by default. */
-export { ScopePicker } from './scope-picker';
-export type { ScopePickerProps } from './scope-picker';
 export { toScopeOption, scopeOptionsFor } from './scope-option';
 export type { ScopeOption } from './scope-option';
 

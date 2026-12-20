@@ -32,7 +32,8 @@ function renderWizard(props: { scopesError?: string; existing?: string[] } = {})
 const next = () => fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 const fillName = (value = 'ml-engineer') =>
   fireEvent.change(screen.getByLabelText(/Role name/), { target: { value } });
-const pickScope = () => fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+const pickScope = () =>
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Read · All agents' }));
 const createButton = () => screen.getByRole('button', { name: 'Create role' });
 
 /** Fills a name and a scope, then lands on review. */
@@ -92,7 +93,9 @@ describe('RoleWizard', () => {
     const { onSaved } = renderWizard();
     fillName();
     next();
-    expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Choose at least one permission before you continue.'),
+    ).toBeInTheDocument();
     pickScope();
     next(); // review
     expect(screen.queryByText(/budget|spend limit/i)).toBeNull();
@@ -100,7 +103,7 @@ describe('RoleWizard', () => {
     await waitFor(() => expect(createRoleAction).toHaveBeenCalledTimes(1));
     expect(createRoleAction).toHaveBeenCalledWith({
       role: 'ml-engineer',
-      scopes: SCOPES,
+      scopes: [SCOPES[0]],
     });
     expect(await screen.findByText('Role created')).toBeInTheDocument();
     expect(onSaved).toHaveBeenCalledTimes(1);
@@ -144,4 +147,36 @@ describe('RoleWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close Create role' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it('locks requirements, supports undo, and submits only the explicit role permission', async () => {
+  const action = 'connection:github:issues:read';
+  const required = 'connection:github:metadata:read';
+  createRoleAction.mockResolvedValue({ ok: true });
+  render(
+    <TooltipProvider>
+      <RoleWizard
+        availableScopes={[action, required]}
+        scopeOptions={[{ scope: action, requires: [required] }, { scope: required }]}
+        existingRoleNames={[]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </TooltipProvider>,
+  );
+  fillName('reviewer');
+  next();
+  const select = () => fireEvent.click(screen.getByRole('checkbox', { name: 'Read · Issues' }));
+  select();
+  expect(screen.getByRole('checkbox', { name: /Metadata, required by/ })).toBeDisabled();
+  expect(screen.queryByText('Copy from key')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(screen.getByRole('checkbox', { name: 'Read · Metadata' })).not.toBeChecked();
+  select();
+  next();
+  fireEvent.click(screen.getByRole('button', { name: 'Integrations 2 scopes, 1 required' }));
+  expect(screen.getByText('Required by')).toBeVisible();
+  fireEvent.click(createButton());
+  await screen.findByText('Role created');
+  expect(createRoleAction).toHaveBeenCalledWith({ role: 'reviewer', scopes: [action] });
 });

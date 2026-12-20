@@ -35,7 +35,7 @@ export interface PermissionTable {
 
 // Index each leaf's dependencies under its own scope and every covering path
 // with the same action, just like policy.IndexRequirements. A family choice can
-// imply a dependency without adding every leaf to the key.
+// imply a dependency without adding every leaf to the selection.
 function dependencyIndex(options: ScopeOption[]) {
   const edges = new Map<string, Set<string>>();
   const unavailable = new Set<string>();
@@ -71,8 +71,12 @@ export function coveringScope(scope: string, held: Set<string>) {
   }
 }
 
-/** Preview policy expansion. Only the explicit selections are sent to Identity. */
-export function resolvePermissions(options: ScopeOption[], selected: string[]) {
+/** Preview policy expansion. Only explicit selections are submitted. */
+export function resolvePermissions(
+  options: ScopeOption[],
+  selected: string[],
+  canAssign = assignable,
+) {
   const { edges, unavailable } = dependencyIndex(options);
   const all = new Set(selected);
   const requiredBy = new Map<string, string[]>();
@@ -99,7 +103,7 @@ export function resolvePermissions(options: ScopeOption[], selected: string[]) {
     for (const companion of entry.suggests ?? []) {
       if (
         available.has(companion) &&
-        assignable(companion) &&
+        canAssign(companion) &&
         !all.has(companion) &&
         !coveringScope(companion, all)
       )

@@ -1,3 +1,4 @@
+import { permissionExample } from '@runkora/storybook/permission-example';
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import { GrantsTab } from './grants-tab';
@@ -18,7 +19,7 @@ import { policyParameters, withPolicy } from './policy-story-setup';
 const meta: Meta<typeof GrantsTab> = {
   title: 'Pages/Policy/Grants',
   component: GrantsTab,
-  parameters: policyParameters('/policy/grants'),
+  parameters: { ...policyParameters('/policy/grants') },
   decorators: withPolicy(),
   args: {
     initialGrants: GRANTS,
@@ -61,5 +62,14 @@ export const CreateWizard: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('button', { name: /create grant/i }));
+  },
+};
+
+export const ManyPermissions: Story = {
+  args: {
+    ...permissionExample,
+    initialGrants: GRANTS.map((g) =>
+      g.principal_type === 'HUMAN' ? { ...g, scopes: ['agents:types:release-auditor:read'] } : g,
+    ),
   },
 };

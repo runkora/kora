@@ -17,14 +17,14 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
-import { AccessReview } from './permission-summary';
-import { PermissionComposer } from './permission-composer';
+import { AccessReview } from '@runkora/components/permissions/permission-summary';
+import { PermissionComposer } from '@runkora/components/permissions/permission-composer';
 import {
   type IntegrationInfo,
   assignable,
   permissionGroups,
   resolvePermissions,
-} from './permission-model';
+} from '@runkora/components/permissions/permission-model';
 import { ScopeChipList } from '@runkora/components';
 import type { ScopeOption } from '@runkora/components';
 import { hasScopeCovering } from '@runkora/lib/permissions';
@@ -259,8 +259,9 @@ export function ApiKeyWizard({
               </Text>
             ) : (
               <PermissionComposer
-                keyName={trimmedName}
-                expiry={
+                subject={trimmedName}
+                kind="key"
+                detail={
                   editing
                     ? editing.expires_at
                       ? 'Expires ' + fmtLongDate(editing.expires_at)
@@ -270,6 +271,7 @@ export function ApiKeyWizard({
                       : 'Server default expiry'
                 }
                 options={options}
+                canAssign={assignable}
                 groups={groups}
                 access={access}
                 selected={scopes}

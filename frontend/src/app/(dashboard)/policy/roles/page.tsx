@@ -1,3 +1,4 @@
+import { permissionDirectory } from '../_services/permission-directory';
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { fetchRoles, fetchVocabulary } from '../_services/policy-server';
@@ -29,6 +30,7 @@ export default async function RolesPage() {
     <RolesTab
       initialRoles={roles}
       availableScopes={scopes}
+      integrations={await permissionDirectory(session.accessToken, scopes)}
       scopeOptions={scopeOptions}
       scopesError={scopesError}
       initialError={error}
