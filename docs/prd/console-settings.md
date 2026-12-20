@@ -2,7 +2,7 @@
 
 **Status:** Implemented
 **Created:** 2026-12-17
-**Last Updated:** 2026-12-17
+**Last Updated:** 2026-12-18
 **Owner:** Console
 **Stakeholders:** Agent builders, tenant administrators, auditors and inference administrators
 
@@ -34,8 +34,14 @@ Use a single Settings entry and replace the console navigation while inside Sett
 
 ## Validation and rollout
 
-Compare first clicks, wrong turns and completion in a tenant with separate access and spend admins. Test a member, a roles-only reader, a grants reader and a full admin, including a narrow screen. Verify bookmarked URLs and returning to a filtered view. Require no budget fields in access edits and no loss of existing limits. Check onboarding with a required first-use cap before rollout. Tenants relying on a combined write must keep using the existing API or declared configuration until that workflow is resolved.
+Members and administrators must be able to follow bookmarks and return to a filtered view on desktop and mobile. An access edit must preserve existing limits. Tenants that require a spending cap from the first request must provision access and the cap together through the API or declared configuration.
 
-## Risks and open questions
+## Access and spending limits
 
-Discoverability may suffer if Settings is hidden in a menu. Check first use without prompting. Revocation still removes any limit attached to the deleted record. Review how to communicate that consequence without exposing spending details. Existing policy and budget APIs remain available. Reverting the console changes restores previous navigation without data migration.
+Deleting a role or grant removes any limit attached to that record. The confirmation must identify the affected assignment and explain the loss of the limit without exposing spending details.
+
+## Access administration
+
+An access administrator can search for a person and confirm the selected recipient before granting access. Editing a role or a direct human grant opens its creation wizard at scope selection. The administrator reviews the changes before saving. The subject stays fixed, and a change to a grant preserves its identifier, spend attribution and inference limits. A stale grant edit must fail without restoring revoked access. Resource-owned grants remain managed at the source.
+
+A reviewer can inspect all scopes from a single row in the roles, grants and profile tables. On a phone, a member can link accounts, inspect permissions and check key expiry without sideways scrolling. A budget editor can read the explanation, amount and cadence together in one form.

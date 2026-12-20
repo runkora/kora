@@ -107,6 +107,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	GET    /policy/stats?tenant_id=                           Aggregate counts for dashboard overview
 //	POST   /policy/grants                                     Create a grant
 //	GET    /policy/grants/{id}                                Get a grant by ID
+//	PUT    /policy/grants/{id}/scopes                         Edit a human grant in place
 //	PATCH  /policy/grants/{id}                                Update a grant's budget in place
 //	DELETE /policy/grants/{id}                                Delete a grant
 //	PUT    /policy/tenant-budget                              Set the tenant's rollup spending cap
@@ -129,6 +130,7 @@ func (c *Controller) Boot(mux *platformapi.Mux) {
 	mux.Handle("GET /effective-scopes", c.handleEffectiveScopes)
 	mux.Handle("POST /grants", c.handleCreateGrant)
 	mux.Handle("GET /grants/{id}", c.handleGetGrant)
+	mux.Handle("PUT /grants/{id}/scopes", c.handleUpdateGrantScopes)
 	mux.Handle("PATCH /grants/{id}", c.handleUpdateGrantBudget)
 	mux.Handle("DELETE /grants/{id}", c.handleDeleteGrant)
 	mux.Handle("GET /grants", c.handleListGrants)
@@ -159,6 +161,8 @@ func grantErrorResponse(err error) *platformapi.APIError {
 		return platformapi.ValidationError(platformapi.ErrCodeInvalidField,
 			"scope '"+scopeErr.Scope+"' is not in the scope vocabulary",
 			map[string]any{"scope": scopeErr.Scope})
+	case errors.Is(err, grants.ErrScopesChanged):
+		return platformapi.ConflictError(platformapi.ErrCodeConflict, "This grant changed. Refresh the page and reopen it to review the latest scopes.", nil)
 	case errors.Is(err, grants.ErrGrantNotFound):
 		return platformapi.NotFoundError(platformapi.ErrCodeResourceNotFound, "grant not found", nil)
 	default:

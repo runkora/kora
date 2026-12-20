@@ -46,17 +46,30 @@ describe('RolesTab permissions', () => {
     }
   });
 
-  it('omits spend limits on an access-only update, preserving the current limit', () => {
+  it('omits spend limits on an access-only update, preserving the current limit', async () => {
     const role = { ...ROLES[1]!, budget: { limit_usd: 25, reset_cadence: 'monthly' as const } };
     vi.mocked(upsertRoleAction).mockResolvedValueOnce({ ok: true, data: role });
     renderWithProviders(
-      <RolesTab initialRoles={[role]} availableScopes={role.scopes} initialError={null} />,
+      <RolesTab
+        initialRoles={[role]}
+        availableScopes={[...role.scopes, 'agents:read']}
+        initialError={null}
+      />,
       { scopes: ['platform:roles:read', 'platform:roles:write'] },
     );
     fireEvent.click(screen.getByRole('button', { name: 'Edit role' }));
     expect(screen.queryByText(/budget|spend limit/i)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Update Role' }));
-    expect(upsertRoleAction).toHaveBeenCalledWith({ role: role.role, scopes: role.scopes });
+    expect(screen.queryByLabelText(/Role name/)).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select agents:read' }));
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+    expect(screen.getByText('Added')).toBeVisible();
+    expect(upsertRoleAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(upsertRoleAction).toHaveBeenCalledWith({
+      role: role.role,
+      scopes: [...role.scopes, 'agents:read'],
+    });
+    expect(await screen.findByText('Role updated')).toBeVisible();
   });
 
   it('never offers edit on the reserved role', () => {

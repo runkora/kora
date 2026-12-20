@@ -23,6 +23,7 @@ func TestPolicyWritesRefuseDelegatedRuns(t *testing.T) {
 		body    string
 	}{
 		{"POST /grants", c.handleCreateGrant, nil, `{"principal_type":"AGENT","principal_id":"a","scopes":["inference:invoke"]}`},
+		{"PUT /grants/{id}/scopes", c.handleUpdateGrantScopes, map[string]string{"id": "g1"}, `{"expected_scopes":[],"scopes":["inference:invoke"]}`},
 		{"PATCH /grants/{id}", c.handleUpdateGrantBudget, map[string]string{"id": "g1"}, `{"budget":null}`},
 		{"DELETE /grants/{id}", c.handleDeleteGrant, map[string]string{"id": "g1"}, ``},
 		{"PUT /tenant-budget", c.handleUpsertTenantBudget, nil, `{"limit_usd":10,"reset_cadence":"monthly"}`},

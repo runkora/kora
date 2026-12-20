@@ -27,3 +27,23 @@ This changes how people inspect and assign access. Agent identity, delegation ch
 ## Consequences
 
 One console shell preserves current session and drawer behaviour. A hard reload can lose the return target. The URL still says policy when the navigation says Settings. Spend and access authoring are separate tasks. The console loses the ability to set a cap atomically during creation. Do not assume an existing tenant cap or a subsequent edit covers the intervening period. Validate first-use requirements before release. A role writer can now save scope changes on a budgeted role without a separate budget permission. The scope ceiling and the checks on budget changes stay in force.
+
+## Amendment · 18 December · Editing direct access
+
+### Context
+
+Administrators need to change a person's permissions without losing the grant ID, spend attribution or budget. The [authorisation model](2026-04-14-policy-gateway-and-authorisation-model.md) treated scopes as immutable. The existing grant PATCH is authorised for budget administrators only.
+
+### Options
+
+- Deleting and recreating a grant changes its ID, loses spend attribution and risks partial failure.
+- Extending the budget PATCH would conflate two independent permissions.
+- Add a scope-only operation to the existing service, retaining the original grant.
+
+### Decision
+
+Allow scope changes through a dedicated operation on direct human grants. Register PUT on `/api/v1/policy/grants/{id}/scopes` under `platform:grants:write` at both enforcement layers. Reject delegation, check tenant ownership and stored principal type, then enforce the caller's scope ceiling and the same vocabulary rules as creation. Compare the original scopes under a row lock before updating only the scope array. Commit the existing grant update event with the change and kick bundle compilation. An empty replacement requires explicit revocation through Delete.
+
+### Consequences
+
+This changes what a person can access. Identity, delegation markers, grants owned by other resources, credential handling and budget writes stay unchanged. A concurrent scope edit requires reopening the grant. A concurrent budget change survives. Deploy the policy service before enabling the edit action in the console.

@@ -180,7 +180,7 @@ The `tenant_id` comes from your platform token. SYSTEM principals supply `tenant
 
 ## Managing Grants
 
-Creating and deleting grants needs `platform:grants:write`, and a caller can only grant scopes it holds.
+Creating, editing or deleting a direct grant requires `platform:grants:write`. You can only grant scopes your own access covers.
 
 **Create a Grant:**
 
@@ -206,7 +206,22 @@ GET    /api/v1/policy/grants/{id}
 DELETE /api/v1/policy/grants/{id}
 ```
 
-Grants have no update operation for scopes. Delete the grant and create a new one.
+### Edit a person's scopes
+
+In Settings, open Direct grants and edit the person's grant. The API also supports replacing all scopes on a direct human grant. Send the exact list you read in `expected_scopes` and the complete new list in `scopes`.
+
+```
+PUT /api/v1/policy/grants/{id}/scopes
+
+{
+  "expected_scopes": ["agents:read"],
+  "scopes": ["agents:read", "agents:run:start"]
+}
+```
+
+Your access must cover every scope in the replacement, including scopes you keep. If another editor changed the list, the service returns 409. Read the grant again and review the changes before retrying. Delete the grant to revoke all its scopes.
+
+The edit preserves the grant ID, budget and spend attribution. Manage agent, service and token grants through the resource that owns them.
 
 ## Route Registration
 
@@ -264,7 +279,9 @@ A tenant whose rebuild keeps failing keeps its last bundles for `bundle.failClos
 All endpoints are under `/api/v1/policy/` and need a valid platform token:
 
 *   `GET /policy/vocabulary` and `GET /policy/vocabulary/{scope}` need `platform:grants:read`.
-*   `GET /policy/grants` needs `platform:grants:read`, and `POST` and `DELETE` on it need `platform:grants:write`.
+*   `GET /policy/grants` and `GET /policy/grants/{id}` need `platform:grants:read`.
+*   `POST /policy/grants`, `PUT /policy/grants/{id}/scopes` and `DELETE /policy/grants/{id}` need `platform:grants:write`.
+*   `PATCH /policy/grants/{id}` changes the budget and needs `platform:budgets:write`.
 *   `GET /policy/roles` needs `platform:roles:read`, and `PUT` and `DELETE` on it need `platform:roles:write`.
 *   `PATCH /policy/roles/{role}/budget` needs `platform:budgets:write`.
 *   `GET /policy/routes` is open to any authenticated principal.
