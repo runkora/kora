@@ -299,16 +299,38 @@ func TestHandleEffectiveScopes_RedactsUnavailableRequires(t *testing.T) {
 }
 
 func TestHandleEffectiveScopes_CompanionsAreOptional(t *testing.T) {
-	const read = "agents:types:worker:read"
-	const run = "agents:runs:worker:write"
-	_, _, entries := getEffectiveScopes(t, emptyVocab{}, run, read, "mcp:tools:use")
+	const read = "triggers:read"
+	const write = "triggers:write"
+	_, _, entries := getEffectiveScopes(t, emptyVocab{}, write, read, "mcp:tools:use")
 	for _, e := range entries {
 		var want []string
-		if e.Scope == run {
+		if e.Scope == write {
 			want = []string{read}
 		}
 		if !slices.Equal(e.Suggests, want) || len(e.Requires) > 0 {
 			t.Errorf("entry %+v, want optional %v", e, want)
+		}
+	}
+}
+
+func TestHandleEffectiveScopes_AgentRunRequirements(t *testing.T) {
+	const view = "agents:types:worker:read"
+	const read = "agents:runs:worker:read"
+	const manage = "agents:runs:worker:write"
+	vocab := listedVocab{entries: []*vocabulary.ScopeEntry{
+		{Scope: manage, Requires: []string{read}},
+		{Scope: read, Requires: []string{view}},
+		{Scope: view},
+		{Scope: "agents:runs:other:read"},
+	}}
+	_, scopes, entries := getEffectiveScopes(t, vocab, manage)
+	if !slices.Equal(scopes, []string{read, manage, view}) {
+		t.Fatalf("effective scopes %v", scopes)
+	}
+	want := map[string][]string{manage: {read}, read: {view}}
+	for _, entry := range entries {
+		if len(entry.Suggests) != 0 || !slices.Equal(entry.Requires, want[entry.Scope]) {
+			t.Errorf("unexpected requirements or suggestions: %+v", entry)
 		}
 	}
 }

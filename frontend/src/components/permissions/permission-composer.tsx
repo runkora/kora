@@ -80,7 +80,8 @@ export function PermissionComposer({
     s.tables.some((t) => t.actions.includes('Manage runs')),
   ) && (
     <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
-      Manage runs allows starting, messaging, interrupting and stopping runs.
+      Manage runs includes Read runs and lets you start, message, interrupt and stop runs. Read runs
+      includes View agent.
     </Text>
   );
   const navigation = (

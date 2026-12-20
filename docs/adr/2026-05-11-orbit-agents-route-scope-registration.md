@@ -88,9 +88,9 @@ In addition to the four static scopes above, kora-agents registers per-agent-typ
 | `agents:runs:{slug}:write` | `agents` | `["runs", "{slug}"]` | `write` | Start, message, and terminate runs for a specific agent type |
 | `agents:usage:{slug}:read` | `agents` | `["usage", "{slug}"]` | `read` | View usage, spend and budget for a specific agent type |
 
-For example, a `coder` agent type produces:
-- `agents:runs:coder:read` — read access to coder runs
-- `agents:runs:coder:write` — write access to coder runs
+**Run permissions for an individual agent.** A person managing runs needs to inspect those runs and identify the agent. A console suggestion alone leaves API clients with different access. The agent service declares two `requires` relationships in the vocabulary for each registered slug. For example, `agents:runs:coder:write` requires `agents:runs:coder:read`, which requires `agents:types:coder:read`. Policy expands both dependencies when compiling existing and new grants and roles, including grants backing API keys. The stored selection stays unchanged.
+
+A family scope inherits the requirements of the registered agents it covers. A single agent never confers a tenant-wide read. The separate `agents:runs:delegated:write` capability keeps its starter restrictions. Reading another person's delegated runs still requires `agents:delegated:read`. Usage, agent editing, identity and credential handling are unchanged.
 
 **OPA scope hierarchy.** The existing `scope_covers` rule in `authz.rego` uses colon-delimited path-prefix matching: a principal holding `agents:runs:write` automatically satisfies `agents:runs:coder:write` because the prefix matches. No OPA policy changes are required. Per-agent-type scopes serve as fine-grained vocabulary entries for the portal and grants — they are most useful for creating roles scoped to a single agent type (e.g. an `agent-coder-operator` role), while `agents:runs:write` remains the catch-all for admins.
 

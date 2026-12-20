@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
+	"github.com/runkora/kora/backend/internal/platform/policy"
 )
 
 // stubSlugLister is the whole repository surface scope registration uses.
@@ -126,6 +128,40 @@ func TestInitScopeRegistrationPublishesRoutesAndSlugScopes(t *testing.T) {
 	for _, want := range []string{"agents:usage:read", "agents:delegated:read", "agents:runs:delegated:write"} {
 		if _, ok := declared[want]; !ok {
 			t.Errorf("scope %q missing from the registration", want)
+		}
+	}
+}
+
+func TestAgentRunRequirements(t *testing.T) {
+	edges := map[string][]string{}
+	for _, entry := range agentScopes([]string{"triage", "release"}) {
+		if len(entry.Requires) > 0 {
+			edges[entry.Scope] = entry.Requires
+		}
+	}
+	requirements := policy.IndexRequirements(edges)
+	const (
+		view   = "agents:types:triage:read"
+		read   = "agents:runs:triage:read"
+		manage = "agents:runs:triage:write"
+	)
+	for _, tc := range []struct {
+		scope string
+		want  []string
+	}{
+		{view, []string{view}},
+		{read, []string{read, view}},
+		{manage, []string{manage, read, view}},
+		{"agents:usage:triage:read", []string{"agents:usage:triage:read"}},
+		{"agents:runs:delegated:write", []string{"agents:runs:delegated:write"}},
+		{"agents:runs:read", []string{"agents:runs:read", view, "agents:types:release:read"}},
+		{"agents:runs:write", []string{"agents:runs:write", read, view, "agents:runs:release:read", "agents:types:release:read"}},
+	} {
+		got := requirements.Expand([]string{tc.scope})
+		slices.Sort(got)
+		slices.Sort(tc.want)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s expands to %v, want %v", tc.scope, got, tc.want)
 		}
 	}
 }

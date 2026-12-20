@@ -66,6 +66,8 @@ A person changing a preference, filtering runs or completing a wizard should rec
 
 People composing direct grants, role mappings and personal API keys should recognise the same permission categories, actions, search, review and live explanations of required access. Keep broad access separate from selecting individual resources. Show what will be added or removed before saving. If the saved selection changed during editing, keep the newer state and ask the editor to reload. Preserve budgets and the existing ownership rules.
 
+For an individual agent, Manage runs includes Read runs, and Read runs includes View agent. Show and lock required permissions as soon as someone makes a selection. When they clear it, keep permissions they selected independently. Apply the same hierarchy to existing assignments and show the full access before saving.
+
 A member investigating a refusal can open My access at the relevant permission. Use the same categories in read-only mode. Identify the source of access and distinguish a partial match from unavailable data. Administrators can choose a principal, an action and a resource, inspect known grants, and try a separate simulation. Unknown role membership must remain visible. A reviewer with event access can open relevant history from a role, grant, key or access check.
 
 Keep spending controls in Model Gateway. Explain that personal keys spend against their owner's limits.
