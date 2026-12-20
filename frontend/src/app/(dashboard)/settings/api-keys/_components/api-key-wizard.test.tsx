@@ -272,6 +272,56 @@ describe('Compose key permissions', () => {
     expect(screen.getByRole('checkbox', { name: /View agent · Release/ })).toBeChecked();
     expect(screen.getByRole('button', { name: /Skills, 1 of 1 selected/ })).toBeVisible();
   });
+  it('locks both agent reads under Manage runs and retains independent selections', async () => {
+    const view = 'agents:types:release:read';
+    const read = 'agents:runs:release:read';
+    const manage = 'agents:runs:release:write';
+    const other = 'agents:types:other:read';
+    render(
+      <TooltipProvider>
+        <ApiKeyWizard
+          availableScopes={[view, read, manage, other]}
+          scopeOptions={[
+            { scope: read, requires: [view] },
+            { scope: manage, requires: [read] },
+          ]}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fillName();
+    next();
+    const viewBox = () => screen.getByRole('checkbox', { name: /View agent · Release/ });
+    const readBox = () => screen.getByRole('checkbox', { name: /Read runs · Release/ });
+    const management = /Manage runs · Release/;
+    toggle(management);
+    for (const box of [viewBox(), readBox()]) {
+      expect(box).toBeChecked();
+      expect(box).toBeDisabled();
+    }
+    expect(screen.getByRole('checkbox', { name: /View agent · Other/ })).not.toBeChecked();
+    toggle(management);
+    expect(viewBox()).not.toBeChecked();
+    expect(readBox()).not.toBeChecked();
+    fireEvent.click(readBox());
+    expect(viewBox()).toBeDisabled();
+    toggle(management);
+    toggle(management);
+    expect(readBox()).toBeEnabled();
+    expect(readBox()).toBeChecked();
+    expect(viewBox()).toBeDisabled();
+    fireEvent.click(readBox());
+    toggle(management);
+    next();
+    click('Agents 3 scopes, 2 required');
+    expect(screen.getAllByText('Required by')).toHaveLength(2);
+    createToken.mockResolvedValue({ ok: true, pat: PAT });
+    fireEvent.click(createButton());
+    await screen.findByText('API key created');
+    expect(createToken.mock.calls[0][0].scopes).toEqual([manage]);
+  });
+
   it('locks shared requirements until the last reason is gone and submits only explicit permissions', async () => {
     start();
     toggle(/Read · Issues/);

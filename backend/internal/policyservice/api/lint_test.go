@@ -11,6 +11,8 @@ import (
 
 func TestCoherenceWarnings(t *testing.T) {
 	vocab := []*vocabulary.ScopeEntry{
+		{Scope: "agents:runs:coder:write", Requires: []string{"agents:runs:coder:read"}},
+		{Scope: "agents:runs:coder:read", Requires: []string{"agents:types:coder:read"}},
 		{Scope: "connection:github:metadata:read"},
 		{Scope: "connection:github:issues:write", Requires: []string{"connection:github:metadata:read"}},
 		{Scope: "mcp:kora:runs.list:use", Requires: []string{"agents:runs:read"}},
@@ -32,10 +34,8 @@ func TestCoherenceWarnings(t *testing.T) {
 		{"qualified connection scope without metadata", []string{"connection:github:issues:kora:write"},
 			[]string{"connection:github:issues:kora:write needs connection:github:metadata:read, which is not included"}},
 		{"adapter without metadata scope", []string{"connection:k8s:workloads:read"}, nil},
-		{"per-agent run without types read", []string{"agents:runs:coder:write"},
-			[]string{"agents:runs:coder:write needs agents:types:coder:read, which is not included"}},
-		{"per-agent run with tenant types read", []string{"agents:runs:coder:read", "agents:types:read"}, nil},
-		{"per-agent run with per-agent types read", []string{"agents:runs:coder:read", "agents:types:coder:read"}, nil},
+		{"run management includes both reads", []string{"agents:runs:coder:write"}, nil},
+		{"reading runs includes the definition", []string{"agents:runs:coder:read"}, nil},
 		{"mode run scope is not per-agent", []string{"agents:runs:delegated:write"}, nil},
 		{"types write without read", []string{"agents:types:delegated:write"},
 			[]string{"agents:types:delegated:write needs agents:types:read, which is not included"}},

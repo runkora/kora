@@ -571,27 +571,33 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "platform:integrations:read", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "read", Description: "View integrations and their status"},
 	}
 	for _, slug := range slugs {
+		// Only named agents form the run hierarchy. The delegated write
+		// capability above is a separate, starter-limited permission.
+		view := "agents:types:" + slug + ":read"
+		read := "agents:runs:" + slug + ":read"
 		decls = append(decls,
 			routescopes.ScopeDeclaration{
-				Scope:        "agents:types:" + slug + ":read",
+				Scope:        view,
 				ResourceType: "agents",
 				PathSegments: []string{"types", slug},
 				Action:       "read",
 				Description:  "View the " + slug + " agent type definition",
 			},
 			routescopes.ScopeDeclaration{
-				Scope:        "agents:runs:" + slug + ":read",
+				Scope:        read,
 				ResourceType: "agents",
 				PathSegments: []string{"runs", slug},
 				Action:       "read",
 				Description:  "View runs and events for the " + slug + " agent type",
+				Requires:     []string{view},
 			},
 			routescopes.ScopeDeclaration{
 				Scope:        "agents:runs:" + slug + ":write",
 				ResourceType: "agents",
 				PathSegments: []string{"runs", slug},
 				Action:       "write",
-				Description:  "Start, message, and terminate runs for the " + slug + " agent type",
+				Description:  "Start, message, interrupt and stop runs for the " + slug + " agent type",
+				Requires:     []string{read},
 			},
 			routescopes.ScopeDeclaration{
 				Scope:        "agents:usage:" + slug + ":read",

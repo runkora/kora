@@ -39,12 +39,6 @@ var coherenceRules = []coherenceRule{
 		},
 		declaredOnly: true,
 	},
-	{ // Starting or reading an agent's runs needs the agent's definition.
-		matches: func(p []string) bool {
-			return len(p) == 4 && p[0] == "agents" && p[1] == "runs" && p[2] != "delegated" && p[2] != "autonomous"
-		},
-		companion: func(p []string) string { return "agents:types:" + p[2] + ":read" },
-	},
 	{ // Editing agent definitions needs reading them.
 		matches:   func(p []string) bool { return len(p) >= 3 && p[0] == "agents" && p[1] == "types" && last(p) == "write" },
 		companion: fixed("agents:types:read"),

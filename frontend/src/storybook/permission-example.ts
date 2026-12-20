@@ -13,23 +13,25 @@ const jobs = [
   'rollout-monitor',
   'test-runner',
 ];
-export const agentScopes = teams.flatMap((team) =>
+const agentPermissions = teams.flatMap((team) =>
   jobs.flatMap((job) => {
     const slug = team + '-' + job;
+    const view = 'agents:types:' + slug + ':read';
+    const read = 'agents:runs:' + slug + ':read';
     return [
-      'agents:types:' + slug + ':read',
-      'agents:runs:' + slug + ':read',
-      'agents:runs:' + slug + ':write',
+      { scope: view },
+      { scope: read, requires: [view] },
+      { scope: 'agents:runs:' + slug + ':write', requires: [read] },
     ];
   }),
 );
+export const agentScopes = agentPermissions.map(({ scope }) => scope);
 const metadata = 'connection:github:metadata:read';
 const github = ['issues:read', 'pulls:read', 'pulls:write', 'ci:read'].map(
   (s) => 'connection:github:' + s,
 );
 const tool = 'mcp:github:review_pull_request:use';
 const scopes = [
-  ...agentScopes,
   metadata,
   ...github,
   tool,
@@ -51,7 +53,7 @@ const scopes = [
 ];
 
 export const permissionExample = {
-  availableScopes: scopes,
+  availableScopes: [...agentScopes, ...scopes],
   integrations: [
     {
       name: 'github',
@@ -69,15 +71,18 @@ export const permissionExample = {
     },
   ],
 
-  scopeOptions: scopes.map((scope) => ({
-    scope,
-    requires:
-      scope === tool
-        ? ['connection:github:pulls:write']
-        : scope === 'mcp:github:list_issues:use'
-          ? ['connection:github:issues:read']
-          : github.includes(scope)
-            ? [metadata]
-            : undefined,
-  })),
+  scopeOptions: [
+    ...agentPermissions,
+    ...scopes.map((scope) => ({
+      scope,
+      requires:
+        scope === tool
+          ? ['connection:github:pulls:write']
+          : scope === 'mcp:github:list_issues:use'
+            ? ['connection:github:issues:read']
+            : github.includes(scope)
+              ? [metadata]
+              : undefined,
+    })),
+  ],
 };
