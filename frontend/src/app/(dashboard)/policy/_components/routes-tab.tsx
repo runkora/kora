@@ -36,6 +36,7 @@ interface FlatRoute {
   pathPrefix: string;
   method: string;
   requiredScope: string;
+  requirement: string;
 }
 
 const METHOD_COLORS: Record<string, TextProps['color']> = {
@@ -46,12 +47,37 @@ const METHOD_COLORS: Record<string, TextProps['color']> = {
   DELETE: 'status-error',
 };
 
+const NO_GATEWAY_SCOPE = 'No gateway scope';
+
 const sortFields = [
   { value: 'service', label: 'Service' },
   { value: 'method', label: 'Method' },
   { value: 'pathPrefix', label: 'Path prefix' },
-  { value: 'requiredScope', label: 'Required scope' },
+  { value: 'requirement', label: 'Gateway scope' },
 ] as const;
+
+function GatewayScope({ route }: { route: FlatRoute }) {
+  if (route.requiredScope) return <ScopeChip scope={route.requiredScope} />;
+  if (route.requirement === NO_GATEWAY_SCOPE) {
+    return (
+      <Text
+        as="span"
+        size="caption"
+        color="muted"
+        role="img"
+        aria-label={NO_GATEWAY_SCOPE}
+        title={NO_GATEWAY_SCOPE}
+      >
+        —
+      </Text>
+    );
+  }
+  return (
+    <Text size="caption" color="muted">
+      {route.requirement}
+    </Text>
+  );
+}
 
 function RouteControls({
   services,
@@ -116,7 +142,7 @@ function RouteControls({
             [
               ['Method', methods],
               ['Service', services],
-              ['Required scope', scopes],
+              ['Gateway scope', scopes],
             ] as const
           ).map(([label, filter]) => (
             <Stack key={label} gap="snug">
@@ -125,7 +151,7 @@ function RouteControls({
               </Text>
               {filter === scopes && (
                 <Input
-                  aria-label="Search required scopes"
+                  aria-label="Search gateway scopes"
                   placeholder="Search scopes…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -187,6 +213,9 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
           pathPrefix: route.path_prefix,
           method: route.method,
           requiredScope: route.required_scope,
+          requirement:
+            route.required_scope ||
+            (route.authenticated_only ? NO_GATEWAY_SCOPE : 'Unknown gateway scope'),
         });
       }
     }
@@ -215,7 +244,7 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
   const services = usePolicyFilter(serviceOptions);
   const methods = usePolicyFilter(methodOptions);
   const scopes = usePolicyFilter(
-    useMemo(() => scopeColumnFilter(flatRoutes, (r) => [r.requiredScope]).options, [flatRoutes]),
+    useMemo(() => scopeColumnFilter(flatRoutes, (r) => [r.requirement]).options, [flatRoutes]),
   );
   const visible = useMemo(
     () =>
@@ -223,11 +252,11 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
         (r) =>
           (!q ||
             `${r.method} ${r.pathPrefix}`.toLowerCase().includes(q) ||
-            r.requiredScope.toLowerCase().includes(q) ||
+            r.requirement.toLowerCase().includes(q) ||
             r.service.toLowerCase().includes(q)) &&
           (!services.selected.size || services.selected.has(r.service)) &&
           (!methods.selected.size || methods.selected.has(r.method)) &&
-          (!scopes.selected.size || scopes.selected.has(r.requiredScope)),
+          (!scopes.selected.size || scopes.selected.has(r.requirement)),
       ),
     [flatRoutes, services, methods, scopes, q],
   );
@@ -276,11 +305,14 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
                   {r.pathPrefix}
                 </Text>
               </Stack>
-              <Text size="supporting" mono color="accent">
-                {r.requiredScope}
-              </Text>
+              {r.requiredScope && (
+                <Text size="supporting" mono color="accent">
+                  {r.requiredScope}
+                </Text>
+              )}
               <Text size="caption" color="muted">
                 {r.service}
+                {!r.requiredScope && ' · ' + r.requirement}
               </Text>
             </Stack>
           ),
@@ -317,13 +349,13 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
       },
       {
         id: 'requiredScope',
-        header: 'Required scope',
+        header: 'Gateway scope',
         gridWidth: 'minmax(0, 2fr)',
         minWidth: '12rem',
         sortable: true,
-        sortAccessor: (r) => r.requiredScope,
+        sortAccessor: (r) => r.requirement,
         filter: scopes,
-        cell: (r) => <ScopeChip scope={r.requiredScope} />,
+        cell: (r) => <GatewayScope route={r} />,
       },
     ];
   }, [compact, services, methods, scopes, order]);
@@ -333,7 +365,9 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
       <Stack gap="none">
         <Heading variant="title">Routes</Heading>
         <Text size="supporting" color="muted">
-          Find the scope each service requires for a request method and path.
+          All routes require a valid token.{' '}
+          {!compact && 'A dash means the gateway checks no additional scope. '}Services may still
+          check ownership or permissions.
         </Text>
       </Stack>
       {initialError ? (

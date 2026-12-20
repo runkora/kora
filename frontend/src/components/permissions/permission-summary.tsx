@@ -36,6 +36,8 @@ export function groupIcon(id: string): IconName {
       return 'webhook';
     case 'inference':
       return 'sparkles';
+    case 'skills':
+      return 'box';
     case 'platform':
       return 'layers';
     case 'trigger':
@@ -54,7 +56,10 @@ export function breakdown(groups: PermissionGroup[], all: string[]) {
       const selected = section.tables.flatMap((table) =>
         table.actions
           .map((action) => ({
-            action,
+            action:
+              action === 'Fire' && scopes.has('trigger:fire') && table.id === 'trigger'
+                ? 'Fire all manual triggers'
+                : action,
             names: table.rows.flatMap((row) => {
               const name = row.cells[action]?.scope;
               return name && scopes.has(name) ? [name] : [];

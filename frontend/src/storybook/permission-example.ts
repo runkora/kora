@@ -35,6 +35,15 @@ const scopes = [
   metadata,
   ...github,
   tool,
+  'mcp:invoke',
+  'mcp:github:use',
+  'skills:bundle:use',
+  'skills:bundles:write',
+  'skills:read',
+  'triggers:write',
+  'inference:use',
+  'inference:anthropic:use',
+  'inference:anthropic:haiku:use',
   'mcp:github:list_issues:use',
   'connection:github:read',
   'connection:slack:channels:read',
@@ -77,12 +86,14 @@ export const permissionExample = {
       scope,
       requires:
         scope === tool
-          ? ['connection:github:pulls:write']
+          ? ['connection:github:pulls:write', 'mcp:invoke']
           : scope === 'mcp:github:list_issues:use'
-            ? ['connection:github:issues:read']
-            : github.includes(scope)
-              ? [metadata]
-              : undefined,
+            ? ['connection:github:issues:read', 'mcp:invoke']
+            : scope.startsWith('mcp:') && scope.endsWith(':use')
+              ? ['mcp:invoke']
+              : github.includes(scope)
+                ? [metadata]
+                : undefined,
     })),
   ],
 };

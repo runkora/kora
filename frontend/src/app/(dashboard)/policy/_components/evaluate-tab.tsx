@@ -9,6 +9,7 @@ import {
   Card,
   CardContent,
   CardHeader,
+  Grid,
   Icon,
   Input,
   Modal,
@@ -71,11 +72,19 @@ function permissionChoices(options: ScopeOption[]) {
       for (const table of section.tables) {
         for (const row of table.rows) {
           for (const [action, entry] of Object.entries(row.cells)) {
-            const context = group.id === 'integrations' ? section.label + ' · ' : '';
+            const context =
+              group.id === 'integrations' && section.id !== 'mcp' ? section.label + ' · ' : '';
             const task = action + ' · ' + context + row.label;
+            let label = task;
+            if (action === 'Allow') {
+              label =
+                row.label === entry.scope && entry.description && entry.description.length <= 60
+                  ? entry.description
+                  : row.label;
+            }
             choices.push({
               value: entry.scope,
-              label: table.id === 'agents' ? task : entry.description || task,
+              label,
               group: group.label,
               description: entry.scope,
               keywords: [task, section.label, entry.description ?? ''],
@@ -123,7 +132,7 @@ function PrincipalPicker({
       icon: p.type === 'AGENT' ? 'bot' : p.type === 'SERVICE' ? 'zap' : 'user',
     }));
   return (
-    <Stack gap="snug" grow minWidth="form-field">
+    <Stack gap="snug" grow minWidth="none">
       <Stack direction="horizontal" align="center" justify="between" wrap gap="tight">
         <Text size="caption" weight="emphasis">
           Who
@@ -148,7 +157,7 @@ function PrincipalPicker({
         </Stack>
       </Stack>
       {manual ? (
-        <Stack direction="horizontal" gap="snug">
+        <Grid cols={{ base: 1, sm: 2 }} gap="snug">
           <Select
             value={value.type}
             onValueChange={(type) => onChange({ type: type as Principal['type'], id: '' })}
@@ -166,7 +175,7 @@ function PrincipalPicker({
             disabled={disabled}
             onChange={(event) => onChange({ type: value.type, id: event.target.value })}
           />
-        </Stack>
+        </Grid>
       ) : (
         <Select
           aria-label="Who"
@@ -200,7 +209,9 @@ function AccessEvidence({
   data,
   callerId,
   scope,
+  name,
 }: {
+  name: string;
   data: ScopesExplainResponse;
   callerId: string;
   scope: string;
@@ -246,8 +257,8 @@ function AccessEvidence({
         <Stack gap="comfortable" minWidth="none" style={{ overflowWrap: 'anywhere' }}>
           <Stack direction="horizontal" align="center" gap="snug" wrap>
             <PrincipalBadge type={data.principal_type} />
-            <Text size="caption" mono color="muted">
-              {data.principal_id}
+            <Text size="supporting" weight="emphasis" title={data.principal_id}>
+              {name}
             </Text>
             {scope ? (
               <ScopeChip scope={scope} />
@@ -307,6 +318,19 @@ function AccessEvidence({
   );
 }
 
+function accessHint(actor: Principal, callerId: string, simulate: boolean, role: string) {
+  if (actor.type !== 'HUMAN') {
+    if (simulate) return 'Delegated runs also depend on the person who started them.';
+    return actor.type === 'AGENT'
+      ? 'Shows direct grants for this agent.'
+      : 'Shows direct grants for this service.';
+  }
+  if (simulate && role)
+    return 'This role replaces sign-in roles for the test. Direct grants still apply. The result cannot confirm membership.';
+  if (actor.id.trim() === callerId) return 'Includes your sign-in roles and direct grants.';
+  return 'Only direct grants are included. Sign-in roles are unknown.';
+}
+
 function decisionReason(reason: string) {
   if (reason.startsWith('role:')) return 'Matched role · ' + reason.slice('role:'.length);
   if (reason.startsWith('grant:')) return 'Matched direct grant · ' + reason.slice('grant:'.length);
@@ -342,17 +366,26 @@ export function EvaluateTab({
   const simulate = mode === 'simulate';
   const id = actor.id.trim();
   const human = actor.type === 'HUMAN';
-  const known = choices.some((c) => c.value === scope);
+  const permission = choices.find((c) => c.value === scope);
+  const name =
+    human && id === callerId
+      ? 'My session'
+      : actor.label || principals.find((p) => identity(p) === identity(actor))?.label || id;
+  function switchMode(next: string) {
+    setMode(next);
+    clear();
+    setRole('');
+  }
 
   function clear() {
     setSimulation(null);
     setError(null);
   }
-  async function run() {
+  async function run(checkSimulation: boolean) {
     clear();
     setBusy(true);
     try {
-      if (simulate) {
+      if (checkSimulation) {
         const parts = scope.split(':');
         const result = await simulatePolicyCheck({
           principal_type: actor.type,
@@ -379,16 +412,13 @@ export function EvaluateTab({
     <Stack gap="comfortable">
       <PageSectionHeader
         title="Check access"
-        description="Find where a permission comes from or test a policy without changing access."
+        description={
+          simulate
+            ? 'Test one permission without changing access. The result reflects the current policy.'
+            : 'See which roles and direct grants give someone access.'
+        }
       />
-      <Tabs
-        value={mode}
-        onValueChange={(next) => {
-          setMode(next);
-          clear();
-          setRole('');
-        }}
-      >
+      <Tabs value={mode} onValueChange={switchMode}>
         <TabsList>
           <TabsTrigger value="lookup" disabled={busy}>
             Permission lookup
@@ -402,7 +432,7 @@ export function EvaluateTab({
             <Card column>
               <CardContent padded>
                 <Stack gap="comfortable">
-                  <Stack direction="horizontal" gap="comfortable" align="end" wrap>
+                  <Grid cols={{ base: 1, lg: 2 }} gap="comfortable" style={{ alignItems: 'end' }}>
                     <PrincipalPicker
                       callerId={callerId}
                       principals={principals}
@@ -415,12 +445,12 @@ export function EvaluateTab({
                         clear();
                       }}
                     />
-                    <Stack gap="snug" grow minWidth="form-field">
-                      <Text size="caption" weight="emphasis">
-                        Action and resource
+                    <Stack gap="snug" grow minWidth="none">
+                      <Text size="caption" weight="emphasis" style={{ lineHeight: '2rem' }}>
+                        Permission
                       </Text>
                       <Select
-                        aria-label="Action and resource"
+                        aria-label="Permission"
                         searchPlaceholder="Search actions, resources or scopes…"
                         value={scope}
                         placeholder={simulate ? 'Choose a permission…' : 'All permissions'}
@@ -434,8 +464,38 @@ export function EvaluateTab({
                         }
                       />
                     </Stack>
+                  </Grid>
+                  {principalHint && (
+                    <Text size="caption" color="muted">
+                      {principalHint}
+                    </Text>
+                  )}
+                  {scopesError && <Alert variant="error">{scopesError}</Alert>}
+                  {scope && !permission && !scopesError && (
+                    <Text size="caption" color="muted">
+                      This permission is missing from the scope reference. Only lookup is available
+                      for this scope.
+                    </Text>
+                  )}
+                  {simulate && human && rolesError && (
+                    <Text size="caption" color="muted">
+                      {rolesError} You can still check a permission without assuming a role.
+                    </Text>
+                  )}
+                  <Separator />
+                  <Stack
+                    direction="horizontal"
+                    align="end"
+                    justify="between"
+                    wrap
+                    gap="comfortable"
+                  >
                     {simulate && human && (
-                      <Stack gap="snug" grow minWidth="form-field-sm">
+                      <Stack
+                        gap="snug"
+                        minWidth="none"
+                        style={{ flex: '1 1 14rem', maxWidth: '100%' }}
+                      >
                         <Text size="caption" weight="emphasis">
                           Assumed role
                         </Text>
@@ -457,61 +517,61 @@ export function EvaluateTab({
                         />
                       </Stack>
                     )}
-                    <Button
-                      disabled={busy || !id || (simulate && (!known || !!scopesError))}
-                      onClick={run}
+
+                    <Stack
+                      gap="snug"
+                      minWidth="none"
+                      style={{ flex: '2 1 16rem', alignSelf: 'center' }}
                     >
-                      {busy ? 'Checking…' : simulate ? 'Run simulation' : 'Look up'}
+                      <Text size="caption" color="muted" style={{ lineHeight: 1.5 }}>
+                        {accessHint(actor, callerId, simulate, role)}
+                      </Text>
+                    </Stack>
+                    <Button
+                      disabled={busy || !id || (simulate && (!permission || !!scopesError))}
+                      onClick={() => run(simulate)}
+                    >
+                      {busy
+                        ? 'Checking…'
+                        : simulate
+                          ? 'Run simulation'
+                          : explain
+                            ? 'Refresh'
+                            : 'Look up'}
                     </Button>
                   </Stack>
-                  {principalHint && (
-                    <Text size="caption" color="muted">
-                      {principalHint}
-                    </Text>
-                  )}
-                  {scopesError && <Alert variant="error">{scopesError}</Alert>}
-                  {scope && !known && !scopesError && (
-                    <Text size="caption" color="muted">
-                      This permission is missing from the scope reference. Only lookup is available
-                      for this scope.
-                    </Text>
-                  )}
-                  {simulate && human && rolesError && (
-                    <Text size="caption" color="muted">
-                      {rolesError} You can still check a permission without assuming a role.
-                    </Text>
-                  )}
-                  {simulate && (
-                    <Text size="supporting" color="muted">
-                      {human
-                        ? role
-                          ? 'This uses the selected role in place of sign-in roles. It cannot confirm membership.'
-                          : id === callerId
-                            ? 'This uses your current sign-in roles and direct grants.'
-                            : 'Only direct grants are included. Sign-in roles are unknown.'
-                        : 'Delegated runs also depend on the person who started them.'}{' '}
-                      A simulation cannot explain a past decision.
-                    </Text>
-                  )}
                 </Stack>
               </CardContent>
             </Card>
             {error && <Alert variant="error">{error}</Alert>}
             {!simulate && explain && (
-              <AccessEvidence data={explain} callerId={callerId} scope={scope} />
+              <AccessEvidence name={name} data={explain} callerId={callerId} scope={scope} />
             )}
             {simulate && simulation && (
               <Card column>
                 <CardHeader
                   title={simulation.allow ? 'Allowed in simulation' : 'Denied in simulation'}
+                  action={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        switchMode('lookup');
+                        void run(false);
+                      }}
+                    >
+                      View sources
+                      <Icon name="arrow-right" size="xs" />
+                    </Button>
+                  }
                   leadingIcon={simulation.allow ? 'check-circle' : 'x-circle'}
                 />
                 <CardContent>
                   <Stack gap="snug" style={{ overflowWrap: 'anywhere' }}>
                     <Stack direction="horizontal" gap="snug" align="center" wrap>
                       <PrincipalBadge type={actor.type} />
-                      <Text size="caption" mono>
-                        {id}
+                      <Text size="supporting" weight="emphasis" title={id}>
+                        {name}
                       </Text>
                       {role && (
                         <Badge variant="secondary" size="sm">
@@ -523,11 +583,6 @@ export function EvaluateTab({
                     <Text size="supporting" color="muted">
                       {decisionReason(simulation.reason)}
                     </Text>
-                    {!simulation.allow && (
-                      <Text size="supporting">
-                        Use Permission lookup to review the available sources for this permission.
-                      </Text>
-                    )}
                   </Stack>
                 </CardContent>
               </Card>

@@ -49,7 +49,9 @@ it('opens the linked grant with a named principal, exact permission and limited 
   );
   expect(fetchScopesExplain).toHaveBeenCalledWith('session', 'HUMAN', target.principal_id);
   expect(screen.getByLabelText('Who')).toHaveTextContent('Maya Chen');
-  expect(screen.getByLabelText('Action and resource')).toHaveTextContent('List and inspect agents');
+  expect(screen.getByLabelText('Permission')).toHaveTextContent(
+    'List and inspect agents and their runs',
+  );
   expect(screen.getByText('Permission found')).toBeVisible();
   expect(screen.getByText(/Role access is unknown/)).toBeVisible();
   expect(screen.queryByText(/Showing the first/)).toBeNull();

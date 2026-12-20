@@ -340,8 +340,24 @@ func (s *Service) ListGrants(ctx context.Context, tenantID string, principalType
 	return s.grantRepo.List(ctx, tenantID, principalType, principalID, limit, offset)
 }
 
+// assignmentEntry projects the same requirements for the grant, role and
+// personal key pickers. Never modify the upstream graph used for delegation.
+func assignmentEntry(e *vocabulary.ScopeEntry) *vocabulary.ScopeEntry {
+	entry := *e
+	entry.Requires = policy.GrantRequirements(e.Scope, e.Requires)
+	return &entry
+}
+
 func (s *Service) ListVocabulary(ctx context.Context, resourceType string) ([]*vocabulary.ScopeEntry, error) {
-	return s.vocabRepo.List(ctx, resourceType)
+	vocab, err := s.vocabRepo.List(ctx, resourceType)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]*vocabulary.ScopeEntry, 0, len(vocab))
+	for _, e := range vocab {
+		entries = append(entries, assignmentEntry(e))
+	}
+	return entries, nil
 }
 
 // ListVocabularyWithUsage returns all scopes with grant and role usage counts
@@ -352,11 +368,18 @@ func (s *Service) ListVocabularyWithUsage(ctx context.Context, resourceType, ten
 	if err != nil {
 		return nil, err
 	}
-	reserved, err := s.reservedRoles(ctx)
+	vocab, err := s.vocabRepo.List(ctx, "")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list vocabulary: %w", err)
+	}
+	reserved := bundle.ReservedRoles(vocab)
+	// The usage query only returns counts and display metadata.
+	requirements := make(map[string][]string, len(vocab))
+	for _, e := range vocab {
+		requirements[e.Scope] = policy.GrantRequirements(e.Scope, e.Requires)
 	}
 	for _, e := range entries {
+		e.Requires = requirements[e.Scope]
 		for _, scopes := range reserved {
 			if slices.Contains(scopes, e.Scope) {
 				e.RoleCount++
@@ -438,7 +461,11 @@ func (s *Service) Stats(ctx context.Context, tenantID string) (*statsResponse, e
 }
 
 func (s *Service) GetScope(ctx context.Context, scope string) (*vocabulary.ScopeEntry, error) {
-	return s.vocabRepo.GetByScope(ctx, scope)
+	entry, err := s.vocabRepo.GetByScope(ctx, scope)
+	if err != nil || entry == nil {
+		return nil, err
+	}
+	return assignmentEntry(entry), nil
 }
 
 // EffectiveScopeEntries returns one vocabulary entry per scope, in input order,
@@ -459,7 +486,7 @@ func EffectiveScopeEntries(scopes []string, vocab []*vocabulary.ScopeEntry) []*v
 				PathSegments: append([]string{}, e.PathSegments...),
 				Action:       e.Action,
 				Description:  e.Description,
-				Requires:     slices.Clone(e.Requires),
+				Requires:     slices.Clone(policy.GrantRequirements(e.Scope, e.Requires)),
 			})
 			continue
 		}

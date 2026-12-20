@@ -243,8 +243,17 @@ export const ROUTE_REGISTRATIONS: RouteRegistration[] = [
     tenant_id: '',
     registered_at: minutesAgo(600),
     routes: [
-      { path_prefix: '/v1/tokens', method: 'GET', required_scope: 'tokens:read' },
-      { path_prefix: '/v1/identity/users', method: 'GET', required_scope: 'platform:grants:read' },
+      {
+        path_prefix: '/api/v1/identity/tokens',
+        method: 'GET',
+        required_scope: '',
+        authenticated_only: true,
+      },
+      {
+        path_prefix: '/api/v1/identity/users',
+        method: 'GET',
+        required_scope: 'identity:users:read',
+      },
     ],
   },
   {

@@ -127,6 +127,7 @@ export interface RouteScope {
   path_prefix: string;
   method: string;
   required_scope: string;
+  authenticated_only?: boolean;
 }
 
 export interface ScopeDeclaration {

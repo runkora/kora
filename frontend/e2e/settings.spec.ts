@@ -104,10 +104,10 @@ test('members manage personal keys outside Profile and can still use a gateway b
   await page.getByRole('button', { name: 'Create key' }).click();
   await page.getByLabel(/^Name/).fill('skills-reader');
   await page.getByRole('button', { name: /continue/i }).click();
-  await page.getByRole('button', { name: 'Inspect Skills', exact: true }).click();
+  await page.getByRole('button', { name: 'Inspect Skills and bundles', exact: true }).click();
   await expect(page.getByText('List available skills')).toBeVisible();
   await expect(page.getByRole('button', { name: /continue/i })).toBeDisabled();
-  const read = page.getByRole('checkbox', { name: 'Read · Skills' });
+  const read = page.getByRole('checkbox', { name: 'Read · Skills and bundles', exact: true });
   await read.press('Space');
   await expect(read).toBeChecked();
   await page.getByRole('button', { name: /continue/i }).click();

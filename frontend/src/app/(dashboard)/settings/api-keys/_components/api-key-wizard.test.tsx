@@ -185,6 +185,63 @@ describe('Compose key permissions', () => {
     next();
   }
   beforeEach(() => createToken.mockReset());
+  it('includes the MCP gateway once and keeps server and path rollups out of bulk selection', () => {
+    const gate = 'mcp:invoke';
+    const available = [
+      gate,
+      'mcp:kora:use',
+      'mcp:kora:runs:use',
+      'mcp:kora:runs:get:use',
+      'mcp:kora:runs:list:use',
+    ];
+    render(
+      <TooltipProvider>
+        <ApiKeyWizard
+          availableScopes={available}
+          scopeOptions={available.map((scope) => ({
+            scope,
+            requires: scope === gate ? [] : [gate],
+          }))}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fillName();
+    next();
+    const gateway = () => screen.getByRole('checkbox', { name: /Access the MCP gateway/ });
+    toggle(/Use for 2 editable resources/);
+    expect(gateway()).toBeChecked();
+    expect(gateway()).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /Use · All tools on kora/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Use · Runs · All tools/ })).not.toBeChecked();
+    toggle(/Use · Runs \/ list/);
+    expect(gateway()).toBeDisabled();
+    toggle(/Use · Runs \/ get/);
+    expect(gateway()).not.toBeChecked();
+    expect(gateway()).toBeEnabled();
+    toggle(/Use · All tools on kora/);
+    expect(gateway()).toBeDisabled();
+  });
+  it('selects named models without granting future models or changing the gateway', () => {
+    renderWizard([
+      'inference:invoke',
+      'inference:list',
+      'inference:use',
+      'inference:anthropic:use',
+      'inference:anthropic:haiku:use',
+      'inference:anthropic:sonnet:use',
+    ]);
+    fillName();
+    next();
+    toggle(/Use for 2 editable resources/);
+    expect(screen.getByRole('checkbox', { name: /Use · All models/ })).not.toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: /Use · Anthropic \/ All models/ }),
+    ).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Invoke · Model gateway/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Use · Anthropic \/ haiku/ })).toBeChecked();
+  });
   it('shows tools and their required API access together and keeps bulk changes within an instance', async () => {
     const tool = 'mcp:tools:list_issues:use';
     const available = [

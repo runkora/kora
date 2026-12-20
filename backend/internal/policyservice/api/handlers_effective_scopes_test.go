@@ -253,7 +253,7 @@ func TestHandleEffectiveScopes_Requires(t *testing.T) {
 		metadata   = "connection:ci:metadata:read"
 	)
 	vocab := listedVocab{entries: []*vocabulary.ScopeEntry{
-		{Scope: server},
+		{Scope: server}, {Scope: "mcp:invoke"},
 		{Scope: tool, Requires: []string{connection}},
 		{Scope: connection},
 		{Scope: issues, Requires: []string{metadata}},
@@ -261,12 +261,12 @@ func TestHandleEffectiveScopes_Requires(t *testing.T) {
 		{Scope: "mcp:other:use", Requires: []string{"platform:grants:read"}},
 	}}
 	_, scopes, entries := getEffectiveScopes(t, vocab, server)
-	want := []string{issues, metadata, connection, tool, server}
+	want := []string{issues, metadata, connection, tool, server, "mcp:invoke"}
 	slices.Sort(want)
 	if !slices.Equal(scopes, want) || len(entries) != len(want) {
 		t.Fatalf("scopes = %v, entries = %v, want %v", scopes, entries, want)
 	}
-	edges := map[string][]string{tool: {connection}, issues: {metadata}}
+	edges := map[string][]string{tool: {connection, "mcp:invoke"}, server: {"mcp:invoke"}, issues: {metadata}}
 	for i, e := range entries {
 		if e.Scope != want[i] || !slices.Equal(e.Requires, edges[e.Scope]) {
 			t.Errorf("entries[%d] = %+v, want %q requiring %v", i, e, want[i], edges[want[i]])
@@ -332,5 +332,29 @@ func TestHandleEffectiveScopes_AgentRunRequirements(t *testing.T) {
 		if len(entry.Suggests) != 0 || !slices.Equal(entry.Requires, want[entry.Scope]) {
 			t.Errorf("unexpected requirements or suggestions: %+v", entry)
 		}
+	}
+}
+
+func TestAssignmentVocabularyMatchesKeyRequirements(t *testing.T) {
+	const tool = "mcp:ci:job:use"
+	const upstream = "connection:ci:read"
+	vocab := listedVocab{entries: []*vocabulary.ScopeEntry{
+		{Scope: tool, Requires: []string{upstream}},
+		{Scope: "mcp:ci:use"},
+		{Scope: "mcp:invoke"},
+	}}
+	svc := Service{vocabRepo: vocab}
+	entries, err := svc.ListVocabulary(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := EffectiveScopeEntries([]string{tool, "mcp:ci:use", "mcp:invoke"}, vocab.entries)
+	for i, want := range [][]string{{upstream, "mcp:invoke"}, {"mcp:invoke"}, nil} {
+		if !slices.Equal(entries[i].Requires, want) || !slices.Equal(keys[i].Requires, want) {
+			t.Fatalf("scope %s: assignment %v, key %v, want %v", entries[i].Scope, entries[i].Requires, keys[i].Requires, want)
+		}
+	}
+	if !slices.Equal(vocab.entries[0].Requires, []string{upstream}) || len(vocab.entries[1].Requires) != 0 {
+		t.Fatal("assignment preview mutated upstream requirements")
 	}
 }

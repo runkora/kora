@@ -126,6 +126,12 @@ export function PermissionMatrix({ group, initialSelected, ...props }: Props) {
   );
 }
 
+function hasBulkChoice(table: PermissionTable) {
+  return table.actions.some(
+    (action) => table.rows.filter((row) => row.individual && row.cells[action]).length > 1,
+  );
+}
+
 function PermissionResults({
   group,
   terms,
@@ -145,19 +151,20 @@ function PermissionResults({
   const filtered = terms.length > 0 || selectedOnly;
   const tables = visible.flatMap((section) => section.tables);
   const individual = visible.length === 1 && visible[0].id === 'agents';
-  const countGroups = sections.length > 1 && !individual;
+  const countGroups = sections.length > 1 && !individual && !integrations;
   const total = countGroups
     ? sections.length
-    : group.sections[0].tables.reduce((sum, table) => sum + table.rows.length, 0);
+    : group.sections.flatMap((s) => s.tables).reduce((sum, table) => sum + table.rows.length, 0);
   const count = countGroups
     ? visible.length
     : tables.reduce((sum, table) => sum + table.rows.length, 0);
   const noun = countGroups ? 'group' : individual ? 'agent' : 'resource';
 
+  const panels = visible.filter((s) => s.id !== 'mcp');
   const [open, setOpen] = useState(
-    () => new Set(visible.filter((s, i) => filtered || i === 0 || s.selected > 0).map((s) => s.id)),
+    () => new Set(panels.filter((s, i) => filtered || i === 0 || s.selected > 0).map((s) => s.id)),
   );
-  const anyOpen = visible.some((section) => open.has(section.id));
+  const anyOpen = panels.some((section) => open.has(section.id));
   return (
     <>
       <Stack direction="horizontal" align="center" justify="between" gap="tight" wrap>
@@ -165,28 +172,30 @@ function PermissionResults({
           {count} of {total} {noun}
           {total === 1 ? '' : 's'}
         </Text>
-        {visible.length > 1 ? (
+        {panels.length > 1 ? (
           <Button
             size="xs"
             variant="muted"
-            onClick={() => setOpen(anyOpen ? new Set() : new Set(visible.map((s) => s.id)))}
+            onClick={() => setOpen(anyOpen ? new Set() : new Set(panels.map((s) => s.id)))}
           >
             {anyOpen ? 'Collapse all' : 'Expand all'}
           </Button>
         ) : (
-          tables.some((t) => t.bulk && t.rows.length > 1) && (
+          tables.some(hasBulkChoice) && (
             <Text size="caption" color="muted">
-              {filtered
-                ? 'Column checkboxes affect only matches in that table.'
-                : 'Use the header to select a column in one table.'}
+              {tables.some((t) => t.rows.some((row) => !row.individual))
+                ? 'Column checkboxes select individual matches only.'
+                : filtered
+                  ? 'Column checkboxes affect only matches in that table.'
+                  : 'Use the header to select a column in one table.'}
             </Text>
           )
         )}
       </Stack>
       <TableRoot
         style={{
-          flex: '1 1 auto',
-          minHeight: '8rem',
+          flex: '0 1 auto',
+          minHeight: 0,
           overflow: 'auto',
           scrollPaddingTop: '6rem',
           border: '1px solid var(--color-border-subtle)',
@@ -209,11 +218,22 @@ function PermissionResults({
               key={table.id}
               {...props}
               group={table}
-              label={integrations ? section.label + ' · ' + table.label : section.label}
-              header={integrations ? table.label : table.id === 'agents' ? 'Agent' : 'Resource'}
+              label={
+                integrations && section.label !== table.label
+                  ? section.label + ' · ' + table.label
+                  : table.label
+              }
+              header={
+                integrations || table.id === 'inference:models'
+                  ? table.label
+                  : table.id === 'agents'
+                    ? 'Agent'
+                    : 'Resource'
+              }
             />
           ));
-          if (!collapsible) return <Fragment key={section.id}>{content}</Fragment>;
+          if (!collapsible || section.id === 'mcp')
+            return <Fragment key={section.id}>{content}</Fragment>;
           return (
             <SectionPanel
               key={section.id}
@@ -336,13 +356,15 @@ function ActionTable({
   const { rows } = group;
   const agents = group.id === 'agents';
   const noun = agents ? 'agents' : 'resources';
-  const multiple = group.bulk && rows.length > 1;
+  const multiple = hasBulkChoice(group);
+  const gateway =
+    group.id === 'mcp' && rows.length === 1 && rows[0].cells.Allow?.scope === 'mcp:invoke';
   function column(action: string) {
     // Match the editable checkboxes exactly. A bulk edit must never pin a
     // requirement, clear a locked selection or modify a filtered-out row.
     const names = rows.flatMap((row) => {
       const scope = row.cells[action]?.scope;
-      return scope && !requiredBy.has(scope) && canAssign(scope) ? [scope] : [];
+      return row.individual && scope && !requiredBy.has(scope) && canAssign(scope) ? [scope] : [];
     });
     const count = names.filter((name) => explicit.has(name)).length;
     const checked = count > 0 && count === names.length;
@@ -360,7 +382,7 @@ function ActionTable({
         scope="col"
         align="center"
         style={{
-          verticalAlign: multiple ? 'bottom' : 'middle',
+          verticalAlign: multiple ? 'top' : 'middle',
           padding: '8px 2px',
           whiteSpace: 'normal',
           letterSpacing: 'normal',
@@ -372,7 +394,7 @@ function ActionTable({
           <Text size={compact ? 'micro' : 'caption'} weight="emphasis" style={{ lineHeight: 1.3 }}>
             {action}
           </Text>
-          {multiple && (
+          {multiple && rows.filter((row) => row.individual && row.cells[action]).length > 1 && (
             <Checkbox
               aria-label={
                 action +
@@ -396,20 +418,22 @@ function ActionTable({
   }
   return (
     <Table aria-label={label + ' permissions'} style={{ tableLayout: 'fixed' }}>
-      <TableHeader style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-        <TableRow>
-          <TableHead
-            style={{
-              width:
-                group.actions.length === 1 ? '60%' : group.actions.length === 2 ? '46%' : '37%',
-              paddingInline: compact ? 6 : 12,
-            }}
-          >
-            {header}
-          </TableHead>
-          {group.actions.map(column)}
-        </TableRow>
-      </TableHeader>
+      {!gateway && (
+        <TableHeader style={{ position: 'sticky', top: 0, zIndex: 1 }}>
+          <TableRow>
+            <TableHead
+              style={{
+                width:
+                  group.actions.length === 1 ? '60%' : group.actions.length === 2 ? '46%' : '37%',
+                paddingInline: compact ? 6 : 12,
+              }}
+            >
+              {header}
+            </TableHead>
+            {group.actions.map(column)}
+          </TableRow>
+        </TableHeader>
+      )}
       <TableBody>
         {rows.map((row) => {
           const cells = Object.values(row.cells);
@@ -418,7 +442,7 @@ function ActionTable({
           return (
             <Fragment key={id}>
               <TableRow data-selected={cells.some((c) => access.has(c.scope))}>
-                <TableCell style={{ padding: '4px 0' }}>
+                <TableCell style={{ padding: '4px 0', width: gateway ? '60%' : undefined }}>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -438,13 +462,20 @@ function ActionTable({
                     }}
                   >
                     <Icon name={open ? 'chevron-down' : 'chevron-right'} size="2xs" />
-                    <Text
-                      size={compact ? 'micro' : 'caption'}
-                      weight="emphasis"
-                      style={{ lineHeight: 1.4 }}
-                    >
-                      {row.label}
-                    </Text>
+                    <Stack gap="tight">
+                      <Text
+                        size={compact ? 'micro' : 'caption'}
+                        weight="emphasis"
+                        style={{ lineHeight: 1.4 }}
+                      >
+                        {row.label}
+                      </Text>
+                      {gateway && (
+                        <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
+                          Included with any tool. On its own, this grants no tools.
+                        </Text>
+                      )}
+                    </Stack>
                   </Button>
                 </TableCell>
                 {group.actions.map((action) => {

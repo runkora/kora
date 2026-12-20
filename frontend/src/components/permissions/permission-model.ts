@@ -3,6 +3,8 @@ import { PROVIDER_LABEL } from '@runkora/components/provider-logo';
 import type { ScopeOption } from '@runkora/components/scope-option';
 
 export interface PermissionRow {
+  // A row covering future resources always needs an explicit choice.
+  individual: boolean;
   label: string;
   cells: Record<string, ScopeOption>;
 }
@@ -28,7 +30,6 @@ export interface PermissionSection {
 export interface PermissionTable {
   id: string;
   label: string;
-  bulk: boolean;
   actions: string[];
   rows: PermissionRow[];
 }
@@ -125,7 +126,7 @@ const agentActions = new Map([
 
 // Use vocabulary metadata when present. Bare entries fall back to the canonical scope.
 // Keep mode-wide and family grants out of bulk selections of named resources.
-function position({ scope, resourceType, path: segments }: ScopeOption) {
+function position({ scope, resourceType, path: segments }: ScopeOption, prefixes: Set<string>) {
   const parts = scope.split(':');
   const resource = resourceType || parts[0];
   const verb = parts.at(-1)!;
@@ -143,30 +144,33 @@ function position({ scope, resourceType, path: segments }: ScopeOption) {
     const api = resource === 'connection';
     const label = api ? 'API access' : 'MCP tools';
     if (!kind) {
-      return {
-        id: resource,
-        label,
-        row: scope,
-        action: 'Allow',
-        bulk: false,
-      };
+      if (scope === 'mcp:invoke') {
+        return {
+          id: 'mcp',
+          label: 'MCP gateway',
+          row: 'Access the MCP gateway',
+          action: 'Allow',
+          bulk: false,
+        };
+      }
+      return { id: resource, label, row: scope, action: 'Allow', bulk: false };
     }
-    // A family grant also covers future resources. Keep it out of the table of
-    // individual resources, even when a search matches both.
-    if (path.length === 1) {
-      return {
-        id: resource + ':' + kind + ':general',
-        label: 'Broad access',
-        row: api ? 'All API resources' : 'All MCP tools',
-        action,
-        bulk: false,
-      };
-    }
+    const family = path.length === 1;
+    const name = path.slice(1).join(' / ');
+    const prefix = !api && prefixes.has(scope);
     return {
       id: resource + ':' + kind + (api && path.length > 2 ? ':qualified' : ''),
       label: api && path.length > 2 ? 'Repository access' : label,
-      row: path.slice(1).join(' / '),
+      row: family
+        ? api
+          ? 'All API resources'
+          : 'All tools on ' + kind
+        : prefix
+          ? name + ' · All tools'
+          : name,
       action,
+      bulk: !family && !prefix,
+      first: family,
     };
   }
   if (resource === 'agents') {
@@ -178,23 +182,45 @@ function position({ scope, resourceType, path: segments }: ScopeOption) {
       action,
     };
   }
-  if (resource === 'trigger' && !path.length && verb === 'fire') {
+  if (resource === 'skills') {
+    if (scope === 'skills:read')
+      return {
+        id: resource,
+        label: 'Skills',
+        row: 'Skills and bundles',
+        action,
+        bulk: false,
+        first: true,
+      };
+    if (scope === 'skills:bundle:use' || scope === 'skills:bundles:write') {
+      return { id: resource, label: 'Skills', row: 'Skill bundles', action, bulk: false };
+    }
+  }
+  if (resource === 'trigger' || resource === 'triggers') {
     return {
-      id: 'trigger:general',
-      label: 'All triggers',
-      bulk: false,
-      row: 'All manual triggers',
+      id: 'trigger',
+      label: 'Triggers',
       action,
+      row:
+        path.join(' / ') ||
+        (resource === 'trigger' ? 'All manual triggers' : 'Triggers and sources'),
+      bulk: path.length > 0,
+      first: !path.length && resource === 'triggers',
     };
   }
-  if (resource === 'inference' && verb === 'use' && path.length < 2) {
-    return {
-      id: 'inference:families',
-      label: 'Model families',
-      bulk: false,
-      row: path.length ? 'All · ' + kind : 'All models',
-      action,
-    };
+  if (resource === 'inference') {
+    if (verb === 'use') {
+      return {
+        id: 'inference:models',
+        label: 'Models',
+        action,
+        row: !kind ? 'All models' : path.length === 1 ? kind + ' / All models' : path.join(' / '),
+        bulk: path.length >= 2,
+        first: !kind,
+      };
+    }
+    if (!path.length)
+      return { id: resource, label: 'Inference', row: 'Model gateway', action, bulk: false };
   }
   if (resource === 'egress' && !path.length && verb === 'connect') {
     return {
@@ -215,6 +241,8 @@ function order(action: string) {
 }
 
 interface Cell {
+  individual: boolean;
+  first: boolean;
   row: string;
   action: string;
   option: ScopeOption;
@@ -224,7 +252,8 @@ function matrix(cells: Cell[]) {
   const actions = new Set<string>();
   const rows = new Map<string, PermissionRow>();
   const labels = new Set<string>();
-  for (const { row, action, option } of cells) {
+  const pinned = new Set<string>();
+  for (const { row, action, option, individual, first } of cells) {
     actions.add(action);
     // Open-ended actions (e.g. host names) and ambiguous display labels
     // fall back to exact scopes. Never drop a choice on a name collision.
@@ -234,39 +263,57 @@ function matrix(cells: Cell[]) {
       const label = title(row);
       if (labels.has(label)) return;
       labels.add(label);
-      target = { label, cells: Object.create(null) };
+      target = { label, individual, cells: Object.create(null) };
+      if (first) pinned.add(label);
       rows.set(row, target);
     }
-    if (target.cells[action]) return;
+    if (target.cells[action] || target.individual !== individual) return;
     target.cells[action] = option;
   }
   return {
     actions: [...actions].sort((a, b) => order(a) - order(b) || a.localeCompare(b)),
-    rows: [...rows.values()].sort((a, b) => a.label.localeCompare(b.label)),
+    rows: [...rows.values()].sort(
+      (a, b) =>
+        Number(pinned.has(b.label)) - Number(pinned.has(a.label)) || a.label.localeCompare(b.label),
+    ),
   };
 }
 
 export function permissionTables(options: ScopeOption[]): PermissionTable[] {
-  const groups = new Map<string, { label: string; bulk: boolean; cells: Cell[] }>();
+  // Identify MCP rollups before search filters away their descendants.
+  const prefixes = new Set<string>();
+  for (const { scope } of options) {
+    if (!scope.startsWith('mcp:') || !scope.endsWith(':use')) continue;
+    const path = scope.split(':').slice(0, -1);
+    while (path.length > 2) {
+      path.pop();
+      prefixes.add(path.join(':') + ':use');
+    }
+  }
+  const groups = new Map<string, { label: string; cells: Cell[] }>();
   for (const option of new Map(options.map((o) => [o.scope, o])).values()) {
-    const { id, label, row, action, bulk = true } = position(option);
+    const { id, label, row, action, bulk = true, first = false } = position(option, prefixes);
     let group = groups.get(id);
     if (!group) {
-      group = { label, bulk, cells: [] };
+      group = { label, cells: [] };
       groups.set(id, group);
     }
-    group.cells.push({ row, action, option });
+    group.cells.push({ row, action, option, individual: bulk, first });
   }
   return [...groups]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, { label, bulk, cells }]) => {
+    .map(([id, { label, cells }]) => {
       const table = matrix(cells) ?? {
         actions: ['Allow'],
         rows: cells
-          .map(({ option }) => ({ label: option.scope, cells: { Allow: option } }))
+          .map(({ option, individual }) => ({
+            label: option.scope,
+            individual,
+            cells: { Allow: option },
+          }))
           .sort((a, b) => a.label.localeCompare(b.label)),
       };
-      return { id, label, bulk, ...table };
+      return { id, label, ...table };
     });
 }
 
@@ -295,7 +342,7 @@ export function permissionGroups(
   for (const table of permissionTables(options)) {
     const [resource, name] = table.id.split(':');
     const integration = resource === 'connection' || resource === 'mcp';
-    const id = integration ? 'integrations' : resource === 'triggers' ? 'trigger' : resource;
+    const id = integration ? 'integrations' : resource;
     const group: PermissionGroup = groups.get(id) ?? {
       id,
       label: categories.get(id) ?? title(resource),
@@ -309,8 +356,7 @@ export function permissionGroups(
     if (integration) {
       const owner = owners.get(resource + ':' + name);
       if (!name) {
-        sectionId = 'general';
-        label = 'General access';
+        sectionId = resource;
       } else if (owner) {
         sectionId = 'integration:' + owner.name;
         provider = owner.provider;
@@ -326,10 +372,9 @@ export function permissionGroups(
       }
     } else if (table.id === 'agents') {
       label = 'Individual agents';
-    } else if (table.id === 'trigger') {
-      label = 'Manual triggers';
-    } else if (table.id === 'triggers') {
-      label = 'Trigger administration';
+    } else if (resource === 'inference') {
+      sectionId = resource;
+      label = group.label;
     } else if (table.id === 'egress') {
       label = 'Destinations';
     }
@@ -345,7 +390,7 @@ export function permissionGroups(
   const integrationsGroup = groups.get('integrations');
   if (integrationsGroup) {
     const rank = (section: PermissionSection) =>
-      section.provider ? 0 : section.id === 'general' ? 2 : 1;
+      section.id === 'mcp' ? 0 : section.provider ? 1 : 2;
     const labels = new Map<string, number>();
     for (const { label } of integrationsGroup.sections)
       labels.set(label, (labels.get(label) ?? 0) + 1);
@@ -353,7 +398,6 @@ export function permissionGroups(
       if (section.provider && labels.get(section.label)! > 1) {
         section.label += ' (' + section.id.slice('integration:'.length) + ')';
       }
-      section.tables.sort((a, b) => Number(b.bulk) - Number(a.bulk));
     }
     integrationsGroup.sections.sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
   }
