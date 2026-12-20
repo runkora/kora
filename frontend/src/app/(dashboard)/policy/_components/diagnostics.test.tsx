@@ -88,7 +88,7 @@ it('combines method and scope selections with the compact route search', async (
   renderWithProviders(<RoutesTab initialRegistrations={ROUTE_REGISTRATIONS} initialError={null} />);
   fireEvent.click(screen.getByRole('button', { name: 'Filter and sort routes' }));
   fireEvent.click(await screen.findByRole('checkbox', { name: 'POST' }));
-  fireEvent.change(screen.getByLabelText('Search route requirements'), {
+  fireEvent.change(screen.getByLabelText('Search gateway scopes'), {
     target: { value: 'agents:write' },
   });
   fireEvent.click(screen.getByRole('checkbox', { name: 'agents:write' }));
@@ -99,7 +99,7 @@ it('combines method and scope selections with the compact route search', async (
   expect(screen.getAllByRole('cell').length).toBeGreaterThan(1);
 });
 
-it('only labels a blank scope as authenticated when the route registration says so', () => {
+it('distinguishes routes without a gateway scope from missing registration data', () => {
   const identity = ROUTE_REGISTRATIONS[0]!;
   renderWithProviders(
     <RoutesTab
@@ -115,23 +115,24 @@ it('only labels a blank scope as authenticated when the route registration says 
       initialError={null}
     />,
   );
-  expect(screen.getByText('Authentication required')).toBeVisible();
-  expect(screen.getByText('Unknown requirement')).toBeVisible();
+  expect(screen.getByRole('img', { name: 'No gateway scope' })).toHaveTextContent('—');
+  expect(screen.getByText('Gateway scope')).toBeVisible();
+  expect(screen.getByText('Unknown gateway scope')).toBeVisible();
   expect(screen.getByText('/api/v1/identity/users')).toBeVisible();
   fireEvent.change(screen.getByPlaceholderText('Search routes…'), {
-    target: { value: 'authentication' },
+    target: { value: 'No gateway scope' },
   });
   expect(screen.getByText('/api/v1/identity/tokens')).toBeVisible();
   expect(screen.queryByText('/unknown')).toBeNull();
   expect(screen.queryByText('/api/v1/identity/users')).toBeNull();
 });
 
-it('can filter by authentication at phone width', async () => {
+it('can filter for routes without a gateway scope at phone width', async () => {
   usePhoneWidth();
   renderWithProviders(<RoutesTab initialRegistrations={ROUTE_REGISTRATIONS} initialError={null} />);
   fireEvent.click(screen.getByRole('button', { name: 'Filter and sort routes' }));
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Authentication required' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'No gateway scope' }));
   const row = within(screen.getByRole('cell'));
-  expect(row.getByText('Authentication required')).toBeVisible();
+  expect(row.getByText('identity · No gateway scope')).toBeVisible();
   expect(row.getByText('/api/v1/identity/tokens')).toBeVisible();
 });

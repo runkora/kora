@@ -47,26 +47,35 @@ const METHOD_COLORS: Record<string, TextProps['color']> = {
   DELETE: 'status-error',
 };
 
+const NO_GATEWAY_SCOPE = 'No gateway scope';
+
 const sortFields = [
   { value: 'service', label: 'Service' },
   { value: 'method', label: 'Method' },
   { value: 'pathPrefix', label: 'Path prefix' },
-  { value: 'requirement', label: 'Route requirement' },
+  { value: 'requirement', label: 'Gateway scope' },
 ] as const;
 
-function RouteRequirement({ route, compact = false }: { route: FlatRoute; compact?: boolean }) {
-  if (!route.requiredScope)
+function GatewayScope({ route }: { route: FlatRoute }) {
+  if (route.requiredScope) return <ScopeChip scope={route.requiredScope} />;
+  if (route.requirement === NO_GATEWAY_SCOPE) {
     return (
-      <Text size="caption" color="muted">
-        {route.requirement}
+      <Text
+        as="span"
+        size="caption"
+        color="muted"
+        role="img"
+        aria-label={NO_GATEWAY_SCOPE}
+        title={NO_GATEWAY_SCOPE}
+      >
+        —
       </Text>
     );
-  return compact ? (
-    <Text size="supporting" mono color="accent">
-      {route.requiredScope}
+  }
+  return (
+    <Text size="caption" color="muted">
+      {route.requirement}
     </Text>
-  ) : (
-    <ScopeChip scope={route.requiredScope} />
   );
 }
 
@@ -133,7 +142,7 @@ function RouteControls({
             [
               ['Method', methods],
               ['Service', services],
-              ['Route requirement', scopes],
+              ['Gateway scope', scopes],
             ] as const
           ).map(([label, filter]) => (
             <Stack key={label} gap="snug">
@@ -142,8 +151,8 @@ function RouteControls({
               </Text>
               {filter === scopes && (
                 <Input
-                  aria-label="Search route requirements"
-                  placeholder="Search requirements…"
+                  aria-label="Search gateway scopes"
+                  placeholder="Search scopes…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -166,7 +175,7 @@ function RouteControls({
                 ))}
                 {filter === scopes && !options.length && (
                   <Text size="caption" color="muted">
-                    No requirements match your search.
+                    No scopes match your search.
                   </Text>
                 )}
               </Grid>
@@ -206,7 +215,7 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
           requiredScope: route.required_scope,
           requirement:
             route.required_scope ||
-            (route.authenticated_only ? 'Authentication required' : 'Unknown requirement'),
+            (route.authenticated_only ? NO_GATEWAY_SCOPE : 'Unknown gateway scope'),
         });
       }
     }
@@ -296,9 +305,14 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
                   {r.pathPrefix}
                 </Text>
               </Stack>
-              <RouteRequirement route={r} compact />
+              {r.requiredScope && (
+                <Text size="supporting" mono color="accent">
+                  {r.requiredScope}
+                </Text>
+              )}
               <Text size="caption" color="muted">
                 {r.service}
+                {!r.requiredScope && ' · ' + r.requirement}
               </Text>
             </Stack>
           ),
@@ -335,13 +349,13 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
       },
       {
         id: 'requiredScope',
-        header: 'Route requirement',
+        header: 'Gateway scope',
         gridWidth: 'minmax(0, 2fr)',
         minWidth: '12rem',
         sortable: true,
         sortAccessor: (r) => r.requirement,
         filter: scopes,
-        cell: (r) => <RouteRequirement route={r} />,
+        cell: (r) => <GatewayScope route={r} />,
       },
     ];
   }, [compact, services, methods, scopes, order]);
@@ -351,8 +365,9 @@ export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps
       <Stack gap="none">
         <Heading variant="title">Routes</Heading>
         <Text size="supporting" color="muted">
-          These routes require a valid token. Some also require a scope. Services can check access
-          to individual resources.
+          All routes require a valid token.{' '}
+          {!compact && 'A dash means the gateway checks no additional scope. '}Services may still
+          check ownership or permissions.
         </Text>
       </Stack>
       {initialError ? (
