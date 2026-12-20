@@ -112,8 +112,24 @@ test('members manage personal keys outside Profile and can still use a gateway b
   await expect(read).toBeChecked();
   await page.getByRole('button', { name: /continue/i }).click();
   await expect(page.getByRole('dialog').getByText('skills-reader')).toBeVisible();
-  await page.getByRole('button', { name: 'Read 1' }).click();
+  const category = page.getByRole('button', { name: 'Skills 1 scope', exact: true });
+  await expect(category).toHaveAccessibleDescription('Read');
+  // Only the row supplies vertical padding. The final row, including its
+  // expanded content, should meet the inside edge of the card.
+  const bottomGap = () =>
+    category.evaluate((button) => {
+      const card = button.closest('[data-slot="wizard-review-card"]')!;
+      const row = button.closest('[data-slot="collapsible"]')!;
+      return (
+        card.getBoundingClientRect().bottom -
+        parseFloat(getComputedStyle(card).borderBottomWidth) -
+        row.getBoundingClientRect().bottom
+      );
+    });
+  await expect.poll(bottomGap).toBeCloseTo(0);
+  await category.click();
   await expect(page.getByText('skills:read', { exact: true })).toBeVisible();
+  await expect.poll(bottomGap).toBeCloseTo(0);
   await page.goto('/model-gateway/keys');
   await expect(page).toHaveURL('/settings/api-keys');
   await expect(page.getByRole('button', { name: 'Create key' })).toBeEnabled();
