@@ -103,9 +103,9 @@ export const DeliveriesFromMe: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
-    await userEvent.selectOptions(
-      await canvas.findByRole('combobox', { name: 'Filter deliveries by person' }),
-      'me',
+    await userEvent.click(await canvas.findByLabelText('Filter deliveries by person'));
+    await userEvent.click(
+      await within(canvasElement.ownerDocument.body).findByRole('option', { name: 'From me' }),
     );
   },
 };
@@ -279,7 +279,8 @@ async function chooseKora(
   }
   if (model !== null) await userEvent.click(await body.findByRole('radio', { name: model }));
   if (fallback !== undefined && candidates.length > 0) {
-    await userEvent.selectOptions(await body.findByLabelText('Fallback agent'), fallback);
+    await userEvent.click(await body.findByLabelText('Fallback agent'));
+    await userEvent.click(await body.findByRole('option', { name: fallback }));
   }
 }
 

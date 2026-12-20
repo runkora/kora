@@ -18,7 +18,7 @@ import {
   EmptyState,
   Heading,
   Icon,
-  NativeSelect,
+  Select,
   Skeleton,
   Stack,
   Text,
@@ -373,40 +373,31 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
                 </Text>
               ) : (
                 <Stack minWidth="form-field-sm" maxWidth="form-field-sm">
-                  <NativeSelect
+                  <Select
                     value={filters.agentTypeId ?? ''}
-                    onChange={(e) =>
-                      setFilters((f) => ({ ...f, agentTypeId: e.target.value || null }))
+                    onValueChange={(next) =>
+                      setFilters((f) => ({ ...f, agentTypeId: next || null }))
                     }
                     aria-label="Filter by agent"
-                  >
-                    <option value="">All agents</option>
-                    {agentTypes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                    options={[
+                      { value: '', label: 'All agents' },
+                      ...agentTypes.map((a) => ({ value: a.id, label: a.name })),
+                    ]}
+                  />
                 </Stack>
               )}
               <Stack minWidth="form-field-sm" maxWidth="form-field-sm">
-                <NativeSelect
+                <Select
                   value={filters.source ?? ''}
-                  onChange={(e) =>
+                  onValueChange={(next) =>
                     setFilters((f) => ({
                       ...f,
-                      source: (e.target.value || null) as RunSourceFilter | null,
+                      source: (next || null) as RunSourceFilter | null,
                     }))
                   }
                   aria-label="Filter by source"
-                >
-                  <option value="">All sources</option>
-                  {RUN_SOURCES.map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  options={[{ value: '', label: 'All sources' }, ...RUN_SOURCES]}
+                />
               </Stack>
             </Stack>
           }

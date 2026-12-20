@@ -100,9 +100,9 @@ export const LongAgentName: Story = {
 export const FilteredBySource: Story = {
   decorators: [dashboardPage(runsRoutes(buildRuns())), quiet],
   play: async ({ canvasElement }) => {
-    await userEvent.selectOptions(
-      await within(canvasElement).findByLabelText('Filter by source'),
-      'webhook',
+    await userEvent.click(await within(canvasElement).findByLabelText('Filter by source'));
+    await userEvent.click(
+      await within(canvasElement.ownerDocument.body).findByRole('option', { name: 'Webhooks' }),
     );
   },
 };

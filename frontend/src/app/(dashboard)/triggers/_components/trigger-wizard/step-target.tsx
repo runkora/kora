@@ -17,7 +17,7 @@ import {
   Icon,
   IconTile,
   Input,
-  NativeSelect,
+  Select,
   RadioCard,
   RadioGroup,
   RadioGroupItem,
@@ -414,19 +414,16 @@ function ChooseSettings({
                 : 'Limited to the candidate agents above.'
             }
           >
-            <NativeSelect
+            <Select
               id="routing-fallback"
               value={routing.fallbackId}
               disabled={candidates.length === 0}
-              onChange={(e) => onRouting({ fallbackId: e.target.value })}
-            >
-              <option value="">Choose an agent</option>
-              {candidates.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {agentLabel(a)}
-                </option>
-              ))}
-            </NativeSelect>
+              onValueChange={(next) => onRouting({ fallbackId: next })}
+              options={[
+                { value: '', label: 'Choose an agent' },
+                ...candidates.map((a) => ({ value: a.id, label: agentLabel(a) })),
+              ]}
+            />
           </FormField>
         )}
       </Stack>

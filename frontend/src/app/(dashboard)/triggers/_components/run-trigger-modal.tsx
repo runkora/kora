@@ -20,7 +20,7 @@ import {
   ModalAccessibleTitle,
   ModalBody,
   ModalFooter,
-  NativeSelect,
+  Select,
   Stack,
   Text,
   ToggleRow,
@@ -123,18 +123,15 @@ export function RunTriggerModal({ trigger, onClose, onFire }: RunTriggerModalPro
               error={fieldError}
             >
               {f.type === 'choice' ? (
-                <NativeSelect
+                <Select
                   id={`run-${f.name}`}
                   value={values[f.name] ?? ''}
-                  onChange={(e) => set(f.name, e.target.value)}
-                >
-                  <option value="">Choose…</option>
-                  {(f.choices ?? []).map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(next) => set(f.name, next)}
+                  options={[
+                    { value: '', label: 'Choose…' },
+                    ...(f.choices ?? []).map((value) => ({ value, label: value })),
+                  ]}
+                />
               ) : (
                 <Input
                   id={`run-${f.name}`}

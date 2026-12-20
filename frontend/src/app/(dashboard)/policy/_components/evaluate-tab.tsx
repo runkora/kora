@@ -12,7 +12,7 @@ import {
   CardTitle,
   Heading,
   Input,
-  NativeSelect,
+  Select,
   Separator,
   Stack,
   Text,
@@ -189,20 +189,20 @@ export function EvaluateTab({
                 <Text size="caption" weight="emphasis">
                   Type
                 </Text>
-                <NativeSelect
+                <Select
                   value={lookupType}
-                  onChange={(e) => {
-                    setLookupType(e.target.value as PrincipalType);
+                  onValueChange={(next) => {
+                    setLookupType(next as PrincipalType);
                     setExplain(null);
                     setLookupError(null);
                   }}
                   disabled={lookupLoading}
                   aria-label="Principal type"
-                >
-                  <option value="AGENT">{principalLabel('AGENT')}</option>
-                  <option value="HUMAN">{principalLabel('HUMAN')}</option>
-                  <option value="SERVICE">{principalLabel('SERVICE')}</option>
-                </NativeSelect>
+                  options={(['AGENT', 'HUMAN', 'SERVICE'] as const).map((value) => ({
+                    value,
+                    label: principalLabel(value),
+                  }))}
+                />
               </Stack>
               <Stack gap="tight" grow minWidth="form-field">
                 <Text size="caption" weight="emphasis">
@@ -356,16 +356,16 @@ export function EvaluateTab({
                 <Text size="caption" weight="emphasis">
                   Principal type
                 </Text>
-                <NativeSelect
+                <Select
                   value={simPrincipalType}
                   disabled={simLoading}
-                  onChange={(e) => setSimPrincipalType(e.target.value as PrincipalType)}
+                  onValueChange={(next) => setSimPrincipalType(next as PrincipalType)}
                   aria-label="Principal type"
-                >
-                  <option value="AGENT">{principalLabel('AGENT')}</option>
-                  <option value="HUMAN">{principalLabel('HUMAN')}</option>
-                  <option value="SERVICE">{principalLabel('SERVICE')}</option>
-                </NativeSelect>
+                  options={(['AGENT', 'HUMAN', 'SERVICE'] as const).map((value) => ({
+                    value,
+                    label: principalLabel(value),
+                  }))}
+                />
               </Stack>
               <Stack gap="tight" grow minWidth="form-field-sm">
                 <Text size="caption" weight="emphasis">
@@ -401,42 +401,35 @@ export function EvaluateTab({
                     (optional)
                   </Text>
                 </Stack>
-                <NativeSelect
+                <Select
                   value={simRole}
                   disabled={simLoading || !!rolesError}
-                  onChange={(e) => setSimRole(e.target.value)}
+                  onValueChange={setSimRole}
                   aria-label="Role"
-                >
-                  <option value="">No assumed role</option>
-                  {availableRoles.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  options={[
+                    { value: '', label: 'No assumed role' },
+                    ...availableRoles.map((value) => ({ value, label: value })),
+                  ]}
+                />
               </Stack>
               <Stack gap="tight" grow minWidth="form-field">
                 <Text size="caption" weight="emphasis">
                   Scope to check
                 </Text>
-                <NativeSelect
+                <Select
                   value={simScope}
                   disabled={simLoading || !!scopesError}
-                  onChange={(e) => setSimScope(e.target.value)}
+                  onValueChange={setSimScope}
                   aria-label="Scope to check"
                   mono
-                >
-                  <option value="">Select a scope...</option>
-                  {scopeGroups.map(([group, scopes]) => (
-                    <optgroup key={group} label={group}>
-                      {scopes.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </NativeSelect>
+                  searchPlaceholder="Search scopes…"
+                  options={[
+                    { value: '', label: 'Select a scope…' },
+                    ...scopeGroups.flatMap(([group, scopes]) =>
+                      scopes.map((value) => ({ value, label: value, group })),
+                    ),
+                  ]}
+                />
               </Stack>
               <Button
                 size="sm"

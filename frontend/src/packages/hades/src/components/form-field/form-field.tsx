@@ -5,6 +5,8 @@ import { Label } from '../label';
 // ── Context ───────────────────────────────────────────────────────────────────
 
 export interface FormFieldContextValue {
+  /** The visible field name, also used to name a portalled picker. */
+  label: string;
   /** Stable id for the input element; use as `id` on the control. */
   id: string;
   /** Id for the hint element; use as part of `aria-describedby` on the control. */
@@ -118,7 +120,7 @@ export interface FormFieldProps {
  * </FormField>
  * ```
  *
- * **Using auto-wiring**: Hades' built-in inputs (`Input`, `Textarea`, `NativeSelect`)
+ * **Using auto-wiring**: Hades' built-in inputs (`Input`, `Textarea`, `Select`, `NativeSelect`)
  * automatically call `useFormField()` and receive `{ id, hintId, errorId, hasError, required }`
  * to wire `aria-*` without any props. Custom controls can do the same.
  */
@@ -139,8 +141,8 @@ const FormField = ({
   const hasHint = Boolean(hint) && !hasError;
 
   const contextValue: FormFieldContextValue = React.useMemo(
-    () => ({ id, hintId, errorId, hasError, hasHint, required }),
-    [id, hintId, errorId, hasError, hasHint, required],
+    () => ({ label, id, hintId, errorId, hasError, hasHint, required }),
+    [label, id, hintId, errorId, hasError, hasHint, required],
   );
 
   return (

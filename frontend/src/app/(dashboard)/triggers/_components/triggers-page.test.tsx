@@ -189,23 +189,23 @@ describe('the person filter on deliveries', () => {
       error: null,
     });
     renderPage();
-    const filter = screen.getByRole('combobox', { name: 'Filter deliveries by person' });
+    const filter = screen.getByLabelText('Filter deliveries by person');
+    fireEvent.click(filter);
     await waitFor(() =>
-      expect(within(filter).getByRole('option', { name: 'From Maya Chen' })).toBeTruthy(),
+      expect(screen.getByRole('option', { name: 'From Maya Chen' })).toBeTruthy(),
     );
     expect(screen.getAllByText('Maya Chen').length).toBeGreaterThan(0);
     expect(screen.queryByText('U012AB3CD')).toBeNull();
 
-    fireEvent.change(filter, { target: { value: 'me' } });
+    fireEvent.click(screen.getByRole('option', { name: 'From me' }));
     await waitFor(() =>
       expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
         expect.objectContaining({ senderUser: 'me' }),
       ),
     );
     // A new filter remounts the table and its toolbar, so the control is found again.
-    fireEvent.change(screen.getByRole('combobox', { name: 'Filter deliveries by person' }), {
-      target: { value: 'usr_9' },
-    });
+    fireEvent.click(screen.getByLabelText('Filter deliveries by person'));
+    fireEvent.click(await screen.findByRole('option', { name: 'From Maya Chen' }));
     await waitFor(() =>
       expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
         expect.objectContaining({ senderUser: 'usr_9' }),

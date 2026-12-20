@@ -47,6 +47,7 @@ The most common migrations at a glance.
 | `<section>`                                                           | `<Section>` from `@runkora/hades`                                                                                                         |
 | `<section className="flex flex-col gap-8 p-6">`                       | `<Stack asChild gap="relaxed"><section>…</section></Stack>`                                                                               |
 | `<aside className="grid grid-cols-2">`                                | `<Grid asChild cols={2}><aside>…</aside></Grid>`                                                                                          |
+| `<select>`                                                            | `Select` for a single choice. See [Choosing a select](#choosing-a-select) for searchable lists and visual treatments.                     |
 | `<button onClick={…}>label</button>`                                  | `<Button onClick={…}>label</Button>`                                                                                                      |
 | `<button onClick={…}><Icon /></button>`                               | `<Button variant="ghost" size="icon-sm" aria-label="…"><Icon /></Button>`                                                                 |
 | `<h1>Page title</h1>`                                                 | `<Heading variant="title">Page title</Heading>`                                                                                           |
@@ -598,6 +599,31 @@ import { PageLayout, Section } from '@runkora/hades';
   </Section>
 </PageLayout>;
 ```
+
+---
+
+## Choosing a select
+
+**Use borderless when the row identifies the choice. Use soft fill when the field needs to identify itself.** Hide the background and look at the value with its chevron. If you can still tell what changes and where to click, use borderless. Otherwise keep a soft fill.
+
+| Treatment      | When to use it                                                                                                               | Console examples                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Borderless** | A visible label and an existing value form a pair. Keep the chevron beside the value and line up the chevrons across rows.   | Appearance in Preferences, rows per page in a table footer                               |
+| **Soft fill**  | Someone is completing a form, choosing an initial value or finding a standalone control. Match the width of adjacent fields. | Principal type beside Principal ID in Check access, fallback agent in the trigger wizard |
+
+A filter can use either treatment. “Source · All” beside a persistent label can be borderless. A lone “All” in a toolbar needs a descriptive label and a visible field. Keep related controls consistent. When the value stacks below its label on a phone, use a full-width soft fill with a 44px touch target.
+
+### Opening a choice
+
+Both treatments open the same panel. Keep the trigger highlighted while open. Align the panel to the value edge, let it grow for longer labels and keep it inside the viewport. Use a **checkmark** for the current value and a **tinted row** for the option under the pointer or keyboard focus. Moving the highlight leaves the value unchanged. Enter confirms it. Escape closes the panel and returns focus to the trigger.
+
+- Show short choices such as Appearance immediately. Add search when people look up a name, as with a city in Time zone. Keep search visible while the list scrolls and show a clear empty result.
+- Use `InlineSelect` for a word in a sentence. Use `DropdownMenu` for actions such as Copy run ID. Keep a table picker when people need to compare several attributes, as when choosing a decision model.
+- Check hover, keyboard focus, disabled and error states in both themes. Keep a visible focus indicator and explain errors in text.
+
+Use [Select](../../src/packages/hades/src/components/select/select.stories.tsx) with controlled `value`, `options` and `onValueChange`. The default is soft fill. Pass `variant="borderless"` for a labelled row and `compact` for pagination. Options carry a stable string value and a label. An empty string is a valid choice, for example to clear a filter. Adjacent options can share a `group`. Lists of eight or more offer search automatically. Set `searchPlaceholder` for a domain-specific search prompt or to enable search on a shorter list.
+
+Use `SelectTrigger` and `PopoverContent variant="select"` for specialised catalogs with custom results. Reserve `NativeSelect` for consumers that need a browser-native form control.
 
 ---
 
