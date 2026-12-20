@@ -83,6 +83,19 @@ export const NO_FILTERS: EventFilters = {
   query: '',
 };
 
+/** Only the visible tab, search and actor filters can be seeded from a link. */
+export function eventFiltersFromLink(
+  params: Record<string, string | string[] | undefined>,
+): EventFilters {
+  const { tab, principal, q } = params;
+  return {
+    ...NO_FILTERS,
+    tab: TABS.find((t) => t.value === tab)?.value ?? 'all',
+    query: typeof q === 'string' ? q.trim() : '',
+    principals: typeof principal === 'string' && principal.trim() ? [principal] : [],
+  };
+}
+
 export function isFiltered(f: EventFilters): boolean {
   return (
     f.tab !== 'all' ||

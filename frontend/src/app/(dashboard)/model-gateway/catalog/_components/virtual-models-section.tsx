@@ -236,7 +236,11 @@ export function VirtualModelsSection({
       }
       toolbarActions={
         apiAuthoring ? (
-          <PermissionHint allowed={canWrite} action="change the model catalog">
+          <PermissionHint
+            allowed={canWrite}
+            scope="platform:catalog:write"
+            action="change the model catalog"
+          >
             <Button size="sm" disabled={!canWrite} onClick={() => onSelect(NEW_VIRTUAL_MODEL)}>
               <Icon name="plus" size="2xs" />
               New Virtual Model

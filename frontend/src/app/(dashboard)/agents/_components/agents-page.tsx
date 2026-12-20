@@ -258,7 +258,11 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
         gridWidth: '6rem',
         cell: (row) => (
           <Stack direction="horizontal" gap="tight" onClick={(e) => e.stopPropagation()}>
-            <PermissionHint allowed={row.canRun} action="start runs of this agent">
+            <PermissionHint
+              allowed={row.canRun}
+              scope={`agents:runs:${row.slug}:write`}
+              action="start runs of this agent"
+            >
               <Button
                 variant="ghost"
                 size="icon-sm"

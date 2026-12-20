@@ -12,13 +12,14 @@ import { fmtDate } from '@runkora/utils';
 import type { Grant } from '../_types';
 import type { GrantIdentity, GrantSource } from '../_utils/grant-identity';
 import { isGrantEditable } from '../_utils/grant-owner';
+import { GrantReviewLinks } from './grant-review-links';
 import { GrantOwnerLink } from './grant-owner-link';
 import { PrincipalBadge } from '@runkora/components';
 
 const OWNER_NOUN: Record<Grant['principal_type'], string> = {
   AGENT: 'an agent',
   SERVICE: 'a trigger',
-  PAT: 'a token',
+  PAT: 'an API key',
   HUMAN: 'a person',
 };
 
@@ -69,6 +70,7 @@ export function GrantDetailModal({ grant, identity, source, onClose }: GrantDeta
                 </Stack>
                 <CopyButton value={grant.principal_id} label="Copy principal ID" />
               </Stack>
+              <GrantReviewLinks grant={grant} />
             </Section>
 
             {!isGrantEditable(grant) && (

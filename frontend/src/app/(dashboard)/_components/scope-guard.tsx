@@ -2,7 +2,9 @@
 
 import type { ReactNode } from 'react';
 
-import { Stack, Text } from '@runkora/hades';
+import Link from 'next/link';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import { Button, Stack, Text } from '@runkora/hades';
 import { hasScopeCovering } from '@runkora/lib/permissions';
 import { useSession } from './permissions-provider';
 
@@ -34,11 +36,17 @@ export function ScopeGuard({ scope, children }: { scope: string; children: React
 
   if (!hasScopeCovering(scopes, scope)) {
     return (
-      <Stack direction="vertical" align="center" justify="center" minHeight="full">
+      <Stack direction="vertical" align="center" justify="center" minHeight="full" gap="snug">
         <Text size="lead" weight="emphasis">
-          Forbidden
+          Access required
         </Text>
-        <Text color="subtle">You do not have permission to view this page.</Text>
+        <Text color="muted">To view this page, you need the following permission.</Text>
+        <Text mono size="supporting">
+          {scope}
+        </Text>
+        <Button asChild size="sm" variant="outline">
+          <Link href={APP_ROUTES.accessForScope(scope)}>Review my access</Link>
+        </Button>
       </Stack>
     );
   }

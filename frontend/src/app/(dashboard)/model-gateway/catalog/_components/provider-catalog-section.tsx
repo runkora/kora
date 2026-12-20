@@ -430,7 +430,11 @@ function PricingOverlay({
             <Text size="supporting" color="muted">
               Enabled
             </Text>
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:catalog:write"
+              action="change the model catalog"
+            >
               <Toggle
                 checked={model.enabled}
                 onChange={(v) => void onToggleEnabled(model.provider, model.modelId, v)}
@@ -444,7 +448,11 @@ function PricingOverlay({
       <ModalFooter>
         <Stack direction="horizontal" gap="snug" justify="between" grow>
           {p?.has_override ? (
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:catalog:write"
+              action="change the model catalog"
+            >
               <Button
                 variant="outline"
                 size="sm"
@@ -461,7 +469,11 @@ function PricingOverlay({
             <Button variant="outline" size="sm" onClick={onClose} disabled={saving || clearing}>
               Cancel
             </Button>
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:catalog:write"
+              action="change the model catalog"
+            >
               <Button
                 variant="default"
                 size="sm"
@@ -699,7 +711,11 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
         locked: true,
         cell: (m) => (
           <Stack onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:catalog:write"
+              action="change the model catalog"
+            >
               <Toggle
                 checked={m.enabled}
                 onChange={(v) => void toggle(m.provider, m.modelId, v)}

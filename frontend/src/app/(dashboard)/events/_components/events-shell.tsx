@@ -3,7 +3,7 @@
 /** @tier 3 — events-scoped. Client boundary: holds the filters and runs the live feed. */
 
 import { useEffect, useState } from 'react';
-import { NO_FILTERS } from '../_types';
+import { APP_ROUTES } from '@runkora/lib/routing';
 import type { EventFilters } from '../_types';
 import { useEventFeed } from '../_hooks/use-event-feed';
 import { fetchEventTypes } from '../_services/events-api';
@@ -15,17 +15,18 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 interface EventsShellProps {
   initial: InitialEvents;
+  initialFilters: EventFilters;
   traceUrlTemplate: string;
 }
 
-export function EventsShell({ initial, traceUrlTemplate }: EventsShellProps) {
+export function EventsShell({ initial, initialFilters, traceUrlTemplate }: EventsShellProps) {
   // The catalog loads after the page renders. Until then the filter offers the types the feed has shown.
   const [eventTypes, setEventTypes] = useState<string[]>([]);
   useEffect(() => {
     void fetchEventTypes().then(setEventTypes);
   }, []);
-  const [filters, setFilters] = useState<EventFilters>(NO_FILTERS);
-  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState(initialFilters);
+  const [query, setQuery] = useState(initialFilters.query);
   useEffect(() => {
     // An emptied box settles at once, so text typed right after it is not overtaken by the old query.
     const wait = filters.query === '' ? 0 : SEARCH_DEBOUNCE_MS;
@@ -40,7 +41,12 @@ export function EventsShell({ initial, traceUrlTemplate }: EventsShellProps) {
     <EventsPage
       feed={feed}
       filters={filters}
-      onFiltersChange={setFilters}
+      onFiltersChange={(next) => {
+        // A refresh after leaving a linked search must not restore that search.
+        if (initial.key && window.location.search)
+          window.history.replaceState(null, '', APP_ROUTES.events);
+        setFilters(next);
+      }}
       eventTypes={eventTypes}
       traceUrlTemplate={traceUrlTemplate}
     />

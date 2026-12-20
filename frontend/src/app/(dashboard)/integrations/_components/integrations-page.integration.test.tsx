@@ -163,7 +163,11 @@ describe('IntegrationDetailPage', () => {
     server.use(http.get('/api/integrations/:name/members', refused));
     renderWithProviders(<IntegrationDetailPage name="github-example-org" />);
 
-    expect(await screen.findByText('No access')).toBeVisible();
+    expect(await screen.findByText('Access required')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Review my access' })).toHaveAttribute(
+      'href',
+      '/settings/my-access?scope=identity%3Ausers%3Aread',
+    );
     expect(screen.getByRole('heading', { name: 'example-org' })).toBeVisible();
     expect(screen.queryByPlaceholderText('Search people…')).not.toBeInTheDocument();
   });

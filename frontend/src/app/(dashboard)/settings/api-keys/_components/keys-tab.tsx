@@ -16,13 +16,19 @@ import {
   Text,
   type DataTableColumn,
 } from '@runkora/hades';
-import { ScopeChipList, scopeColumnFilter, type ScopeOption } from '@runkora/components';
+import {
+  ReviewAccessLink,
+  ScopeChipList,
+  scopeColumnFilter,
+  type ScopeOption,
+} from '@runkora/components';
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { ListPATsResult } from '@runkora/server/services/identity-server';
 import type { PAT } from '@runkora/shared/api';
 import { fmtExpiry, isExpired } from '@runkora/utils';
+import { EventHistoryLink } from '../../../_components/event-history-link';
 import { revokeToken } from '../_actions/tokens';
 import type { IntegrationInfo } from '@runkora/components/permissions/permission-model';
 import { ApiKeyWizard } from './api-key-wizard';
@@ -110,6 +116,7 @@ export function KeysTab({
   function actions(key: PAT) {
     return (
       <Stack direction="horizontal" gap="tight" align="center">
+        <EventHistoryLink kind="key" id={key.id} iconLabel={'Find events for ' + key.name} />
         <Button asChild variant="ghost" size="icon-sm">
           <Link
             href={APP_ROUTES.modelGateway.logs + '?key=' + encodeURIComponent(key.id)}
@@ -228,7 +235,7 @@ export function KeysTab({
           sortAccessor: (key) => key.expires_at,
           cell: (key) => fmtExpiry(key.expires_at),
         },
-        { id: 'actions', header: '', gridWidth: '10rem', cell: actions },
+        { id: 'actions', header: '', gridWidth: '12rem', cell: actions },
       ];
 
   return (
@@ -255,6 +262,7 @@ export function KeysTab({
           {effectiveScopes
             ? 'You need at least one permission to create a key or edit its permissions.'
             : 'Could not load your permissions. Reload the page to create or edit a key.'}
+          {effectiveScopes && <ReviewAccessLink />}
         </Alert>
       )}
       {!tokens.ok ? (

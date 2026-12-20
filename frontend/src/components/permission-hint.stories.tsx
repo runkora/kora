@@ -18,7 +18,11 @@ export default meta;
 type Story = StoryObj<typeof PermissionHint>;
 
 export const Denied: Story = {
-  args: { allowed: false, action: 'start runs of this agent' },
+  args: {
+    allowed: false,
+    action: 'start runs of this agent',
+    scope: 'agents:runs:release-monitor:write',
+  },
   render: (args) => (
     <PermissionHint {...args}>
       <Button size="sm" disabled={!args.allowed}>

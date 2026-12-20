@@ -11,7 +11,7 @@ export type PrincipalType = 'AGENT' | 'HUMAN' | 'PAT' | 'SERVICE';
 const PRINCIPAL_LABELS: Record<string, string> = {
   AGENT: 'Agent',
   HUMAN: 'Human',
-  PAT: 'PAT',
+  PAT: 'API key',
   SERVICE: 'Trigger',
 };
 

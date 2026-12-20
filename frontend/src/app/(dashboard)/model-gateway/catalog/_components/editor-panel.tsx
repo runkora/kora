@@ -267,7 +267,11 @@ export function EditorPanel({
       <SidePanelFooter justify="between">
         <Stack direction="horizontal" align="center" gap="snug">
           {!isNew && !managedInGit && (
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:catalog:write"
+              action="change the model catalog"
+            >
               <Button
                 variant="ghost"
                 size="sm"
@@ -279,7 +283,11 @@ export function EditorPanel({
               </Button>
             </PermissionHint>
           )}
-          <PermissionHint allowed={canWrite} action="change the model catalog">
+          <PermissionHint
+            allowed={canWrite}
+            scope="platform:catalog:write"
+            action="change the model catalog"
+          >
             <Toggle
               checked={draft.enabled}
               onChange={(v) => setDraft({ ...draft, enabled: v })}
@@ -296,7 +304,11 @@ export function EditorPanel({
             Cancel
           </Button>
           {!managedInGit && (
-            <PermissionHint allowed={canWrite} action="change the model catalog">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:catalog:write"
+              action="change the model catalog"
+            >
               <Button onClick={() => void handleSave()} disabled={!canWrite || saving}>
                 {saving ? 'Saving…' : 'Save Changes'}
               </Button>

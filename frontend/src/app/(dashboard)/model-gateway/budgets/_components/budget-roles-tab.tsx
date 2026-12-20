@@ -104,7 +104,11 @@ export function BudgetRolesTab({ roles }: BudgetRolesTabProps) {
           // Reserved roles cannot carry budgets: the bundle compiler skips them.
           if (r.reserved || managedInGit(isDeclared(r), locked)) return null;
           return (
-            <PermissionHint allowed={canWrite} action="change role budgets">
+            <PermissionHint
+              allowed={canWrite}
+              scope="platform:budgets:write"
+              action="change role budgets"
+            >
               <Button
                 variant="ghost"
                 size="icon-sm"

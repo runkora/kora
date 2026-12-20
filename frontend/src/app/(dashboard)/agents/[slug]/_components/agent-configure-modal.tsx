@@ -47,7 +47,12 @@ import { EnvironmentsCard } from '../../_components/motif/environments-card';
 import { GuardrailsFields } from '../../_components/motif/guardrail-rows';
 import type { GuardrailValues } from '../../_components/motif/guardrail-rows';
 import { PlannedLimits } from '../../_components/motif/planned-limits';
-import { EffectiveAccessPanel, PermissionHint, permissionHintText } from '@runkora/components';
+import {
+  EffectiveAccessPanel,
+  ReviewAccessLink,
+  PermissionHint,
+  permissionHintText,
+} from '@runkora/components';
 import { managedInGit as isManagedInGit, repositoryUrl } from '@runkora/lib/declarative';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { BUNDLES_WRITE_SCOPE } from '../../../skills/_types';
@@ -323,6 +328,7 @@ function ConfigureBody({
                   {agent.identityMode}:write scope
                   {agent.identityMode === 'autonomous' ? ' and every scope the agent holds.' : '.'}
                 </Text>
+                <ReviewAccessLink scope={`agents:types:${agent.identityMode}:write`} />
               </Alert>
             )}
             {/* ── Identity ─────────────────────────────────────────────────────── */}
@@ -533,7 +539,11 @@ function ConfigureBody({
                   title="Delete this agent"
                   description="Deregisters the agent, tears down its workload, and terminates all associated runs."
                   action={
-                    <PermissionHint allowed={agent.canDelete} action="delete this agent">
+                    <PermissionHint
+                      allowed={agent.canDelete}
+                      scope={`agents:types:${agent.identityMode}:write`}
+                      action="delete this agent"
+                    >
                       <Button
                         variant="destructive"
                         size="xs"

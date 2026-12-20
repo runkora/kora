@@ -14,6 +14,7 @@ import type {
   RolesListResponse,
   RoleEntry,
   UpsertRoleRequest,
+  VocabularyListResponse,
   VocabularyWithUsageListResponse,
   RoutesListResponse,
   CheckSimulateRequest,
@@ -242,6 +243,13 @@ export async function deleteRole(
     accessToken,
     { method: 'DELETE' },
   );
+}
+
+// The usage-count projection omits dependency edges. Editors need the full vocabulary.
+export async function fetchPermissionVocabulary(
+  accessToken: string,
+): Promise<Result<VocabularyListResponse>> {
+  return policyServiceFetch('/vocabulary', accessToken);
 }
 
 export async function fetchVocabulary(

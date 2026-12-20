@@ -33,7 +33,7 @@ The `title` field in a story's `meta` object sets its position in the Storybook 
 | Tier 1: layout    | `Hades/Layout/`    | `title: 'Hades/Layout/Stack'`            |
 | Tier 1: organisms | `Hades/Organisms/` | `title: 'Hades/Organisms/DataTable'`     |
 | Tier 2: atoms     | `App/Atoms/`       | `title: 'App/Atoms/StatusBadge'`         |
-| Tier 2: molecules | `App/Molecules/`   | `title: 'App/Molecules/ScopePicker'`     |
+| Tier 2: molecules | `App/Molecules/`   | `title: 'App/Molecules/ScopeChipList'`   |
 | Tier 2: organisms | `App/Organisms/`   | `title: 'App/Organisms/ConnectionCards'` |
 
 ### Choosing atom, molecule or organism

@@ -6,7 +6,7 @@ describe('PrincipalBadge', () => {
   it.each([
     ['AGENT', 'Agent'],
     ['HUMAN', 'Human'],
-    ['PAT', 'PAT'],
+    ['PAT', 'API key'],
   ])('shows the %s type as %s', (type, label) => {
     render(<PrincipalBadge type={type} />);
     expect(screen.getByText(label)).toBeInTheDocument();

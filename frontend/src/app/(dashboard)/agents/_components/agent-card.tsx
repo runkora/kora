@@ -124,7 +124,11 @@ export function AgentCard({
                   : 'Idle'}
             </Text>
             <Stack direction="horizontal" align="center" gap="tight">
-              <PermissionHint allowed={agent.canRun} action="start runs of this agent">
+              <PermissionHint
+                allowed={agent.canRun}
+                scope={`agents:runs:${agent.slug}:write`}
+                action="start runs of this agent"
+              >
                 <Button
                   size="sm"
                   disabled={!runnable || !agent.canRun}

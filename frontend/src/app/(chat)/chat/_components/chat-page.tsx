@@ -19,6 +19,7 @@ import {
   Textarea,
   TooltipProvider,
 } from '@runkora/hades';
+import { ReviewAccessLink } from '@runkora/components/permission-hint';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { AgentTypeRow as Agent } from '@runkora/app/(dashboard)/agents/_types';
 import { fetchStartRun } from '@runkora/app/(dashboard)/agents/_services/agents-api';
@@ -105,6 +106,7 @@ function NewRunComposer({
           </Stack>
         </Stack>
       </Stack>
+      {agent && !allowed && <ReviewAccessLink scope={`agents:runs:${agent.slug}:write`} />}
       {error && (
         <Text size="caption" color="status-error" role="alert">
           {error}

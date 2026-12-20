@@ -36,7 +36,7 @@ export function GrantWizard({ grant, owner, ...props }: Props) {
         <SectionHeading
           icon="user"
           title="User"
-          description="Choose the person this grant is for. Manage agent, trigger and token access from the resource that owns it."
+          description="Choose the person this grant is for. Manage agent, trigger and API key access from the resource that owns it."
         >
           <UserPicker value={id} onChange={(_, person) => setPicked(person)} />
         </SectionHeading>

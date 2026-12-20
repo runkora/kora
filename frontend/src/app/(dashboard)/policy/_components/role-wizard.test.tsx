@@ -180,3 +180,33 @@ it('locks requirements, supports undo, and submits only the explicit role permis
   await screen.findByText('Role created');
   expect(createRoleAction).toHaveBeenCalledWith({ role: 'reviewer', scopes: [action] });
 });
+
+it('keeps inaccessible existing choices removable and prevents reassigning them', () => {
+  render(
+    <TooltipProvider>
+      <RoleWizard
+        availableScopes={SCOPES}
+        viewerScopes={['agents:read']}
+        role={{
+          id: 'r1',
+          tenant_id: 't',
+          role: 'ops',
+          scopes: ['agents:write', 'agents:write'],
+          created_at: '',
+        }}
+        existingRoleNames={[]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </TooltipProvider>,
+  );
+  const write = screen.getByRole('checkbox', { name: 'Write · All agents' });
+  const nextStep = screen.getByRole('button', { name: /continue/i });
+  expect(screen.getByText(/You can only assign/)).toBeVisible();
+  expect(screen.queryByText('-1')).toBeNull();
+  pickScope();
+  expect(nextStep).toBeDisabled();
+  fireEvent.click(write);
+  expect(write).toBeDisabled();
+  expect(nextStep).toBeEnabled();
+});

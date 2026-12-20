@@ -45,6 +45,7 @@ import {
 import { FilterChip } from '@runkora/components';
 import { GrantWizard } from './grant-wizard';
 import { GrantDetailModal } from './grant-detail-modal';
+import { GrantReviewLinks } from './grant-review-links';
 import { GrantOwnerLink } from './grant-owner-link';
 import { ViewToggle } from '@runkora/components';
 import { PermissionHint } from '@runkora/components';
@@ -77,6 +78,7 @@ interface GrantsTabProps {
   initialGrants: Grant[];
   availableScopes: string[];
   /** The vocabulary entries behind `availableScopes`, so the wizard can group and describe them. */
+  viewerScopes?: string[];
   integrations?: IntegrationInfo[];
   scopesError?: string | null;
   scopeOptions?: ScopeOption[];
@@ -99,6 +101,7 @@ export function GrantsTab({
   availableScopes,
   scopeOptions,
   integrations,
+  viewerScopes,
   scopesError,
   patAttribution,
   userAttribution,
@@ -176,9 +179,9 @@ export function GrantsTab({
       {/* Header */}
       <PageSectionHeader
         title="Direct grants"
-        description="Review permissions assigned directly to people, agents, triggers and tokens."
+        description="Review permissions assigned directly to people, agents, triggers and API keys."
         action={
-          <PermissionHint allowed={canWrite} action="create grants">
+          <PermissionHint allowed={canWrite} scope="platform:grants:write" action="create grants">
             <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
               <Icon name="plus" />
               Create Grant
@@ -190,8 +193,8 @@ export function GrantsTab({
       {/* Info box */}
       <Callout>
         <Text size="caption" color="muted">
-          Create, edit and delete grants for people here. Agent, trigger and token grants are
-          managed by the agent, trigger or token they belong to.
+          Create, edit and delete grants for people here. Agent, trigger and API key grants are
+          managed from the corresponding agent, trigger or API key.
           {total > limit && ' Search and filters apply to the current page only.'}
         </Text>
       </Callout>
@@ -259,7 +262,11 @@ export function GrantsTab({
               title="No grants yet"
               description="Grants assign scopes directly to principals. Create your first grant to give a person access to specific operations."
               action={
-                <PermissionHint allowed={canWrite} action="create grants">
+                <PermissionHint
+                  allowed={canWrite}
+                  scope="platform:grants:write"
+                  action="create grants"
+                >
                   <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
                     <Icon name="plus" />
                     Create Grant
@@ -358,6 +365,7 @@ export function GrantsTab({
           owner={editing ? userAttribution[editing.principal_id] : undefined}
           availableScopes={availableScopes}
           scopeOptions={scopeOptions}
+          viewerScopes={viewerScopes}
           integrations={integrations}
           scopesError={scopesError}
           onClose={() => {
@@ -389,7 +397,7 @@ function GrantActions({
       gap="tight"
       onClick={(event) => event.stopPropagation()}
     >
-      <PermissionHint allowed={canWrite} action="edit grants">
+      <PermissionHint allowed={canWrite} scope="platform:grants:write" action="edit grants">
         <Button
           variant="ghost"
           size="icon-sm"
@@ -400,7 +408,7 @@ function GrantActions({
           <Icon name="edit" size="2xs" />
         </Button>
       </PermissionHint>
-      <PermissionHint allowed={canWrite} action="delete grants">
+      <PermissionHint allowed={canWrite} scope="platform:grants:write" action="delete grants">
         <Button
           variant="ghost"
           size="icon-sm"
@@ -471,7 +479,10 @@ function GrantCardGrid({
             </CardHeader>
 
             <CardContent grow>
-              <ScopeChipList scopes={grant.scopes} max={8} />
+              <Stack gap="snug">
+                <ScopeChipList scopes={grant.scopes} max={8} />
+                <GrantReviewLinks grant={grant} />
+              </Stack>
             </CardContent>
 
             <CardFooter compact justify="between">

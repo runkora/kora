@@ -233,7 +233,11 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
             <Icon name="sliders-horizontal" size="xs" />
             Configure
           </Button>
-          <PermissionHint allowed={agent.canRun} action="start runs of this agent">
+          <PermissionHint
+            allowed={agent.canRun}
+            scope={`agents:runs:${agent.slug}:write`}
+            action="start runs of this agent"
+          >
             <Button
               variant="default"
               size="sm"

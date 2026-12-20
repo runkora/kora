@@ -66,5 +66,21 @@ export async function fetchScopesExplain(
   if (principalType) params.set('principal_type', principalType);
   if (principalId) params.set('principal_id', principalId);
   const qs = params.toString();
-  return policyAuthzFetch(`/scopes/explain${qs ? `?${qs}` : ''}`, accessToken);
+  const result = await policyAuthzFetch<ScopesExplainResponse>(
+    `/scopes/explain${qs ? `?${qs}` : ''}`,
+    accessToken,
+  );
+
+  if (!result.ok) return result;
+  // The policy service returns null slices before the first bundle is available.
+  const data = result.data;
+  return {
+    ok: true,
+    data: {
+      ...data,
+      from_roles: data.from_roles ?? [],
+      from_grants: data.from_grants ?? [],
+      effective_scopes: data.effective_scopes ?? [],
+    },
+  };
 }

@@ -142,6 +142,8 @@ export const APP_ROUTES = {
   preferences: '/settings/preferences',
   connectedAccounts: '/settings/connected-accounts',
   myAccess: '/settings/my-access',
+  accessForScope: (scope: string) =>
+    `/settings/my-access?scope=${encodeURIComponent(scope)}` as const,
   apiKeys: '/settings/api-keys',
 
   // ── System ───────────────────────────────────────────────────────────────

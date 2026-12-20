@@ -46,7 +46,7 @@ export { RUN_STATE_DISPLAY } from './run-state';
 export type { RunStateDisplay } from './run-state';
 
 /** A disabled control's tooltip naming the missing permission. */
-export { PermissionHint, permissionHintText } from './permission-hint';
+export { PermissionHint, ReviewAccessLink, permissionHintText } from './permission-hint';
 export type { PermissionHintProps } from './permission-hint';
 
 /** Card / list layout switch for collection pages. */

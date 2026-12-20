@@ -114,6 +114,7 @@ import {
   ManagedInGitBadge,
   ManagedInGitNotice,
   PermissionHint,
+  ReviewAccessLink,
   permissionHintText,
   useIntegrationSummaries,
 } from '@runkora/components';
@@ -716,15 +717,28 @@ function TriggerDetailModalBody({
       </ManagedInGitNotice>
     </Stack>
   ) : !canWrite ? (
-    <Alert variant="info">{permissionHintText('edit triggers')}</Alert>
+    <Alert variant="info">
+      {permissionHintText('edit triggers')}
+      <ReviewAccessLink scope="triggers:write" />
+    </Alert>
   ) : !canRunAgent ? (
     <Alert variant="info">
       {permissionHintText("run this trigger's agent")} Its prompt, filters, schedule and on or off
       state are read only.
+      <ReviewAccessLink
+        scope={
+          trigger.agentSlug && !trigger.routing
+            ? `agents:runs:${trigger.agentSlug}:write`
+            : undefined
+        }
+      />
     </Alert>
   ) : (
     eventLocked && (
-      <Alert variant="info">Event triggers need the events:read permission to edit.</Alert>
+      <Alert variant="info">
+        Event triggers need the events:read permission to edit.
+        <ReviewAccessLink scope="events:read" />
+      </Alert>
     )
   );
 
@@ -896,7 +910,10 @@ function TriggerDetailModalBody({
                   sourceLocked && source !== undefined ? (
                     <ManagedInGitNotice declared={source.declared} repository={source.repository} />
                   ) : !canWrite ? (
-                    <Alert variant="info">{permissionHintText('edit triggers')}</Alert>
+                    <Alert variant="info">
+                      {permissionHintText('edit triggers')}
+                      <ReviewAccessLink scope="triggers:write" />
+                    </Alert>
                   ) : (
                     !canRunAgent && (
                       <Alert variant="info">{permissionHintText("run this source's agents")}</Alert>
