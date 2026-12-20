@@ -188,7 +188,8 @@ function ScopeDirectory({ initialScopes }: { initialScopes: ScopeEntryWithUsage[
                           <col />
                           <col style={{ width: '30%' }} />
                           <col style={{ width: '10rem' }} />
-                          <col style={{ width: '3rem' }} />
+                          {/* 28px copy target plus the table's 16px end inset. */}
+                          <col style={{ width: '2.75rem' }} />
                         </colgroup>
                         <TableHeader>
                           <TableRow>
@@ -228,7 +229,7 @@ function ScopeCells({ compact, scope }: { compact: boolean; scope: ScopeEntryWit
             <Text size="supporting" weight="emphasis" mono>
               {scope.scope}
             </Text>
-            {copy}
+            <Stack shrink={false}>{copy}</Stack>
           </Stack>
           {scope.description && (
             <Text size="supporting" color="muted">
@@ -256,7 +257,7 @@ function ScopeCells({ compact, scope }: { compact: boolean; scope: ScopeEntryWit
       <TableCell>
         <ScopeUsage scope={scope} alignEnd />
       </TableCell>
-      <TableCell>{copy}</TableCell>
+      <TableCell style={{ paddingInlineStart: 0 }}>{copy}</TableCell>
     </>
   );
 }
