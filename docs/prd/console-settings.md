@@ -46,6 +46,6 @@ An access administrator can search for a person and confirm the selected recipie
 
 A reviewer can inspect all scopes from a single row in the roles, grants and profile tables. On a phone, a member can link accounts, inspect permissions and check key expiry on the API keys page without sideways scrolling. A budget editor can read the explanation, amount and cadence together in one form.
 
-### Personal API keys
+## Personal API keys
 
 Members can create, review, change permissions on and revoke their own keys from Settings → Personal → API keys. Profile no longer lists or loads keys. The creation flow starts with no permissions selected and reveals the secret once. A member following setup guidance can return to the same console location. Existing key bookmarks still work. Inference history remains available for each key in Model Gateway.
