@@ -75,7 +75,13 @@ export function accessLanding(scopes: string[]) {
 }
 
 export const SETTINGS_GROUPS: NavGroup[] = [
-  { label: 'Personal', items: [{ label: 'Profile', href: APP_ROUTES.profile, icon: 'user' }] },
+  {
+    label: 'Personal',
+    items: [
+      { label: 'Profile', href: APP_ROUTES.profile, icon: 'user' },
+      { label: 'API keys', href: APP_ROUTES.apiKeys, icon: 'key' },
+    ],
+  },
   { label: 'Access control', items: ACCESS_NAV },
   {
     label: 'Diagnostics',
@@ -105,6 +111,7 @@ export const SETTINGS_GROUPS: NavGroup[] = [
 export function inSettings(pathname: string) {
   return (
     pathname === APP_ROUTES.settings ||
+    pathname.startsWith(`${APP_ROUTES.settings}/`) ||
     pathname === APP_ROUTES.profile ||
     pathname === APP_ROUTES.policy.root ||
     pathname.startsWith(`${APP_ROUTES.policy.root}/`)
@@ -144,7 +151,6 @@ export const MODEL_GATEWAY_NAV: NavEntry[] = [
     requiredScope: 'platform:budgets:read',
   },
   { label: 'Logs', href: APP_ROUTES.modelGateway.logs, icon: 'activity' },
-  { label: 'API Keys', href: APP_ROUTES.modelGateway.keys, icon: 'key' },
   { label: 'Setup', href: APP_ROUTES.modelGateway.setup, icon: 'wrench' },
 ];
 

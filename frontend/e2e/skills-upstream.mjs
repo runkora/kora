@@ -51,6 +51,20 @@ createServer((req, res) => {
         },
       ],
     });
+  if (url.pathname === '/policy/effective-scopes')
+    return json(200, {
+      scopes: ['skills:read'],
+      entries: [
+        {
+          scope: 'skills:read',
+          resource_type: 'skills',
+          path: [],
+          action: 'read',
+          description: 'List available skills',
+        },
+      ],
+    });
+  if (url.pathname === '/identity/tokens') return json(200, { tokens: [] });
   if (url.pathname === '/policy/vocabulary') return json(200, { scopes: [] });
   if (url.pathname === '/policy/scopes/explain')
     return json(200, {

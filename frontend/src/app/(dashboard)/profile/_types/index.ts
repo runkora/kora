@@ -4,7 +4,6 @@
 // from their canonical locations and re-exported for convenience.
 
 export type { ScopesExplainResponse, RoleDetail, GrantDetail } from '@runkora/shared/api';
-export type { PAT } from '@runkora/shared/api';
 
 /**
  * Matches ADR-0042 GET /identity/users/{id} response shape.

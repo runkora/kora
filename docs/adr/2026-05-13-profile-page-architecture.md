@@ -7,6 +7,8 @@
 
 ---
 
+> **Personal API keys (2026-12-19).** The [console settings decision](2026-12-17-console-settings.md) moves the token list and all personal key actions into Settings → Personal → API keys. Profile no longer fetches the token list. Token management now uses `frontend/src/server/services/tokens-server.ts`.
+
 > **Page composition replaced (2026-12-01).** The card components this ADR names (`user-identity-card.tsx`, `roles-permissions-card.tsx`, `api-keys-card.tsx`) are replaced by `_components/profile-page.tsx`. The page shows the person as its header and linked accounts, permissions and API keys as tables. The server-side fetches of this ADR are unchanged. [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) defines linked accounts.
 
 ## Context

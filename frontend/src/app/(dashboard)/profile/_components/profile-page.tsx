@@ -2,7 +2,7 @@
 
 /**
  * @tier 3 — profile-scoped. The signed-in person as the page header, then
- * linked accounts, permissions and API keys as three tables.
+ * linked accounts and permissions.
  */
 
 import { useEffect, useState } from 'react';
@@ -31,13 +31,11 @@ import {
 import { useCompactTable } from '@runkora/components/use-compact-table';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
-import type { ListPATsResult } from '@runkora/server/services/identity-server';
 import type { IntegrationLink } from '@runkora/shared/api';
-import { fmtExpiry, isExpired } from '@runkora/utils';
 import { usePermissions } from '../../_components/permissions-provider';
 import { useLinkedAccounts } from '../_hooks/use-linked-accounts';
 import type { LinkedAccountsState } from '../_hooks/use-linked-accounts';
-import type { LinkNotice, PAT, ScopesExplainResponse } from '../_types';
+import type { LinkNotice, ScopesExplainResponse } from '../_types';
 
 /** Who is signed in: the name as the page title, then the email, the id to copy, and the tenant. */
 function ProfileHeader({
@@ -404,100 +402,6 @@ function Permissions({
   );
 }
 
-const [keyName, keyScopes, keyExpiry]: [
-  DataTableColumn<PAT>,
-  DataTableColumn<PAT>,
-  DataTableColumn<PAT>,
-] = [
-  {
-    id: 'name',
-    header: 'Name',
-    locked: true,
-    gridWidth: '16rem',
-    minWidth: '10rem',
-    sortable: true,
-    sortAccessor: (pat) => pat.name,
-    cell: (pat) => (
-      <Text size="supporting" mono weight="emphasis" truncate title={pat.name}>
-        {pat.name}
-      </Text>
-    ),
-  },
-  {
-    id: 'scopes',
-    header: 'Scopes',
-    locked: true,
-    wrap: true,
-    gridWidth: 'minmax(0, 1fr)',
-    minWidth: '14rem',
-    cell: (pat) =>
-      pat.scopes.length === 0 ? (
-        <Text size="supporting" color="subtle">
-          No scopes
-        </Text>
-      ) : (
-        <ScopeChipList scopes={pat.scopes} maxRows={1} />
-      ),
-  },
-  {
-    id: 'expires',
-    header: 'Expires',
-    locked: true,
-    align: 'right',
-    gridWidth: '10rem',
-    minWidth: '8rem',
-    sortable: true,
-    sortAccessor: (pat) => pat.expires_at ?? '',
-    cell: (pat) =>
-      isExpired(pat.expires_at) ? (
-        <Text size="supporting" color="status-error">
-          Expired {fmtExpiry(pat.expires_at)}
-        </Text>
-      ) : (
-        <Text size="supporting" color="muted">
-          {fmtExpiry(pat.expires_at)}
-        </Text>
-      ),
-  },
-];
-
-const KEY_COLUMNS = [keyName, keyScopes, keyExpiry];
-const COMPACT_KEYS: DataTableColumn<PAT>[] = [
-  {
-    ...compactColumn<PAT>('name', 'Name and scopes', (pat) => (
-      <Stack gap="snug">
-        <Stack direction="horizontal" align="center" justify="between" gap="tight" wrap>
-          {keyName.cell(pat)}
-          <Text size="caption" color={isExpired(pat.expires_at) ? 'status-error' : 'muted'}>
-            {isExpired(pat.expires_at) ? 'Expired ' : pat.expires_at ? 'Expires ' : ''}
-            {fmtExpiry(pat.expires_at)}
-          </Text>
-        </Stack>
-        {keyScopes.cell(pat)}
-      </Stack>
-    )),
-    sortable: true,
-    sortAccessor: keyName.sortAccessor,
-  },
-];
-
-function ApiKeys({ tokens, compact }: { tokens: ListPATsResult; compact: boolean }) {
-  const keys = tokens.ok ? tokens.tokens : [];
-  return (
-    <DataTable
-      data={keys}
-      columns={compact ? COMPACT_KEYS : KEY_COLUMNS}
-      getRowKey={(pat) => pat.id}
-      noun="API keys"
-      columnToggle={false}
-      hideHeader={keys.length === 0}
-      toolbarTitle={<Title>API keys</Title>}
-      emptyMessage="No API keys."
-      error={!tokens.ok && <TableError>{loadErrorMessage(tokens.status, 'API keys')}</TableError>}
-    />
-  );
-}
-
 export interface ProfilePageProps {
   /** The person, from identity, or from the session when identity is unavailable. */
   name: string;
@@ -506,7 +410,6 @@ export interface ProfilePageProps {
   tenantId: string;
   explain:
     { ok: true; data: ScopesExplainResponse } | { ok: false; status: number; message: string };
-  tokens: ListPATsResult;
   /** The result of a link sign-in that just returned to this page. */
   notice?: LinkNotice | null;
 }
@@ -517,7 +420,6 @@ export function ProfilePage({
   principalId,
   tenantId,
   explain,
-  tokens,
   notice = null,
 }: ProfilePageProps) {
   const accounts = useLinkedAccounts();
@@ -552,7 +454,6 @@ export function ProfilePage({
       <LinkNoticeBanner notice={notice} links={accounts.links} startError={accounts.startError} />
       <LinkedAccounts compact={compact} accounts={accounts} onUnlink={openUnlink} />
       <Permissions compact={compact} explain={explain} />
-      <ApiKeys compact={compact} tokens={tokens} />
 
       <ConfirmDialog
         open={unlinking !== null}

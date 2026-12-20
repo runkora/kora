@@ -45,6 +45,18 @@ export async function fetchUsageStats(accessToken: string): Promise<UsageStatsRe
   }
 }
 
+// These aggregates describe inference only. Skip them for the unfiltered list
+// and on subsequent pages, where the browser already has the summary.
+export async function fetchKeyUsage(accessToken: string, key?: string) {
+  if (!key) return null;
+  const result = await fetchUsageStats(accessToken);
+  if (!result.ok) {
+    console.warn('[fetchKeyUsage] Inference usage summary unavailable', { status: result.status });
+    return null;
+  }
+  return result.stats.find((stat) => stat.token_id === key) ?? null;
+}
+
 // ── ListUsageParams ───────────────────────────────────────────────────────────
 
 export interface ListUsageParams {

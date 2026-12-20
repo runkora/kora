@@ -1,12 +1,12 @@
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { fetchGrants, fetchVocabulary } from '../_services/policy-server';
 import { toScopeOption } from '@runkora/components/scope-option';
-import { fetchPATAttribution } from '../../model-gateway/_services/tokens-server';
+import { fetchPATAttribution } from '@runkora/server/services/tokens-server';
 import { resolveUserDisplayNames } from '@runkora/server/services/identity-server';
 import type {
   PATAttributionEntry,
   PATGrantAttribution,
-} from '../../model-gateway/_services/tokens-server';
+} from '@runkora/server/services/tokens-server';
 import { listSources } from '@runkora/server/triggers-client';
 import { GrantsTab } from '../_components/grants-tab';
 import type { Grant } from '../_types';

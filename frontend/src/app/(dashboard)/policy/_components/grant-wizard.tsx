@@ -3,7 +3,7 @@
 /** @tier 3 — Direct human grants. The person stays fixed when editing. */
 import { useState } from 'react';
 import { SectionHeading, Wizard } from '@runkora/hades';
-import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
+import type { PATAttributionEntry } from '@runkora/server/services/tokens-server';
 import { createGrantAction, updateGrantScopesAction } from '../_actions/grants';
 import type { Grant } from '../_types';
 import { AccessWizard, type AccessWizardProps } from './access-wizard';

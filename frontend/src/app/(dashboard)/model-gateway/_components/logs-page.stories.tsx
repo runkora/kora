@@ -9,6 +9,7 @@ import {
   LOG_RECORDS,
   MANY_LOG_RECORDS,
   PATS,
+  TOKEN_USAGE_STATS,
 } from './gateway-mock-data';
 
 /** Answers the client-side refetch the logs tab makes when the key filter or Refresh changes. */
@@ -16,7 +17,13 @@ const usageRoutes: MockRoutes = {
   'GET /api/usage': ({ url }: { url: URL }) => {
     const key = url.searchParams.get('key');
     const records = key ? LOG_RECORDS.filter((r) => r.token_id === key) : LOG_RECORDS;
-    return { records, hasNextPage: false, nextCursor: null, pats: PATS };
+    return {
+      records,
+      hasNextPage: false,
+      nextCursor: null,
+      pats: PATS,
+      keyUsage: TOKEN_USAGE_STATS.find((stat) => stat.token_id === key),
+    };
   },
 };
 
@@ -104,6 +111,7 @@ export const FilteredToKey: Story = {
   args: {
     ...populated,
     selectedKeyId: KEY_IDS.codeReviewer,
+    initialKeyUsage: TOKEN_USAGE_STATS.find((stat) => stat.token_id === KEY_IDS.codeReviewer),
     initialRecords: LOG_RECORDS.filter((r) => r.token_id === KEY_IDS.codeReviewer),
   },
 };

@@ -3,8 +3,8 @@
 // while this fetch completes.
 
 import { getSession, isSessionValid } from '@runkora/server/session';
-import { fetchUsageFromGateway } from '../_services/usage-server';
-import { listPATsFromIdentity } from '../_services/tokens-server';
+import { fetchKeyUsage, fetchUsageFromGateway } from '../_services/usage-server';
+import { listPATsFromIdentity } from '@runkora/server/services/identity-server';
 import { LogsTabShell } from '../_components/logs-tab-shell';
 
 export default async function LogsPage({
@@ -28,9 +28,10 @@ export default async function LogsPage({
     );
   }
 
-  const [usageResult, patsResult] = await Promise.all([
+  const [usageResult, patsResult, keyUsage] = await Promise.all([
     fetchUsageFromGateway(session.accessToken, { tokenId: key }),
     listPATsFromIdentity(session.accessToken),
+    fetchKeyUsage(session.accessToken, key),
   ]);
 
   const initialRecords = usageResult.ok ? usageResult.records : [];
@@ -45,6 +46,7 @@ export default async function LogsPage({
       initialRecords={initialRecords}
       initialHasNextPage={initialHasNextPage}
       initialNextCursor={initialNextCursor}
+      initialKeyUsage={keyUsage}
       initialPats={initialPats}
       initialError={initialError}
     />

@@ -80,6 +80,7 @@ describe('resolveGrantIdentity for PATs', () => {
     const owner = { id: 'u1', email: 'owner@example.com', display_name: 'Owner' };
     expect(resolveGrantIdentity(pat, { [patId]: { pat_name: 'ci-token', owner } }, {})).toEqual({
       primary: 'ci-token',
+      ownerId: owner.id,
       ownerName: 'Owner',
       ownerEmail: 'owner@example.com',
       rawId: patId,
@@ -90,6 +91,7 @@ describe('resolveGrantIdentity for PATs', () => {
     const owner = { id: 'u1', email: 'owner@example.com', display_name: '' };
     expect(resolveGrantIdentity(pat, { [patId]: { pat_name: 'ci-token', owner } }, {})).toEqual({
       primary: 'ci-token',
+      ownerId: owner.id,
       ownerName: 'owner@example.com',
       ownerEmail: undefined,
       rawId: patId,

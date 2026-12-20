@@ -6,7 +6,7 @@ import { getSession, isSessionValid } from '@runkora/server/session';
 import { isDeclared } from '@runkora/lib/declarative';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { fetchBudgetPrincipalsFromGateway } from '../_services/budgets-server';
-import { fetchAllTenantUsers } from '../_services/tokens-server';
+import { fetchAllTenantUsers } from '@runkora/server/services/tokens-server';
 import { fetchRoles, fetchGrants, fetchTenantBudget } from '../../policy/_services/policy-server';
 import type { BudgetPrincipalsView, PrincipalIdentity } from '../_types';
 import { BudgetsShell } from './_components/budgets-shell';
