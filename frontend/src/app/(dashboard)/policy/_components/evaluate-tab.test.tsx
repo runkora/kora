@@ -82,7 +82,7 @@ it('finds named principals and uses the selected resource path for simulation', 
   await user.click(screen.getByLabelText('Who'));
   await user.type(await screen.findByRole('combobox'), 'maya');
   await user.click(screen.getByRole('option', { name: /Maya Chen/ }));
-  await user.click(screen.getByLabelText('Action and resource'));
+  await user.click(screen.getByLabelText('Permission'));
   await user.click(await screen.findByRole('option', { name: /Read runs · Release/ }));
   await user.click(screen.getByLabelText('Assumed role'));
   await user.click(await screen.findByRole('option', { name: 'ml-engineer' }));
@@ -124,7 +124,36 @@ it('keeps a grant link readable when vocabulary is missing and disables simulati
   );
   expect(screen.getByText('Permission found')).toBeVisible();
   expect(screen.getByText('Cannot load scopes.')).toBeVisible();
-  expect(screen.getByLabelText('Action and resource')).toBeDisabled();
+  expect(screen.getByLabelText('Permission')).toBeDisabled();
   await userEvent.click(screen.getByRole('tab', { name: 'Simulation' }));
   expect(screen.getByRole('button', { name: 'Run simulation' })).toBeDisabled();
+});
+
+it('keeps long MCP descriptions searchable without filling the field and carries the selection into lookup', async () => {
+  const user = userEvent.setup();
+  const scope = 'mcp:kora:identity:users:list:use';
+  const description =
+    'List people in the tenant, including their display names and email addresses. Search by name or ID.';
+  vi.mocked(simulatePolicyCheck).mockResolvedValueOnce({
+    data: { allow: false, reason: 'deny:no_matching_grant' },
+    error: null,
+  });
+  renderWithProviders(<EvaluateTab {...props} availableScopes={[{ scope, description }]} />);
+  await user.click(screen.getByRole('tab', { name: 'Simulation' }));
+  await user.click(screen.getByLabelText('Permission'));
+  await user.type(await screen.findByRole('combobox'), 'display names');
+  await user.click(screen.getByRole('option', { name: /Identity \/ users \/ list/ }));
+  const field = screen.getByLabelText('Permission');
+  expect(field).toHaveTextContent('Use · kora · Identity / users / list');
+  expect(field).not.toHaveTextContent(description);
+  await user.click(screen.getByRole('button', { name: 'Run simulation' }));
+  expect(await screen.findByText('Denied in simulation')).toBeVisible();
+  vi.mocked(fetchPolicyScopesExplain).mockResolvedValueOnce({ data: EXPLAIN, error: null });
+  await user.click(screen.getByRole('button', { name: 'View sources' }));
+  expect(screen.getByRole('tab', { name: 'Permission lookup' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(screen.getByLabelText('Permission')).toHaveTextContent('Identity / users / list');
+  expect(await screen.findByText('No match')).toBeVisible();
 });

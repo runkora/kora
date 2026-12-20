@@ -162,6 +162,18 @@ func TestAuthz_DelegatorLeg_RequiresProjection(t *testing.T) {
 	}
 }
 
+func TestAuthz_GatewayAccessAloneCannotDelegateTool(t *testing.T) {
+	const scope = "mcp:ci:inspect:use"
+	pq := compileAndPrepare(t, bundleOpts{
+		grants: []*grants.Grant{delegatedAgentGrant(testAgentID, scope), humanGrant(testDelegateID, "mcp:invoke")},
+		vocab:  []*vocabulary.ScopeEntry{{Scope: scope, ResourceType: "mcp", PathSegments: []string{"ci", "inspect"}, Action: "use"}},
+	})
+	allow, reason := evalLayer2(t, pq, agentClaims(testAgentID), humanDelegation(testDelegateID), "mcp", []string{"ci", "inspect"}, "use")
+	if allow || reason != "deny:no_delegator_grant" {
+		t.Fatalf("gateway access alone: allow=%v reason=%s", allow, reason)
+	}
+}
+
 // A multi-requires tool projects through ALL of its upstream scopes: covering
 // only some of the expansion is not enough.
 func TestAuthz_DelegatorLeg_RequiresProjection_AllRequiredScopes(t *testing.T) {

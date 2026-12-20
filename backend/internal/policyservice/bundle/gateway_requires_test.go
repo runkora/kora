@@ -25,7 +25,10 @@ func TestGateway_RequiresExpansion_RolesAndGrants(t *testing.T) {
 			Requires:     []string{"inference:list"},
 		},
 	}
-	route := []routes.RouteScope{{PathPrefix: "/v1/models", Method: "GET", RequiredScope: "inference:list"}}
+	route := []routes.RouteScope{
+		{PathPrefix: "/v1/models", Method: "GET", RequiredScope: "inference:list"},
+		{PathPrefix: "/v1/mcp", Method: "POST", RequiredScope: "mcp:invoke"},
+	}
 
 	t.Run("role holding the covering tool scope", func(t *testing.T) {
 		pq := compileAndPrepareGateway(t, gatewayBundleOpts{
@@ -44,6 +47,9 @@ func TestGateway_RequiresExpansion_RolesAndGrants(t *testing.T) {
 		if !allow || reason != "role:engineer" {
 			t.Fatalf("allow=%v reason=%q, want allow via role:engineer", allow, reason)
 		}
+		if allow, reason := evalGateway(t, pq, "POST", "/v1/mcp", map[string]string{"authorization": "Bearer " + jwt}); !allow {
+			t.Fatalf("tool holder cannot reach gateway: %s", reason)
+		}
 	})
 
 	t.Run("grant holding the covering tool scope", func(t *testing.T) {
@@ -60,6 +66,9 @@ func TestGateway_RequiresExpansion_RolesAndGrants(t *testing.T) {
 		allow, reason := evalGateway(t, pq, "GET", "/v1/models", map[string]string{"authorization": "Bearer " + jwt})
 		if !allow || reason != "grant:inference:list" {
 			t.Fatalf("allow=%v reason=%q, want allow via grant:inference:list", allow, reason)
+		}
+		if allow, reason := evalGateway(t, pq, "POST", "/v1/mcp", map[string]string{"authorization": "Bearer " + jwt}); !allow {
+			t.Fatalf("tool holder cannot reach gateway: %s", reason)
 		}
 	})
 }

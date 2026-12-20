@@ -45,7 +45,7 @@ describe('PermissionPreview', () => {
     const vocabulary = ['trigger:fire', 'triggers:read', 'agents:read'].map((scope) => ({ scope }));
     const groups = assignmentGroups([{ scopes }], vocabulary);
     renderWithProviders(<PermissionPreview name="Support" groups={groups} scopes={scopes} />);
-    expect(screen.getByText('All triggers')).toBeVisible();
+    expect(screen.getByText('Fire all manual triggers')).toBeVisible();
     expect(screen.queryByText('Agents')).toBeNull();
     expect(screen.getByRole('button', { name: 'Inspect Support, 1 scope' })).toHaveTextContent(
       '1 scope',

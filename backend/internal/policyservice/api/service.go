@@ -459,7 +459,7 @@ func EffectiveScopeEntries(scopes []string, vocab []*vocabulary.ScopeEntry) []*v
 				PathSegments: append([]string{}, e.PathSegments...),
 				Action:       e.Action,
 				Description:  e.Description,
-				Requires:     slices.Clone(e.Requires),
+				Requires:     slices.Clone(policy.GrantRequirements(e.Scope, e.Requires)),
 			})
 			continue
 		}

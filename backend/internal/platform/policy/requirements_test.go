@@ -32,9 +32,10 @@ func TestScopesGrantRequirements(t *testing.T) {
 	}{
 		{"ordinary lookup", []string{server}, nil, nil},
 		{"covered leaf missing requirement", []string{server}, []string{server}, ErrGrantRequirements},
-		{"transitive requirement missing", []string{server, issues}, []string{job}, ErrGrantRequirements},
-		{"required access held directly", []string{server, issues, meta}, []string{job}, nil},
-		{"required access covered by family", []string{server, "connection:ci:read"}, []string{server}, nil},
+		{"transitive requirement missing", []string{server, issues, "mcp:invoke"}, []string{job}, ErrGrantRequirements},
+		{"tool missing gateway", []string{server, issues, meta}, []string{job}, ErrGrantRequirements},
+		{"required access held directly", []string{server, issues, meta, "mcp:invoke"}, []string{job}, nil},
+		{"required access covered by family", []string{server, "connection:ci:read", "mcp:invoke"}, []string{server}, nil},
 		{"explicit names checked by issuer", []string{server}, []string{server, issues, meta}, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

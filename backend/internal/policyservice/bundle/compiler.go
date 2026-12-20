@@ -554,8 +554,8 @@ func marshalBudgetDocs(tenantGrants []*grants.Grant, roleEntries []*roles.RoleEn
 func requiresFromVocab(vocabEntries []*vocabulary.ScopeEntry) policy.ScopeRequirements {
 	m := make(map[string][]string)
 	for _, e := range vocabEntries {
-		if len(e.Requires) > 0 {
-			m[e.Scope] = e.Requires
+		if deps := policy.GrantRequirements(e.Scope, e.Requires); len(deps) > 0 {
+			m[e.Scope] = deps
 		}
 	}
 	return policy.IndexRequirements(m)

@@ -27,6 +27,7 @@ describe('permissionTables', () => {
     expect(group.rows).toHaveLength(72);
     expect(group.rows[0]).toEqual({
       label: 'Worker 0',
+      individual: true,
       cells: {
         'View agent': { scope: 'agents:types:worker-0:read' },
         'Read runs': { scope: 'agents:runs:worker-0:read' },
@@ -66,15 +67,15 @@ describe('permissionTables', () => {
     expect(groups).toEqual(permissionTables([...input].reverse()));
     expect(groups.map((g) => g.id)).toEqual([
       'connection:org',
-      'connection:org:general',
+
       'connection:other',
       'mcp:org',
-      'mcp:org:general',
+
       'mcp:other',
     ]);
     expect(groups[0].actions).toEqual(['Read', 'Write']);
-    expect(groups[0].rows[1].cells.Read.scope).toBe('connection:org:metadata:read');
-    expect(groups[0].rows[1].cells.Write).toBeUndefined();
+    expect(groups[0].rows[2].cells.Read.scope).toBe('connection:org:metadata:read');
+    expect(groups[0].rows[2].cells.Write).toBeUndefined();
   });
   it('retains unknown, duplicate and colliding names without inflating the column count', () => {
     const input = options(
@@ -136,17 +137,57 @@ describe('permissionGroups', () => {
       t.rows.flatMap((r) => Object.values(r.cells).map((c) => c.scope)),
     );
     expect(names.sort()).toEqual(input.map((c) => c.scope).sort());
-    expect(tables.filter((t) => !t.bulk).map((t) => t.id)).toEqual(
-      expect.arrayContaining([
-        'agents:general',
-        'connection:repo:general',
-        'mcp:repo:general',
-        'mcp',
-        'trigger:general',
-        'inference:families',
-        'egress:general',
-      ]),
+    const individual = tables.flatMap((t) =>
+      t.rows.filter((r) => r.individual).flatMap((r) => Object.values(r.cells).map((c) => c.scope)),
     );
+    expect(individual.sort()).toEqual(
+      [
+        'agents:types:dev:read',
+        'agents:usage:dev:read',
+        'connection:repo:issues:project:read',
+        'connection:repo:issues:read',
+        'egress:example:connect',
+        'inference:anthropic:sonnet:use',
+        'mcp:repo:list_issues:use',
+        'platform:users:read',
+        'trigger:build:fire',
+      ].sort(),
+    );
+  });
+
+  it('keeps skills, triggers and inference in one visible section each', () => {
+    const input = options(
+      'skills:bundle:use',
+      'skills:bundles:write',
+      'skills:read',
+      'trigger:fire',
+      'triggers:read',
+      'triggers:write',
+      'inference:invoke',
+      'inference:list',
+      'inference:use',
+      'inference:anthropic:use',
+      'inference:anthropic:haiku:use',
+    );
+    const groups = permissionGroups(input);
+    expect(groups.every((g) => g.sections.length === 1)).toBe(true);
+    const tables = groups.flatMap((g) => g.sections[0].tables);
+    const rows = (id: string) => tables.find((t) => t.id === id)!.rows;
+    expect(rows('skills').map((r) => r.label)).toEqual(['Skills and bundles', 'Skill bundles']);
+    expect(rows('skills')[1].cells).toMatchObject({
+      Use: { scope: 'skills:bundle:use' },
+      Write: { scope: 'skills:bundles:write' },
+    });
+    expect(rows('trigger').map((r) => r.label)).toEqual([
+      'Triggers and sources',
+      'All manual triggers',
+    ]);
+    expect(rows('inference:models').map((r) => r.label)).toEqual([
+      'All models',
+      'Anthropic / All models',
+      'Anthropic / haiku',
+    ]);
+    expect(groups).toEqual(permissionGroups(input.reverse()));
   });
 
   it('uses projected child names, keeps standalone resources separate and distinguishes duplicate account labels', () => {

@@ -68,6 +68,8 @@ People composing direct grants, role mappings and personal API keys should recog
 
 For an individual agent, Manage runs includes Read runs, and Read runs includes View agent. Show and lock required permissions as soon as someone makes a selection. When they clear it, keep permissions they selected independently. Apply the same hierarchy to existing assignments and show the full access before saving.
 
+Choosing an MCP tool or a set of tools includes access to the MCP gateway. Show that requirement once, even for several tools. A bulk selection of individual tools or models must leave permissions covering future resources untouched.
+
 A member investigating a refusal can open My access at the relevant permission. Use the same categories in read-only mode. Identify the source of access and distinguish a partial match from unavailable data. Administrators can choose a principal, an action and a resource, inspect known grants, and try a separate simulation. Unknown role membership must remain visible. A reviewer with event access can open relevant history from a role, grant, key or access check.
 
 Keep spending controls in Model Gateway. Explain that personal keys spend against their owner's limits.

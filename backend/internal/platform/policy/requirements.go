@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // ErrGrantRequirements marks an implied grant permission the caller lacks.
@@ -18,6 +19,17 @@ var ErrBundleVocabulary = errors.New("invalid policy bundle vocabulary")
 // across grants, roles and checks against the same bundle revision.
 type ScopeRequirements struct {
 	byScope map[string][]string
+}
+
+// GrantRequirements adds the gateway permission for registered MCP tools and
+// prefixes. Keep it out of the upstream requires graph used by Rego: a person
+// with only gateway access must never be able to delegate a tool through it.
+func GrantRequirements(scope string, declared []string) []string {
+	const gate = "mcp:invoke"
+	if strings.HasPrefix(scope, "mcp:") && strings.HasSuffix(scope, ":use") && scope != "mcp:use" && !slices.Contains(declared, gate) {
+		return append(slices.Clip(declared), gate)
+	}
+	return declared
 }
 
 // IndexRequirements includes each leaf's edges under its covering parents.
@@ -91,11 +103,8 @@ func bundleRequirements(data any) (ScopeRequirements, error) {
 			return ScopeRequirements{}, fmt.Errorf("%w: invalid scope entry", ErrBundleVocabulary)
 		}
 		value, present := entry["requires"]
-		if !present {
-			continue
-		}
 		deps, ok := value.([]any)
-		if !ok {
+		if present && !ok {
 			return ScopeRequirements{}, fmt.Errorf("%w: invalid scope requirements", ErrBundleVocabulary)
 		}
 		for _, v := range deps {
@@ -104,6 +113,9 @@ func bundleRequirements(data any) (ScopeRequirements, error) {
 				return ScopeRequirements{}, fmt.Errorf("%w: invalid required scope", ErrBundleVocabulary)
 			}
 			edges[name] = append(edges[name], dep)
+		}
+		if required := GrantRequirements(name, edges[name]); len(required) > 0 {
+			edges[name] = required
 		}
 	}
 	return IndexRequirements(edges), nil
