@@ -334,3 +334,27 @@ func TestHandleEffectiveScopes_AgentRunRequirements(t *testing.T) {
 		}
 	}
 }
+
+func TestAssignmentVocabularyMatchesKeyRequirements(t *testing.T) {
+	const tool = "mcp:ci:job:use"
+	const upstream = "connection:ci:read"
+	vocab := listedVocab{entries: []*vocabulary.ScopeEntry{
+		{Scope: tool, Requires: []string{upstream}},
+		{Scope: "mcp:ci:use"},
+		{Scope: "mcp:invoke"},
+	}}
+	svc := Service{vocabRepo: vocab}
+	entries, err := svc.ListVocabulary(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := EffectiveScopeEntries([]string{tool, "mcp:ci:use", "mcp:invoke"}, vocab.entries)
+	for i, want := range [][]string{{upstream, "mcp:invoke"}, {"mcp:invoke"}, nil} {
+		if !slices.Equal(entries[i].Requires, want) || !slices.Equal(keys[i].Requires, want) {
+			t.Fatalf("scope %s: assignment %v, key %v, want %v", entries[i].Scope, entries[i].Requires, keys[i].Requires, want)
+		}
+	}
+	if !slices.Equal(vocab.entries[0].Requires, []string{upstream}) || len(vocab.entries[1].Requires) != 0 {
+		t.Fatal("assignment preview mutated upstream requirements")
+	}
+}
