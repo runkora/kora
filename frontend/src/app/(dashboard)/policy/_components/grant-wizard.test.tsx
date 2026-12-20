@@ -194,7 +194,7 @@ it('keeps a qualified grant editable when the vocabulary only lists its family',
       />
     </TooltipProvider>,
   );
-  const cell = screen.getByRole('checkbox', { name: /Api.example.com/ });
+  const cell = screen.getByRole('checkbox', { name: 'Connect · Api.example.com' });
   expect(cell).toBeChecked();
   fireEvent.click(cell);
   expect(cell).toBeEnabled();
