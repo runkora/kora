@@ -32,6 +32,8 @@ const MODAL_SIZE: Record<Required<ModalProps>['size'], string> = {
 // ── Modal ────────────────────────────────────────────────────────────────────
 
 export interface ModalProps {
+  /** Screen reader summary for dialogs without a visible ModalHeader description. */
+  accessibleDescription?: string | undefined;
   /** Whether the modal is open. */
   open: boolean;
   /** Called when the modal requests to close (Escape key, overlay click, or
@@ -89,6 +91,7 @@ export interface ModalProps {
  * `ModalAccessibleTitle`) manually to satisfy screen readers.
  */
 const Modal = ({
+  accessibleDescription,
   open,
   onClose,
   size = 'md',
@@ -134,6 +137,11 @@ const Modal = ({
           MODAL_SIZE[size],
         )}
       >
+        {accessibleDescription && (
+          <DialogPrimitive.Description className="sr-only">
+            {accessibleDescription}
+          </DialogPrimitive.Description>
+        )}
         {children}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

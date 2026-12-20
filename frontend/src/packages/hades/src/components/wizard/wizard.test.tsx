@@ -237,6 +237,9 @@ describe('Wizard header navigation', () => {
       </Wizard>
     );
     const view = render(ui(false));
+    expect(screen.getByRole('dialog', { name: 'Create' })).toHaveAccessibleDescription(
+      'Step 2 of 3. Access',
+    );
     const header = screen.getByRole('navigation', { name: 'Steps' });
     expect(header.closest('[data-slot="wizard-header"]')).not.toBeNull();
     expect(document.querySelector('[data-slot="wizard-rail"]')).toBeNull();
@@ -248,6 +251,7 @@ describe('Wizard header navigation', () => {
     fireEvent.click(within(header).getByRole('button', { name: 'Details' }));
     expect(onGoTo).toHaveBeenCalledWith(0);
     view.rerender(ui(true));
+    expect(screen.getByRole('dialog')).not.toHaveAccessibleDescription('Step 2 of 3. Access');
     expect(screen.queryByRole('navigation', { name: 'Steps' })).toBeNull();
   });
 });

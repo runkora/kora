@@ -145,6 +145,9 @@ test('API key steps stay above the permission sidebar and groups open in a menu 
   await page.getByLabel(/^Name/).fill('issues-reader');
   await page.getByRole('button', { name: /continue/i }).click();
 
+  await expect(page.getByRole('dialog', { name: 'Create API key' })).toHaveAccessibleDescription(
+    'Step 2 of 3. Permissions',
+  );
   const steps = page.getByRole('navigation', { name: 'Create API key' });
   const groups = page.getByRole('navigation', { name: 'Permission groups' });
   const paste = page.getByRole('button', { name: 'Paste scopes' });
@@ -162,6 +165,9 @@ test('API key steps stay above the permission sidebar and groups open in a menu 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(paste).toBeHidden();
   await page.getByRole('button', { name: /^Permission groups,/ }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Permissions', exact: true }),
+  ).toHaveAccessibleDescription('Choose a permission group or add permissions.');
   await expect(groups).toBeVisible();
   await expect(paste).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy from key' })).toBeVisible();

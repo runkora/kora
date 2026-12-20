@@ -353,7 +353,18 @@ export function PermissionComposer({
         </>
       )}
       {panel && (
-        <Modal open onClose={close} size="lg">
+        <Modal
+          open
+          onClose={close}
+          size="lg"
+          accessibleDescription={
+            panel === 'access'
+              ? 'Review selected and required permissions.'
+              : panel === 'groups'
+                ? 'Choose a permission group or add permissions.'
+                : 'Search selected and required scopes.'
+          }
+        >
           <ModalHeader
             title={
               panel === 'access'
