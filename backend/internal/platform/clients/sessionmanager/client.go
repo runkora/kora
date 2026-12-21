@@ -14,10 +14,12 @@
 package sessionmanager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -25,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/gitblob"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -52,6 +55,8 @@ var (
 	ErrSessionNotFound = errors.New("session not found on pod")
 	// ErrUnexpectedStatus is returned when the pod returns an unexpected HTTP status.
 	ErrUnexpectedStatus = errors.New("unexpected status from session-manager")
+	// ErrSkillBundleForbidden is a session refused because the agent may not use a skill bundle of the run.
+	ErrSkillBundleForbidden = errors.New("the agent may not use a skill bundle of the run")
 )
 
 // StatusError carries the HTTP status of a response the pod rejected. It wraps
@@ -259,7 +264,23 @@ func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRe
 		}
 		return &SessionConflict{Record: *record}
 	default:
-		return &StatusError{StatusCode: resp.StatusCode, Err: c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)}
+		sentinel := ErrUnexpectedStatus
+		if resp.StatusCode == http.StatusForbidden {
+			// Read the body once, then restore it for HandleErrorResponse.
+			raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			if readErr != nil {
+				// Without the whole body the code is unknown. Return the transport error so it is not read as a real refusal.
+				return fmt.Errorf("read session refusal: %w", readErr)
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			var apiErr struct {
+				Code string `json:"code"`
+			}
+			if json.Unmarshal(raw, &apiErr) == nil && apiErr.Code == api.ErrCodeSkillBundleForbidden {
+				sentinel = ErrSkillBundleForbidden
+			}
+		}
+		return &StatusError{StatusCode: resp.StatusCode, Err: c.HandleErrorResponse(span, resp, sentinel)}
 	}
 }
 

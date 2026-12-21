@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"strings"
@@ -584,6 +585,49 @@ func TestStartClaimed_InitialMessageOutlivesAttemptDeadline(t *testing.T) {
 			}
 			if sm.sendMessageCalls != tc.wantCalls {
 				t.Errorf("send calls = %d, want %d", sm.sendMessageCalls, tc.wantCalls)
+			}
+		})
+	}
+}
+
+// A bundle refusal returns the run to the queue only while the agent's grant may still be landing.
+// Otherwise it fails the run and names the cause.
+func TestStartClaimed_BundleRefusal(t *testing.T) {
+	bundle := &sessionmanager.StatusError{StatusCode: 403, Err: fmt.Errorf("%w: status 403", sessionmanager.ErrSkillBundleForbidden)}
+	plain := &sessionmanager.StatusError{StatusCode: 403, Err: fmt.Errorf("%w: status 403", sessionmanager.ErrUnexpectedStatus)}
+	for _, tc := range []struct {
+		name      string
+		err       error
+		changed   time.Time
+		wantState RunState
+		wantMsg   string
+	}{
+		{"agent just changed", bundle, time.Now(), RunStatePending, ""},
+		{"agent changed long ago", bundle, time.Now().Add(-bundleGrantWindow - time.Second), RunStateFailed, "The agent may not use a skill bundle of this run."},
+		{"truncated refusal", fmt.Errorf("read session refusal: %w", io.ErrUnexpectedEOF), time.Now(), RunStateFailed, "The agent pod refused the run."},
+		{"plain 403 on a changed agent", plain, time.Now(), RunStateFailed, "The agent pod refused the run."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, repo, _, sm := newTestService(t)
+			seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t1", Slug: "bot", MaxConcurrentRuns: 5, UpdatedAt: tc.changed})
+			f.run.sm = &scriptedSM{mockSMClient: sm, errs: []error{tc.err}}
+			seedRun(t, repo, Run{ID: "run-1", TenantID: "t1", AgentTypeID: "at-1", State: RunStatePending, CreatedAt: time.Now()})
+			run, claimedAt := claimRun(repo, "run-1")
+
+			f.run.startClaimed(context.Background(), run, claimedAt)
+
+			if got := repo.runs["run-1"].State; got != tc.wantState {
+				t.Fatalf("state = %s, want %s", got, tc.wantState)
+			}
+			if len(sm.closedSessions) != 1 {
+				t.Errorf("closed sessions = %d, want 1", len(sm.closedSessions))
+			}
+			errs := runErrors(t, repo, "run-1")
+			switch {
+			case tc.wantMsg == "" && len(errs) != 0:
+				t.Errorf("run errors = %v, want none", errs)
+			case tc.wantMsg != "" && (len(errs) != 1 || errs[0]["message"] != tc.wantMsg):
+				t.Errorf("run errors = %v, want %q", errs, tc.wantMsg)
 			}
 		})
 	}
