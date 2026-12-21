@@ -1,0 +1,14 @@
+# syntax=docker/dockerfile:1
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
+WORKDIR /app
+COPY backend/go.mod backend/go.sum ./
+COPY backend/cmd/kora-cni ./cmd/kora-cni
+ARG TARGETOS TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /kora-cni ./cmd/kora-cni
+
+FROM scratch
+COPY --from=builder /kora-cni /kora-cni
+USER 1370
+ENTRYPOINT ["/kora-cni"]
