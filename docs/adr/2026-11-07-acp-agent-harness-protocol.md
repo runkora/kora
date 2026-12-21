@@ -144,16 +144,16 @@ ACP replaces the transport and the parsers. Sandbox confinement, per-run config 
     - The profile carries `OPENCODE_CONFIG_CONTENT`, the offline and workspace env, `openCodeHomeEnv`, `kora-shell` as shell and the instructions file for the system prompt.
     - `OPENCODE_DISABLE_PROJECT_CONFIG=1` stops a workspace `opencode.json` from adding servers.
     - `ClassifyError` reads the budget denial from the JSON-RPC `-32603` error text.
-- **Codex:** `codex-acp` 2.13.0 wraps the Codex App Server.
-    - The image build compiles `codex-acp` from the pinned v2.13.0 source tag into one binary with `bun build --compile` for the image's musl target. `CODEX_PATH` points at the pinned codex 0.172.0, the version that `codex-acp` declares.
+- **Codex:** `codex-acp` 2.16.1 wraps the Codex App Server.
+    - The image build compiles `codex-acp` from the pinned v2.16.1 source tag into one binary with `bun build --compile` for the image's musl target. `CODEX_PATH` points at the pinned codex 0.178.0, the version that `codex-acp` declares.
     - Codex 0.172 ignores `features.unified_exec` in `config.toml`. Only a managed requirement turns unified exec off, and the image ships one in `/etc/codex/requirements.toml`.
     - `/etc/codex/requirements.toml` also names `/etc/codex/models.json` as `model_catalog_json`, the catalog codex ships with each model's `tool_mode` removed. Every entry with `tool_mode: code_mode_only`, including gpt-5.6 and gpt-6, asks for code mode only, and the Landlock wrapper does not let Codex run `codex-code-mode-host`.
     - The profile writes `config.toml` into a kora-owned `CODEX_HOME` before every start. A workspace `.codex/config.toml` adds no servers.
     - The profile carries `KORA_INFERENCE_KEY`, the developer instructions in `config.toml` and `kora-shell` as passwd shell.
     - The profile declares no AIR client marker. `codex-acp` offers the session-failure capability only to AIR clients, and AIR hides subagent sessions (D5) and shell output. Codex warnings and terminal errors arrive as reply text.
     - `ClassifyError` reads the budget denial from the `code` (`BUDGET_EXCEEDED`) of the JSON body inside the `_meta.codex.error.additionalDetails` string. The turn still ends with `end_turn`.
-- **Claude Code:** `claude-agent-acp` 0.117.0 is compiled from its pinned source tag into one binary with `bun build --compile` for the image's musl target, the same way as `codex-acp`. The build checks the tag's commit and leaves out the adapter's own copy of the Claude CLI.
-    - `CLAUDE_CODE_EXECUTABLE` points at `/usr/local/bin/claude`, the native `claude` 2.1.341 binary that the image copies from the pinned npm package.
+- **Claude Code:** `claude-agent-acp` 0.118.1 is compiled from its pinned source tag into one binary with `bun build --compile` for the image's musl target, the same way as `codex-acp`. The build checks the tag's commit and leaves out the adapter's own copy of the Claude CLI.
+    - `CLAUDE_CODE_EXECUTABLE` points at `/usr/local/bin/claude`, the native `claude` 2.1.347 binary that the image copies from the pinned npm package.
     - The adapter sends MCP servers and settings to `claude` over stdin. Claude Code 2.1.328 or later reads them there, and an older `claude` fails every session at start. The pinned `claude` is 2.1.N for the adapter's `@anthropic-ai/claude-agent-sdk` 0.3.N.
     - Each `session/new`, `session/resume` and `session/load` carries `_meta.claudeCode.options` with `strictMcpConfig: true`, `settingSources: ["project", "local"]`, the attribution-off settings, the `disallowedTools` list from `claudeExcludedTools`, `promptSuggestions: false` and `model`, plus `_meta.systemPrompt.append` and `emitRawSDKMessages` for `system` and `result` messages. A bare agent also sets `extraArgs: {"bare": null}`. The adapter turns prompt suggestions on by default, and each suggestion costs a model call.
     - `CLAUDE_CODE_SHELL`, `CLAUDE_CODE_EXECUTABLE`, `ANTHROPIC_BASE_URL` with the run prefix, the telemetry env and the offline env stay process environment.

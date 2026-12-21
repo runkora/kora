@@ -50,8 +50,8 @@ RUN mkdir -p /configs && \
 # from the same pinned image. The autoload flags stop it loading a workspace bunfig.toml or .env.
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS bun-target
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS codex-acp
-ARG CODEX_ACP_VERSION=2.13.0
-ARG CODEX_ACP_COMMIT=71ac83e8f1cef0ebf2d9d4187c534c8005ac2dd2
+ARG CODEX_ACP_VERSION=2.16.1
+ARG CODEX_ACP_COMMIT=39db6945183e308712631e1f2ecec94f2ce4139c
 ARG TARGETARCH
 RUN apk add --no-cache git nodejs npm
 RUN git clone --depth 1 --branch "v${CODEX_ACP_VERSION}" https://github.com/agentclientprotocol/codex-acp.git /src && \
@@ -73,8 +73,8 @@ RUN case "$TARGETARCH" in \
 # Its own copy of the Claude CLI is skipped; the adapter runs the pinned claude through
 # CLAUDE_CODE_EXECUTABLE.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS claude-agent-acp
-ARG CLAUDE_AGENT_ACP_VERSION=0.117.0
-ARG CLAUDE_AGENT_ACP_COMMIT=a2ed4e579da9f8b71350b4d4b0d598d5b0e9ae45
+ARG CLAUDE_AGENT_ACP_VERSION=0.118.1
+ARG CLAUDE_AGENT_ACP_COMMIT=37be4f3713172c663ab048485f34e683e117bdc7
 ARG TARGETARCH
 RUN apk add --no-cache git nodejs npm
 RUN git clone --depth 1 --branch "v${CLAUDE_AGENT_ACP_VERSION}" https://github.com/agentclientprotocol/claude-agent-acp.git /src && \
@@ -110,9 +110,9 @@ RUN cd /src && \
 # Override at image build time: docker build --build-arg CODEX_VERSION=x.y.z, with
 # the digests of the new codex-<version>-linux-<x64|arm64>.tgz files.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS codex
-ARG CODEX_VERSION=0.172.0
-ARG CODEX_SHA256_X64=48a5ee5dba98c7745a48b8d72af84f91880fec5856269627328fd564f60d41a7
-ARG CODEX_SHA256_ARM64=426f39a5b6200ae6706a137a141912c8ebbdbdfc62021999d681c1fd39928a2a
+ARG CODEX_VERSION=0.178.0
+ARG CODEX_SHA256_X64=8e5bdc15a331b143e1c35863af855f29c1d420d97d5548906aa412a0ba3058ef
+ARG CODEX_SHA256_ARM64=634b235ced4f217344ba3a3a3d6ed21decdf41c87e9a0f59477ae87c9335950d
 RUN apk add --no-cache curl jq
 RUN ARCH=$(uname -m) && \
     if [ "$ARCH" = "x86_64" ]; then MUSL_ARCH="x86_64"; NPM_ARCH="x64"; SHA="${CODEX_SHA256_X64}"; \
