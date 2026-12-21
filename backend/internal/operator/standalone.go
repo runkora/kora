@@ -3,6 +3,7 @@ package operator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"reflect"
@@ -15,11 +16,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
+	"github.com/runkora/kora/backend/internal/platform/ports"
 )
 
 const (
 	envoyProbePort    = 15021
-	identityProbePort = 15022
+	identityProbePort = ports.WorkloadReadiness
 	labelEnabled      = "enabled"
 	captureAnnotation = "runkora.io/capture"
 	workloadBundle    = "kora-workload-bundle"
@@ -36,6 +38,8 @@ type StandaloneInjection struct {
 	ProxyMounts []corev1.VolumeMount
 }
 
+var errInvalidFragment = errors.New("invalid standalone pod fragment")
+
 func ParseStandaloneInjection(raw string) (*StandaloneInjection, error) {
 	var s StandaloneInjection
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {
@@ -46,17 +50,17 @@ func ParseStandaloneInjection(raw string) (*StandaloneInjection, error) {
 	}
 	switch {
 	case !validEnvoy(s.Agent):
-		return nil, fmt.Errorf("invalid agent Envoy sidecars")
+		return nil, fmt.Errorf("%w: agent Envoy sidecars", errInvalidFragment)
 	case !validEnvoy(s.Service):
-		return nil, fmt.Errorf("invalid service Envoy sidecars")
+		return nil, fmt.Errorf("%w: service Envoy sidecars", errInvalidFragment)
 	case len(s.Bootstrap) != 2 || s.Bootstrap[0].Name != "kora-capture-check" || s.Bootstrap[1].Name != "workload-identity":
-		return nil, fmt.Errorf("invalid standalone bootstrap containers")
+		return nil, fmt.Errorf("%w: standalone bootstrap containers", errInvalidFragment)
 	case len(s.Volumes) == 0:
-		return nil, fmt.Errorf("missing standalone volumes")
+		return nil, fmt.Errorf("%w: missing standalone volumes", errInvalidFragment)
 	case len(s.ProxyEnv) == 0:
-		return nil, fmt.Errorf("missing identity proxy environment")
+		return nil, fmt.Errorf("%w: missing identity proxy environment", errInvalidFragment)
 	case len(s.ProxyMounts) == 0:
-		return nil, fmt.Errorf("missing identity proxy mounts")
+		return nil, fmt.Errorf("%w: missing identity proxy mounts", errInvalidFragment)
 	}
 	return &s, nil
 }
@@ -241,7 +245,10 @@ func standaloneMCPPort(endpoint, namespace string) (int, error) {
 		return 0, ErrMCPServerWorkloadEndpoint
 	}
 	port, err := urlPort(u)
-	if err != nil || port == envoyProbePort || port == identityProbePort {
+	if port == envoyProbePort || port == identityProbePort {
+		return 0, fmt.Errorf("%w: port %d is reserved for readiness", ErrMCPServerWorkloadEndpoint, port)
+	}
+	if err != nil {
 		return 0, ErrMCPServerWorkloadEndpoint
 	}
 	return port, nil

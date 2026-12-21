@@ -41,7 +41,7 @@ func TestTenantOTLPEndpoint(t *testing.T) {
 		t.Errorf("TenantOTLPEndpoint() = %q, want the rendered tenant endpoint", got)
 	}
 	DefaultConfig.TenantOTLPDisabled = true
-	if TenantOTLPEndpoint() != "" || CollectorAuthority() != "" || !otlpConfigured(signalTraces) {
+	if TenantOTLPEndpoint() != "" || TenantOTLPProtocol() != "" || CollectorAuthority() != "" || !otlpConfigured(signalTraces) {
 		t.Fatal("disabling tenant export must keep control plane telemetry and omit the collector from agent policy")
 	}
 }

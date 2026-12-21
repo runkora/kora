@@ -1,6 +1,9 @@
 package operator
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestStandaloneMCPWorkloadRegistry(t *testing.T) {
 	oldMode, oldTrust := standalone, trustDomain
@@ -40,7 +43,7 @@ func TestStandaloneMCPWorkloadEndpoint(t *testing.T) {
 	} {
 		standalone = true
 		spec := MCPServerSpec{Endpoint: endpoint, Workload: workload}
-		if err := validateMCPServerSpec(spec, "tools", ns); err != ErrMCPServerWorkloadEndpoint {
+		if err := validateMCPServerSpec(spec, "tools", ns); !errors.Is(err, ErrMCPServerWorkloadEndpoint) {
 			t.Errorf("endpoint %q: got %v", endpoint, err)
 		}
 		entries, skipped := buildMCPRegistry([]MCPServer{mcpSrv("tools", ns, spec)}, map[string]string{ns: "a"})

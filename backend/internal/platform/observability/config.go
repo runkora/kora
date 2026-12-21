@@ -40,6 +40,9 @@ func TenantOTLPEndpoint() string {
 // rendered endpoint, which is the chart's gRPC URL, and otherwise the process's
 // own supported OTEL_EXPORTER_OTLP_PROTOCOL, or the specification default http/protobuf.
 func TenantOTLPProtocol() string {
+	if DefaultConfig.TenantOTLPDisabled {
+		return ""
+	}
 	if DefaultConfig.TenantOTLPEndpoint != "" {
 		return protocolGRPC
 	}

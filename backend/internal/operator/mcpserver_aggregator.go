@@ -62,7 +62,7 @@ var (
 	// string is checked with the owning Integration in checkEndpointQuery.
 	ErrMCPServerBadEndpoint = errors.New("spec.endpoint must be a URL with no userinfo and no empty query")
 	// ErrMCPServerWorkloadEndpoint excludes endpoints the standalone gateway cannot dial.
-	ErrMCPServerWorkloadEndpoint = fmt.Errorf("spec.endpoint must use HTTP to a Service in the same namespace with a valid port other than %d or %d", envoyProbePort, identityProbePort)
+	ErrMCPServerWorkloadEndpoint = errors.New("spec.endpoint must use HTTP to a Service in the same namespace with a valid port")
 	// ErrMCPServerBadTransport is returned for an unsupported transport.
 	ErrMCPServerBadTransport = errors.New("unsupported transport (only streamable-http)")
 	// ErrMCPServerForwardNotGlobal is returned when a tenant-namespaced CR sets

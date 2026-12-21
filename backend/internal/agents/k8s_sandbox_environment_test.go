@@ -25,8 +25,6 @@ func testSandboxSpec() SandboxSpec {
 	}
 }
 
-// The sandbox runs the environment's pinned image and size with sandbox-exec as
-// its command. Its local disk sits at the run's local dir.
 func TestSandboxPod_Standalone(t *testing.T) {
 	p := podSecurityProvisioner()
 	p.cfg.Standalone = true
@@ -38,6 +36,8 @@ func TestSandboxPod_Standalone(t *testing.T) {
 	}
 }
 
+// The sandbox runs the environment's pinned image and size with sandbox-exec as
+// its command. Its local disk sits at the run's local dir.
 func TestSandboxPod_FromEnvironment(t *testing.T) {
 	spec := SandboxSpec{
 		EnvironmentID: "env-go",
