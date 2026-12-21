@@ -198,6 +198,10 @@ var registry = map[string]adapterMeta{
 		// A cluster connection serves exactly its own API server host:port. It
 		// has no host family the way GitHub's github.com/api.github.com does.
 		egressHosts: declaredHostOnly,
+		// kubectl and client-go call the discovery paths, which classify as
+		// cluster:read, before any real request, so no category grant works
+		// without it (docs/adr/2026-07-22-connection-scope-qualifiers.md).
+		baselineActions: []string{ActionClusterRead},
 		// Every real Kubernetes cluster's API server is reachable by a DNS
 		// hostname (cloud-managed or self-hosted); an IP literal is either a
 		// misconfiguration or a cluster's default bare-IP control-plane
