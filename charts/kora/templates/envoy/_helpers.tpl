@@ -28,13 +28,11 @@ seccompProfile:
 {{- $r := .root }}
 - name: kora-envoy-config
   image: {{ include "kora.imageRef" (dict "root" $r "image" $r.Values.standalone.renderer.image) | quote }}
-  imagePullPolicy: {{ $r.Values.standalone.renderer.image.pullPolicy | default $r.Values.global.imagePullPolicy | default "IfNotPresent" }}
+  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $r "image" $r.Values.standalone.renderer.image) }}
   command: ["/app/kora"]
   args:
     - {{ printf "--system-namespace=%s" (include "kora.systemNamespace" $r) | quote }}
     - {{ printf "--trust-domain=%s" (include "kora.trustDomain" $r) | quote }}
-    - "--connect-port={{ $r.Values.egressGateway.connectPort }}"
-    - "--admin-port={{ $r.Values.egressGateway.adminPort }}"
   env:
     {{- if .tenant }}
     - name: WORKLOAD_ROLE
@@ -80,10 +78,18 @@ seccompProfile:
       mountPath: /etc/kora/envoy
 - name: kora-envoy
   image: {{ include "kora.imageRef" (dict "root" $r "image" $r.Values.standalone.envoy.image) | quote }}
-  imagePullPolicy: {{ $r.Values.standalone.envoy.image.pullPolicy | default $r.Values.global.imagePullPolicy | default "IfNotPresent" }}
+  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $r "image" $r.Values.standalone.envoy.image) }}
   command: ["/usr/local/bin/envoy"]
-  args: ["-c", "/etc/kora/envoy/bootstrap.json", "--concurrency", "2", "--log-level", "warning"]
-  {{- if not .edge }}
+  args: ["-c", "/etc/kora/envoy/bootstrap.json", "--concurrency", {{ $r.Values.standalone.envoy.concurrency | quote }}, "--log-level", "warning"]
+  {{- if .edge }}
+  ports:
+    - name: edge-http
+      containerPort: 8180
+    {{- if $r.Values.gateway.tls.enabled }}
+    - name: edge-https
+      containerPort: 8443
+    {{- end }}
+  {{- else }}
   restartPolicy: Always
   {{- end }}
   startupProbe:
@@ -101,11 +107,9 @@ seccompProfile:
   securityContext:
     {{- include "kora.envoy.security" . | nindent 4 }}
   resources:
-    requests:
-      cpu: 10m
-      memory: 48Mi
-    limits:
-      memory: 256Mi
+    {{- $resources := $r.Values.standalone.envoy.resources }}
+    {{- if .edge }}{{ $resources = $r.Values.ingressGateway.resources | default $resources }}{{ end }}
+    {{- toYaml $resources | nindent 4 }}
   volumeMounts:
     {{- include "kora.workloadIdentity.mounts" $r | nindent 4 }}
     - name: kora-envoy-config

@@ -1,18 +1,41 @@
 package config_test
 
 import (
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/runkora/kora/backend/internal/platform/envoyconfig"
+	"github.com/runkora/kora/backend/internal/platform/ports"
 )
 
-func TestStandaloneChart(t *testing.T) {
-	docs := renderDocsWithValues(t, "standalone: {enabled: true}\ngateway: {create: false}\n")
+const standaloneValues = "standalone: {enabled: true}\ngateway: {create: false}\n"
+
+func TestChartStandalone(t *testing.T) {
+	docs := renderDocsWithValues(t, standaloneValues+`global:
+  nodeSelector: {pool: kora}
+  imagePullPolicy: Always
+  metrics: {scraperNamespace: monitoring}
+ingressGateway: {replicaCount: 2}
+`)
+	var edge envoyconfig.Edge
+	budgets := map[string]bool{}
+	var metrics bool
 	want := map[string]bool{"kora-workload-identity": false, "kora-cni": false, "kora-gateway": false, "kora-operator": false, "kora-policy-service": false}
 	for _, doc := range docs {
 		version, _ := doc["apiVersion"].(string)
 		name, _ := field(doc, "metadata", "name").(string)
 		if strings.Contains(version, "istio.io") || strings.Contains(version, "spire.spiffe.io") {
 			t.Errorf("%s still requires %s", name, version)
+		}
+		if doc["kind"] == "PodDisruptionBudget" {
+			budgets[name] = true
+		}
+		if name == "allow-prometheus-scrape-ingress-operator" {
+			rule := field(doc, "spec", "ingress").([]any)[0]
+			metrics = field(doc, "spec", "podSelector", "matchLabels", "app") == "kora-operator" &&
+				field(field(rule, "ports").([]any)[0], "port") == float64(ports.StandaloneOperatorMetrics)
 		}
 		if doc["kind"] != "Deployment" && doc["kind"] != "DaemonSet" {
 			continue
@@ -21,6 +44,12 @@ func TestStandaloneChart(t *testing.T) {
 			want[name] = true
 		}
 		template := field(doc, "spec", "template")
+		if doc["kind"] == "Deployment" && field(template, "spec", "nodeSelector", "pool") != "kora" {
+			t.Errorf("%s ignores global.nodeSelector", name)
+		}
+		if name == "kora-operator" && field(template, "metadata", "annotations", "prometheus.io/port") != strconv.Itoa(ports.StandaloneOperatorMetrics) {
+			t.Error("operator scrape annotation differs from the metrics listener")
+		}
 		if name == "kora-cni" {
 			containers, _ := field(template, "spec", "containers").([]any)
 			if len(containers) != 1 {
@@ -36,13 +65,32 @@ func TestStandaloneChart(t *testing.T) {
 			if len(init) <= i || field(init[i], "name") != n {
 				t.Errorf("%s needs %s at init index %d", name, n, i)
 			} else if n == "workload-identity" {
+				if field(init[i], "imagePullPolicy") != "Always" {
+					t.Errorf("%s ignores global.imagePullPolicy", name)
+				}
 				checkHTTPProbe(t, init[i], "startupProbe")
 				checkHTTPProbe(t, init[i], "readinessProbe")
+			}
+		}
+		if name == "kora-gateway" && len(init) >= 3 {
+			for _, e := range field(init[2], "env").([]any) {
+				if field(e, "name") == "EDGE_CONFIG" {
+					if err := json.Unmarshal([]byte(field(e, "value").(string)), &edge); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 		}
 		if field(template, "metadata", "annotations", "runkora.io/capture") != "service" {
 			t.Errorf("%s missing capture annotation", name)
 		}
+	}
+	if !metrics || !budgets["kora-gateway"] || !budgets["kora-workload-identity"] {
+		t.Errorf("operator scrape policy = %v, disruption budgets = %v", metrics, budgets)
+	}
+	if len(edge.Routes) < 4 || edge.Routes[0].Rewrite != "/v1/.well-known/oauth-protected-resource" ||
+		edge.Routes[2].Prefix != "/internal/declared/" || !edge.Routes[2].Deny || edge.Routes[len(edge.Routes)-1].Prefix != "/" {
+		t.Errorf("unexpected API route order or actions: %+v", edge.Routes)
 	}
 	for name, seen := range want {
 		if !seen {
@@ -59,16 +107,32 @@ func checkHTTPProbe(t *testing.T, container any, kind string) {
 	}
 }
 
-func TestStandaloneCiliumWebhook(t *testing.T) {
-	const values = "standalone: {enabled: true}\ngateway: {create: false}\n"
+func TestChartStandaloneGuards(t *testing.T) {
+	for _, setting := range []string{
+		"standalone.identity.replicas=0", "standalone.envoy.concurrency=invalid",
+		"gateway.create=true", "frontend.ingress.enabled=true", "networkPolicy.enabled=false",
+		"egressGateway.connectPort=9085", "egressGateway.adminPort=9086",
+		"triggers.authorizationPolicy.enabled=false", "triggers.authorizationPolicy.systemPrincipals={other}",
+		"triggers.authorizationPolicy.meshPrincipals={other}", "triggers.authorizationPolicy.metricsScraperPrincipals={other}",
+		"triggers.authorizationPolicy.metricsScraperIPBlocks={10.0.0.0/8}",
+	} {
+		key, _, _ := strings.Cut(setting, "=")
+		if out, err := helmTemplate(t, standaloneValues, "--set", setting); err == nil || !strings.Contains(out, key) {
+			t.Errorf("expected standalone render to reject %s, got %v: %.300s", setting, err, out)
+		}
+	}
+	renderChart(t, "egressGateway: {connectPort: 9085, adminPort: 9086}\n")
+}
+
+func TestChartStandaloneCiliumWebhook(t *testing.T) {
 	const capability = "cilium.io/v2/CiliumNetworkPolicy"
-	policy := renderChart(t, values, "--api-versions", capability, "-s", "templates/capture/api-policy.yaml")
+	policy := renderChart(t, standaloneValues, "--api-versions", capability, "-s", "templates/capture/api-policy.yaml")
 	for _, rule := range []string{"app: kora-operator", "fromEntities:\n        - kube-apiserver", "port: \"9443\""} {
 		if !strings.Contains(policy, rule) {
 			t.Errorf("missing webhook rule %q in %s", rule, policy)
 		}
 	}
-	for _, other := range []string{renderChart(t, values), renderChart(t, "", "--api-versions", capability)} {
+	for _, other := range []string{renderChart(t, standaloneValues), renderChart(t, "", "--api-versions", capability)} {
 		if strings.Contains(other, "kind: CiliumNetworkPolicy") {
 			t.Error("Cilium policy requires standalone enforcement and the Cilium API")
 		}

@@ -549,25 +549,33 @@ Kubernetes: `>=1.34.0-0`
 | standalone.capture.binDir | string | `"/opt/cni/bin"` |  |
 | standalone.capture.ciliumNamespace | string | `"kube-system"` |  |
 | standalone.capture.confDir | string | `"/etc/cni/net.d"` |  |
-| standalone.capture.conflist | string | `"05-cilium.conflist"` |  |
+| standalone.capture.conflist | string | `"05-cilium.conflist"` | Existing CNI provider list to chain. For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`. |
 | standalone.capture.dnsIP | string | `""` |  |
 | standalone.capture.image.digest | string | `""` |  |
 | standalone.capture.image.repository | string | `"kora-cni"` |  |
 | standalone.capture.image.tag | string | `""` |  |
-| standalone.capture.namespace | string | `"kora-cni"` |  |
+| standalone.capture.namespace | string | `"kora-cni"` | Privileged installer namespace. Provision any global.imagePullSecrets here. |
 | standalone.capture.nodeSelector | object | `{}` |  |
 | standalone.capture.resources.limits.memory | string | `"128Mi"` |  |
 | standalone.capture.resources.requests.cpu | string | `"20m"` |  |
 | standalone.capture.resources.requests.memory | string | `"32Mi"` |  |
 | standalone.capture.tolerations | list | `[]` |  |
-| standalone.enabled | bool | `false` |  |
+| standalone.enabled | bool | `false` | Use standalone capture with gateway.create=false. In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem). |
+| standalone.envoy.concurrency | int | `2` | Worker threads per Envoy process. |
 | standalone.envoy.image.digest | string | `"sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566"` |  |
 | standalone.envoy.image.registry | string | `"docker.io"` |  |
 | standalone.envoy.image.repository | string | `"envoyproxy/envoy"` |  |
 | standalone.envoy.image.tag | string | `"v1.36.4"` |  |
+| standalone.envoy.resources.limits.memory | string | `"256Mi"` |  |
+| standalone.envoy.resources.requests.cpu | string | `"10m"` |  |
+| standalone.envoy.resources.requests.memory | string | `"48Mi"` |  |
 | standalone.identity.image.digest | string | `""` |  |
 | standalone.identity.image.repository | string | `"kora-workload-identity"` |  |
 | standalone.identity.image.tag | string | `""` |  |
+| standalone.identity.replicas | int | `2` | Issuer replicas. Two or more enable a disruption budget. |
+| standalone.identity.resources.limits.memory | string | `"256Mi"` |  |
+| standalone.identity.resources.requests.cpu | string | `"25m"` |  |
+| standalone.identity.resources.requests.memory | string | `"64Mi"` |  |
 | standalone.renderer.image.digest | string | `""` |  |
 | standalone.renderer.image.repository | string | `"kora-envoy-config"` |  |
 | standalone.renderer.image.tag | string | `""` |  |

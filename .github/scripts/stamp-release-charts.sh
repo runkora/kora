@@ -21,7 +21,7 @@ cp charts/kora/values.yaml "${work}"
 : > images.txt
 
 components=$(yq -o=json '.' "${work}" \
-  | jq -r 'to_entries[] | select((.value | type) == "object" and (.value.image.repository? // "") != "") | .key')
+  | jq -r 'paths(objects | select((.image.repository? // "") != "")) | join(".")')
 
 digest_of() {
   local digest
@@ -34,9 +34,12 @@ for key in ${components}; do
   registry=$(yq -r ".${key}.image.registry // \"\"" "${work}")
   repo=$(yq -r ".${key}.image.repository" "${work}")
   reg="${registry:-${REGISTRY}/${IMAGE_NAMESPACE}}"
-  tag=$(yq -r ".${key}.image.tag // \"\"" "${work}")
-  digest=$(digest_of "${reg}/${repo}:${tag:-${TAG}}")
-  yq -i ".${key}.image.digest = \"${digest}\"" "${work}"
+  digest=$(yq -r ".${key}.image.digest // \"\"" "${work}")
+  if [ -z "${digest}" ]; then
+    tag=$(yq -r ".${key}.image.tag // \"\"" "${work}")
+    digest=$(digest_of "${reg}/${repo}:${tag:-${TAG}}")
+    yq -i ".${key}.image.digest = \"${digest}\"" "${work}"
+  fi
   echo "${reg}/${repo}@${digest}" >> images.txt
 done
 

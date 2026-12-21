@@ -1293,11 +1293,18 @@ opaGateway:
   podAnnotations: {}
   podLabels: {}
 
-# Standalone enforcement. Set gateway.create=false to disable the bundled Istio gateway.
-# Provision kora-workload-issuer and kora-workload-bundle in the system namespace.
 standalone:
+  # -- Use standalone capture with gateway.create=false. In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem).
   enabled: false
   identity:
+    # -- Issuer replicas. Two or more enable a disruption budget.
+    replicas: 2
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
     image:
       repository: kora-workload-identity
       tag: ""
@@ -1308,12 +1315,21 @@ standalone:
       tag: ""
       digest: ""
   envoy:
+    # -- Worker threads per Envoy process.
+    concurrency: 2
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        memory: 256Mi
     image:
       registry: docker.io
       repository: envoyproxy/envoy
       tag: v1.36.4
       digest: sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566
   capture:
+    # -- Privileged installer namespace. Provision any global.imagePullSecrets here.
     namespace: kora-cni
     image:
       repository: kora-cni
@@ -1323,6 +1339,8 @@ standalone:
     tolerations: []
     binDir: /opt/cni/bin
     confDir: /etc/cni/net.d
+    # -- Existing CNI provider list to chain.
+    # For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`.
     conflist: 05-cilium.conflist
     ciliumNamespace: kube-system
     dnsIP: ""

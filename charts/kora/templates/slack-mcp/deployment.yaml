@@ -34,10 +34,7 @@ spec:
         {{- include "kora.spireVolumes" . | nindent 8 }}
         {{- include "kora.configVolume" (dict "root" $ "name" "slackMcp" "configMap" "kora-slack-mcp-config" "modules" (include "kora.slackMcp.configModules" . | fromYaml)) | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "slackMcp") | nindent 8 }}
-      {{- if .Values.standalone.enabled }}
-      initContainers:
-        {{- include "kora.standalone.init" . | nindent 8 }}
-      {{- end }}
+      {{- include "kora.standalone.initSpec" . }}
       containers:
         - name: kora-slack-mcp
           image: {{ include "kora.image" (dict "root" $ "name" "slackMcp") | quote }}

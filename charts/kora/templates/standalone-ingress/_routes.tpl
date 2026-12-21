@@ -21,6 +21,9 @@
     {{- end -}}
   {{- end -}}
   {{- range $match := $rule.match | default (list (dict "uri" (dict "prefix" "/"))) -}}
+    {{- if or (ne (len $match) 1) (not $match.uri) (ne (len $match.uri) 1) (not (or $match.uri.exact $match.uri.prefix)) -}}
+      {{- fail "standalone API routes require an exact URI or a URI prefix" -}}
+    {{- end -}}
     {{- $routes = append $routes (mustMerge (deepCopy $action) $match.uri) -}}
   {{- end -}}
 {{- end -}}

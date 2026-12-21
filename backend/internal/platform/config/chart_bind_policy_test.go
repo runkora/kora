@@ -393,13 +393,42 @@ func TestChartKoraAgentsDeletePolicyMatch(t *testing.T) {
 }
 
 func TestChartWorkloadIdentityPolicy(t *testing.T) {
-	const values = `standalone:
-  enabled: true
-  capture: {dnsIP: "10.43.0.10"}
-gateway: {create: false}
-`
-	docs := renderDocsWithValues(t, values, "templates/workload-identity/admission.yaml")
+	docs := renderDocsWithValues(t, standaloneValues+"global: {imageRegistry: test.local, imageTag: test}\n", "templates/workload-identity/admission.yaml")
 	allowed := admissionPolicyFrom(t, docs, "kora-workload-identity")
+	const image = "test.local/kora-workload-identity:test"
+	helper := func(img, action string, uid int) map[string]any {
+		return map[string]any{"name": "workload-identity", "image": img, "command": []string{"/app/kora", action}, "securityContext": map[string]any{"runAsUser": uid}}
+	}
+	valid := helper(image, "helper", 1350)
+	for _, tc := range []struct {
+		name, user, account string
+		init                map[string]any
+		want                bool
+	}{
+		{"pool", rsCtrl, "session-manager-pool", valid, true},
+		{"sandbox", koraAgents, "sandbox", valid, true},
+		{"wrong creator", rsCtrl, "sandbox", valid, false},
+		{"missing helper", rsCtrl, "session-manager-pool", nil, false},
+		{"wrong image", rsCtrl, "session-manager-pool", helper("other", "helper", 1350), false},
+		{"wrong command", rsCtrl, "session-manager-pool", helper(image, "other", 1350), false},
+		{"wrong uid", rsCtrl, "session-manager-pool", helper(image, "helper", 1234), false},
+	} {
+		spec := map[string]any{"serviceAccountName": tc.account}
+		if tc.init != nil {
+			spec["initContainers"] = []any{tc.init}
+		}
+		meta := map[string]any{"labels": map[string]string{"runkora.io/role": "sandbox"}}
+		obj := map[string]any{"spec": spec, "metadata": meta}
+		if got := allowed(admission{op: "CREATE", user: tc.user, obj: obj}); got != tc.want {
+			t.Errorf("%s allowed = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	unlabelled := map[string]any{"metadata": map[string]any{}, "spec": map[string]any{
+		"serviceAccountName": "sandbox", "initContainers": []any{valid},
+	}}
+	if allowed(admission{op: "CREATE", user: koraAgents, obj: unlabelled}) {
+		t.Error("sandbox without labels admitted")
+	}
 	pod := func(notes map[string]string) map[string]any {
 		return map[string]any{"metadata": map[string]any{"annotations": notes}, "spec": map[string]any{"serviceAccountName": "session-manager-pool", "initContainers": []any{}, "containers": []any{}}}
 	}

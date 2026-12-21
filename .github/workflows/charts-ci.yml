@@ -53,6 +53,8 @@ jobs:
             echo '---'
             # The same release with a theme set.
             helm template kora charts/kora -n kora-system -f charts/kora/ci/default-values.yaml -f charts/kora/ci/theme-values.yaml --kube-version "${K8S_VERSION}"
+            echo '---'
+            helm template kora charts/kora -n kora-system -f charts/kora/ci/default-values.yaml -f charts/kora/ci/standalone-values.yaml --kube-version "${K8S_VERSION}"
           } > rendered.yaml
           # Schema coverage:
           #   - kora CRs: extracted from charts/kora-crds into crd-schemas/.

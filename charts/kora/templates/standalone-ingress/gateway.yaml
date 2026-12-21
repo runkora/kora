@@ -1,4 +1,4 @@
-{{- if (.Values.standalone | default dict).enabled }}
+{{- if .Values.standalone.enabled }}
 {{- if .Values.gateway.create }}
 {{- fail "standalone ingress requires gateway.create=false to disable the Istio gateway subchart" }}
 {{- end }}
@@ -7,6 +7,7 @@
 {{- end }}
 {{- $ns := include "kora.systemNamespace" . }}
 {{- $name := .Values.ingressGateway.name }}
+{{- $replicas := .Values.ingressGateway.replicaCount | default 1 }}
 {{- $sidecars := include "kora.envoy.containers" (dict "root" . "tenant" false "edge" true) | fromYamlArray }}
 apiVersion: v1
 kind: ServiceAccount
@@ -25,6 +26,7 @@ metadata:
   labels:
     {{- include "kora.labels" . | nindent 4 }}
 spec:
+  replicas: {{ $replicas }}
   selector:
     matchLabels:
       app: {{ $name }}
@@ -40,6 +42,7 @@ spec:
       serviceAccountName: kora-gateway
       automountServiceAccountToken: false
       {{- include "kora.imagePullSecrets" . | nindent 6 }}
+      {{- include "kora.scheduling" (dict "root" $ "name" "ingressGateway") | nindent 6 }}
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 1200) | nindent 8 }}
       volumes:
@@ -51,8 +54,7 @@ spec:
             secretName: {{ .Values.gateway.tls.credentialName | quote }}
         {{- end }}
       initContainers:
-        {{- include "kora.capture.check" . | nindent 8 }}
-        {{- include "kora.workloadIdentity.helper" . | nindent 8 }}
+        {{- include "kora.standalone.bootstrap" . | nindent 8 }}
         {{- list (first $sidecars) | toYaml | nindent 8 }}
       containers:
         {{- list (last $sidecars) | toYaml | nindent 8 }}
@@ -75,10 +77,23 @@ spec:
   ports:
     - name: http
       port: {{ .Values.gateway.ports.http }}
-      targetPort: 8180
+      targetPort: edge-http
     {{- if .Values.gateway.tls.enabled }}
     - name: https
       port: {{ .Values.gateway.ports.https }}
-      targetPort: 8443
+      targetPort: edge-https
     {{- end }}
+{{- if gt (int $replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+spec:
+  {{- .Values.ingressGateway.podDisruptionBudget | default (dict "minAvailable" 1) | toYaml | nindent 2 }}
+  selector:
+    matchLabels:
+      app: {{ $name }}
+{{- end }}
 {{- end }}

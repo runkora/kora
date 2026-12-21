@@ -10,7 +10,7 @@ annotations:
 {{- $img := .Values.standalone.capture.image }}
 - name: kora-capture-check
   image: {{ include "kora.imageRef" (dict "root" . "image" $img) | quote }}
-  imagePullPolicy: {{ $img.pullPolicy | default .Values.global.imagePullPolicy | default "IfNotPresent" }}
+  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" $img) }}
   args: ["check"]
   securityContext:
     runAsNonRoot: true
@@ -22,7 +22,7 @@ annotations:
     seccompProfile:
       type: RuntimeDefault
 {{- end }}
-{{- if (.Values.standalone | default dict).enabled }}
+{{- if .Values.standalone.enabled }}
 {{- $c := .Values.standalone.capture }}
 apiVersion: v1
 kind: Namespace
@@ -131,7 +131,7 @@ spec:
       containers:
         - name: installer
           image: {{ include "kora.imageRef" (dict "root" . "image" $c.image) | quote }}
-          imagePullPolicy: {{ $c.image.pullPolicy | default .Values.global.imagePullPolicy | default "IfNotPresent" }}
+          imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" $c.image) }}
           args: ["install"]
           env:
             - name: CONFLIST

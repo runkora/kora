@@ -1,4 +1,5 @@
-{{- if (.Values.standalone | default dict).enabled }}
+{{- if .Values.standalone.enabled }}
+{{- $helper := first (include "kora.workloadIdentity.helper" . | fromYamlArray) }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -23,13 +24,15 @@ spec:
     - expression: >-
         request.operation != 'CREATE' || (object.spec.serviceAccountName == 'sandbox' ?
         (request.userInfo.username == 'system:serviceaccount:{{ include "kora.systemNamespace" . }}:kora-agents' &&
+        has(object.metadata.labels) && 'runkora.io/role' in object.metadata.labels &&
         object.metadata.labels['runkora.io/role'] == 'sandbox') :
         request.userInfo.username == 'system:serviceaccount:kube-system:replicaset-controller')
       message: Only the trusted workload controller creates a protected pod.
     - expression: >-
-        request.operation != 'CREATE' || object.spec.initContainers.exists(c,
-        c.name == 'workload-identity' && c.image == '{{ include "kora.imageRef" (dict "root" $ "image" .Values.standalone.identity.image) }}' &&
-        c.command == ['/app/kora', 'helper'] && c.securityContext.runAsUser == 1350)
+        request.operation != 'CREATE' || (has(object.spec.initContainers) && object.spec.initContainers.exists(c,
+        c.name == 'workload-identity' && c.image == {{ $helper.image | mustToJson }} &&
+        has(c.command) && c.command == {{ $helper.command | mustToJson }} &&
+        has(c.securityContext) && has(c.securityContext.runAsUser) && c.securityContext.runAsUser == {{ $helper.securityContext.runAsUser }}))
       message: A protected pod needs the configured workload identity helper.
     - expression: >-
         request.operation != 'UPDATE' ||

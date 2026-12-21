@@ -22,6 +22,7 @@
 {{- define "kora.workloadIdentity.helper" -}}
 - name: workload-identity
   image: {{ include "kora.imageRef" (dict "root" $ "image" .Values.standalone.identity.image) | quote }}
+  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" .Values.standalone.identity.image) }}
   command: ["/app/kora", "helper"]
   restartPolicy: Always
   env:

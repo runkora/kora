@@ -40,10 +40,7 @@ spec:
         {{- include "kora.configVolume" (dict "root" $ "name" "inferenceGateway" "configMap" "kora-inference-gateway-config" "modules" (include "kora.inferenceGateway.configModules" . | fromYaml)) | nindent 8 }}
         {{- include "kora.redisCAVolume" . | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "inferenceGateway") | nindent 8 }}
-      {{- if .Values.standalone.enabled }}
-      initContainers:
-        {{- include "kora.standalone.init" . | nindent 8 }}
-      {{- end }}
+      {{- include "kora.standalone.initSpec" . }}
       containers:
         - name: kora-inference-gateway
           image: {{ include "kora.image" (dict "root" $ "name" "inferenceGateway") | quote }}

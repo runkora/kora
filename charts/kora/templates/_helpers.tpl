@@ -105,7 +105,8 @@ Takes (dict "root" $ "image" <image map>).
 {{- end }}
 
 {{- define "kora.imagePullPolicy" -}}
-{{- $img := (index .root.Values .name).image -}}
+{{- $img := .image -}}
+{{- if not $img }}{{ $img = (index .root.Values .name).image }}{{ end -}}
 {{- $img.pullPolicy | default .root.Values.global.imagePullPolicy | default "IfNotPresent" }}
 {{- end }}
 
@@ -249,11 +250,12 @@ capabilities:
 {{- end }}
 
 {{/*
-Pod annotations that route the Istio sidecar's certificate through SPIRE and
+Standalone pods request CNI capture and disable Istio injection.
+With Istio, annotations route the sidecar's certificate through SPIRE and
 mount the SPIFFE workload socket. Annotation-driven so it works on any
 conforming Istio, with no custom injection template. IN_MESH keeps Istio's
 peer-metadata headers off calls that leave the mesh, so they cannot expose pod
-details to third parties. An optional drainSecs keeps the sidecar serving that
+details to third parties. An optional Istio drainSecs keeps the sidecar serving that
 long after SIGTERM so in-flight streams finish. Takes (dict "root" $ "drainSecs" <int>).
 */}}
 {{- define "kora.spireProxyAnnotations" -}}
@@ -276,7 +278,8 @@ proxy.istio.io/config: |
 {{- end }}
 
 {{/*
-The SPIRE volume. Named workload-socket to shadow Istio's
+Standalone mounts the projected proof, public trust bundle and private proxy volumes.
+With SPIRE, workload-socket shadows Istio's
 own emptyDir of that name; the injector keeps the pod's definition, so the
 CSI socket lands at the path the proxy checks for an external SDS socket.
 */}}
@@ -552,6 +555,9 @@ Config modules of the shared platform packages. Take the root context.
 internal/platform/observability:
   logFormat: {{ .Values.global.logFormat | toJson }}
   tenantOtlpEndpoint: {{ $obs.otlpEndpoint | toJson }}
+  {{- if .Values.standalone.enabled }}
+  tenantOtlpDisabled: true
+  {{- end }}
   {{- if ne (toString $obs.samplingRate) "" }}
   samplingRate: {{ $obs.samplingRate | float64 }}
   {{- end }}
@@ -945,4 +951,9 @@ app.kubernetes.io/component: events
 {{- end }}
 {{- define "kora.koraEvents.selectorLabels" -}}
 app: kora-events
+{{- end }}
+
+{{/* Standalone service capture reserves 8080 for authenticated application traffic. */}}
+{{- define "kora.operator.metricsPort" -}}
+{{ ternary 9465 8080 .Values.standalone.enabled }}
 {{- end }}

@@ -6,7 +6,7 @@ cmd/policy-service:
   metrics:
     port: {{ .Values.global.metrics.port | default 9464 }}
   bundle:
-    {{- if (.Values.standalone | default dict).enabled }}
+    {{- if .Values.standalone.enabled }}
     standalone: true
     trustDomain: {{ include "kora.trustDomain" . | toJson }}
     {{- end }}

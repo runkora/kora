@@ -44,10 +44,7 @@ spec:
             secretName: {{ .Values.toolGateway.mcpServerSecretsName }}
             optional: true
         {{- include "kora.extraVolumes" (dict "root" $ "name" "toolGateway") | nindent 8 }}
-      {{- if .Values.standalone.enabled }}
-      initContainers:
-        {{- include "kora.standalone.init" . | nindent 8 }}
-      {{- end }}
+      {{- include "kora.standalone.initSpec" . }}
       containers:
         - name: kora-tool-gateway
           image: {{ include "kora.image" (dict "root" $ "name" "toolGateway") | quote }}

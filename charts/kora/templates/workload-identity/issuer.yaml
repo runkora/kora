@@ -1,4 +1,4 @@
-{{- if (.Values.standalone | default dict).enabled }}
+{{- if .Values.standalone.enabled }}
 {{- $ns := include "kora.systemNamespace" . }}
 {{- $image := include "kora.imageRef" (dict "root" $ "image" .Values.standalone.identity.image) }}
 apiVersion: v1
@@ -60,7 +60,7 @@ metadata:
   name: kora-workload-identity
   namespace: {{ $ns }}
 spec:
-  replicas: 2
+  replicas: {{ .Values.standalone.identity.replicas }}
   selector:
     matchLabels:
       app.kubernetes.io/name: kora-workload-identity
@@ -73,6 +73,16 @@ spec:
     spec:
       serviceAccountName: kora-workload-identity
       {{- include "kora.imagePullSecrets" . | nindent 6 }}
+      {{- include "kora.scheduling" (dict "root" $ "name" "standalone") | nindent 6 }}
+      {{- if not (or .Values.global.topologySpreadConstraints .Values.standalone.topologySpreadConstraints) }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: kora-workload-identity
+      {{- end }}
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 1350) | nindent 8 }}
       volumes:
@@ -83,6 +93,7 @@ spec:
       containers:
         - name: issuer
           image: {{ $image | quote }}
+          imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" .Values.standalone.identity.image) }}
           command: ["/app/kora", "serve"]
           env:
             - name: TRUST_DOMAIN
@@ -97,11 +108,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           resources:
-            requests:
-              cpu: 25m
-              memory: 64Mi
-            limits:
-              memory: 256Mi
+            {{- toYaml .Values.standalone.identity.resources | nindent 12 }}
           volumeMounts:
             - name: signer
               mountPath: /var/run/kora/issuer
@@ -109,4 +116,17 @@ spec:
           readinessProbe:
             tcpSocket:
               port: 8443
+{{- if gt (int .Values.standalone.identity.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kora-workload-identity
+  namespace: {{ $ns }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kora-workload-identity
+{{- end }}
 {{- end }}

@@ -64,10 +64,7 @@ spec:
             secretName: {{ .Values.identity.integrationSecretsSecret }}
             optional: true
         {{- include "kora.extraVolumes" (dict "root" $ "name" "identity") | nindent 8 }}
-      {{- if .Values.standalone.enabled }}
-      initContainers:
-        {{- include "kora.standalone.init" . | nindent 8 }}
-      {{- end }}
+      {{- include "kora.standalone.initSpec" . }}
       containers:
         - name: kora-identity
           image: {{ include "kora.image" (dict "root" $ "name" "identity") | quote }}
