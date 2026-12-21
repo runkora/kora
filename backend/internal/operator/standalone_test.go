@@ -57,11 +57,15 @@ func TestStandaloneAdmission(t *testing.T) {
 		}
 	}
 	for name, change := range map[string]func(*corev1.Pod){
-		"foreign capture": func(p *corev1.Pod) { p.Annotations["sidecar.istio.io/status"] = "{}" },
-		"reserved UID":    func(p *corev1.Pod) { p.Spec.SecurityContext.RunAsUser = new(int64(1200)) },
-		"missing check":   func(p *corev1.Pod) { p.Spec.InitContainers = p.Spec.InitContainers[1:] },
-		"wrong image":     func(p *corev1.Pod) { p.Spec.InitContainers[0].Image = "other" },
-		"wrong role":      func(p *corev1.Pod) { p.Annotations[captureAnnotation] = "service" },
+		"foreign capture":  func(p *corev1.Pod) { p.Annotations["sidecar.istio.io/status"] = "{}" },
+		"reserved UID":     func(p *corev1.Pod) { p.Spec.SecurityContext.RunAsUser = new(int64(1200)) },
+		"missing check":    func(p *corev1.Pod) { p.Spec.InitContainers = p.Spec.InitContainers[1:] },
+		"changed audience": func(p *corev1.Pod) { p.Spec.Volumes[0].Secret = &corev1.SecretVolumeSource{SecretName: "other"} },
+		"changed environment": func(p *corev1.Pod) {
+			p.Spec.InitContainers[1].Env = []corev1.EnvVar{{Name: "ISSUER_ADDR", Value: "other"}}
+		},
+		"wrong image": func(p *corev1.Pod) { p.Spec.InitContainers[0].Image = "other" },
+		"wrong role":  func(p *corev1.Pod) { p.Annotations[captureAnnotation] = "service" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := p.DeepCopy()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 
@@ -110,6 +111,9 @@ func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext) st
 }
 
 func (s *StandaloneInjection) validate(pod *corev1.Pod, ns *corev1.Namespace) string {
+	if !s.volumesMatch(pod.Spec.Volumes) {
+		return "unexpected workload credential volumes"
+	}
 	if competingCapture(pod, ns) {
 		return "competing mesh interception"
 	}
@@ -204,9 +208,64 @@ func competingCapture(pod *corev1.Pod, ns *corev1.Namespace) bool {
 }
 
 func matchesBootstrap(got, want corev1.Container) bool {
+	if !sameEnvironment(got.Env, want.Env) || len(got.EnvFrom) > 0 || !sameMounts(got.VolumeMounts, want.VolumeMounts) || got.Lifecycle != nil {
+		return false
+	}
 	return got.Name == want.Name && got.Image == want.Image &&
 		slices.Equal(got.Command, want.Command) && slices.Equal(got.Args, want.Args) &&
 		got.SecurityContext != nil && want.SecurityContext != nil &&
 		got.SecurityContext.RunAsUser != nil && want.SecurityContext.RunAsUser != nil &&
 		*got.SecurityContext.RunAsUser == *want.SecurityContext.RunAsUser
+}
+
+// Normalize only defaults the API server adds after mutation.
+func sameEnvironment(got, want []corev1.EnvVar) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		item := got[i].DeepCopy()
+		if item.ValueFrom != nil && item.ValueFrom.FieldRef != nil && item.ValueFrom.FieldRef.APIVersion == "v1" {
+			item.ValueFrom.FieldRef.APIVersion = ""
+		}
+		if !reflect.DeepEqual(*item, want[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameMounts(got, want []corev1.VolumeMount) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i, m := range got {
+		if m.MountPropagation != nil && *m.MountPropagation == corev1.MountPropagationNone {
+			m.MountPropagation = nil
+		}
+		if !reflect.DeepEqual(m, want[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *StandaloneInjection) volumesMatch(volumes []corev1.Volume) bool {
+	for _, want := range s.Volumes {
+		i := slices.IndexFunc(volumes, func(v corev1.Volume) bool { return v.Name == want.Name })
+		if i < 0 {
+			return false
+		}
+		v := volumes[i].DeepCopy()
+		if v.ConfigMap != nil && v.ConfigMap.DefaultMode != nil && *v.ConfigMap.DefaultMode == corev1.ConfigMapVolumeSourceDefaultMode {
+			v.ConfigMap.DefaultMode = nil
+		}
+		if v.Projected != nil && v.Projected.DefaultMode != nil && *v.Projected.DefaultMode == corev1.ProjectedVolumeSourceDefaultMode {
+			v.Projected.DefaultMode = nil
+		}
+		if !reflect.DeepEqual(*v, want) {
+			return false
+		}
+	}
+	return true
 }
