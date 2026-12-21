@@ -146,7 +146,7 @@ ACP replaces the transport and the parsers. Sandbox confinement, per-run config 
     - `ClassifyError` reads the budget denial from the JSON-RPC `-32603` error text.
 - **Codex:** `codex-acp` 2.16.1 wraps the Codex App Server.
     - The image build compiles `codex-acp` from the pinned v2.16.1 source tag into one binary with `bun build --compile` for the image's musl target. `CODEX_PATH` points at the pinned codex 0.178.0, the version that `codex-acp` declares.
-    - Codex 0.172 ignores `features.unified_exec` in `config.toml`. Only a managed requirement turns unified exec off, and the image ships one in `/etc/codex/requirements.toml`.
+    - Since codex 0.172, codex ignores `features.unified_exec` in `config.toml`. Only a managed requirement turns unified exec off, and the image ships one in `/etc/codex/requirements.toml`.
     - `/etc/codex/requirements.toml` also names `/etc/codex/models.json` as `model_catalog_json`, the catalog codex ships with each model's `tool_mode` removed. Every entry with `tool_mode: code_mode_only`, including gpt-5.6 and gpt-6, asks for code mode only, and the Landlock wrapper does not let Codex run `codex-code-mode-host`.
     - The profile writes `config.toml` into a kora-owned `CODEX_HOME` before every start. A workspace `.codex/config.toml` adds no servers.
     - The profile carries `KORA_INFERENCE_KEY`, the developer instructions in `config.toml` and `kora-shell` as passwd shell.
