@@ -11,7 +11,7 @@ spire=$(yq '.versions.spire' deploy/reference/environments/example.yaml)
 cat > compatibility.yaml <<YAML
 release: ${TAG}
 kubernetes:
-  tested: ["1.34", "1.35", "1.36"]
+  tested: ["1.34", "1.35", "1.36", "1.37"]
 istio:
   supported: ${istio}
   mode: sidecar
