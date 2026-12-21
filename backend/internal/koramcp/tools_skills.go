@@ -11,9 +11,11 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/korajson"
 )
 
-// registerSkillTools wires the read tools for skill Marketplaces and skills that
-// skills-service serves.
+// registerSkillTools wires the tools for skill Marketplaces, skills and skill
+// bundles that skills-service serves.
 func registerSkillTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
+	registerSkillBundleTools(srv, b, jc)
+
 	addTool(srv, "skills.marketplaces.list",
 		"List the skill Marketplaces the tenant can use: slug, origin, repository, ref, "+
 			"last synced commit and skill count. A Marketplace not yet crawled has no commit or count.",

@@ -41,6 +41,7 @@ var sizeBudgets = []sizeBudget{
 	{tool: "skills.list", args: map[string]any{}, budget: 8_000},
 	{tool: "skills.list", args: map[string]any{"limit": 100}, budget: maxResponseBytes - 5_000},
 	{tool: "skills.get", args: map[string]any{"marketplace": "team-skills", "path": "skills/pdf"}, budget: 20_000},
+	{tool: "skills.bundles.list", args: map[string]any{}, budget: 8_000},
 	{tool: "runs.events", args: map[string]any{"run_id": "run-1"}, budget: maxResponseBytes - 1_000},
 }
 
@@ -94,6 +95,18 @@ func fixtureEvents(n int) []map[string]any {
 	return out
 }
 
+func fixtureBundles(n int) map[string]any {
+	out := make([]map[string]any, n)
+	for i := range out {
+		skills := make([]map[string]any, 30)
+		for j := range skills {
+			skills[j] = map[string]any{"marketplace": "team-skills", "path": fmt.Sprintf("skills/s-%d", j), "name": "s", "title": "S", "description": strings.Repeat("d", 200)}
+		}
+		out[i] = map[string]any{"id": fmt.Sprintf("b-%d", i), "slug": fmt.Sprintf("bundle-%d", i), "name": "Bundle", "description": "A bundle.", "source": "api", "skills": skills}
+	}
+	return map[string]any{"bundles": out}
+}
+
 // sizeBudgetBackend serves the fixtures the budgeted tools read.
 func sizeBudgetBackend(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -120,6 +133,8 @@ func sizeBudgetBackend(t *testing.T) *httptest.Server {
 			v = map[string]any{"marketplace": "team-skills", "path": "skills/pdf", "name": "pdf",
 				"content": strings.Repeat("Read the PDF, then summarise it.\n", 300), // ~10 KB SKILL.md
 				"files":   []string{"scripts/extract.py", "reference.md"}}
+		case p == "/v1/bundles":
+			v = fixtureBundles(60)
 		case p == "/api/v1/runs":
 			v = map[string]any{"runs": runs, "next_cursor": nil}
 		case strings.HasSuffix(p, "/events"):
