@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/ports"
 )
 
 // Check may return an earlier expiry for a successful result, such as
@@ -20,13 +22,16 @@ type Check func(context.Context) (time.Time, error)
 // can only read the latest result, never trigger filesystem or API access.
 func WithReadiness(ctx context.Context, logger logging.Logger, period time.Duration, check Check, run func(context.Context) error) error {
 	var lc net.ListenConfig
-	l, err := lc.Listen(ctx, "tcp4", ":15022")
+	l, err := lc.Listen(ctx, "tcp4", ":"+strconv.Itoa(ports.WorkloadReadiness))
 	if err != nil {
 		return fmt.Errorf("bind readiness listener: %w", err)
 	}
 	failed := false
 	return serve(ctx, l, period, func(ctx context.Context) (time.Time, error) {
 		expiry, err := check(ctx)
+		if err == nil {
+			err = ctx.Err()
+		}
 		if err != nil && !failed {
 			logger.Warn(ctx, "readiness check failed", logging.Field{Key: "error", Value: err.Error()})
 		}

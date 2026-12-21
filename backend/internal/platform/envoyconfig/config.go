@@ -97,7 +97,7 @@ func (c Config) check() error {
 		return errors.New("invalid system namespace or trust domain")
 	}
 	if c.Component == TenantService && (c.MCPPort < 1 || c.MCPPort > 65535) {
-		return errors.New("MCP_PORT must be between 1 and 65535")
+		return errors.New("MCPPort must be between 1 and 65535")
 	}
 	switch c.Component {
 	case SessionManager, Sandbox, TenantService, "ingress-gateway", "operator":

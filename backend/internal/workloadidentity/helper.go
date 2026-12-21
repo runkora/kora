@@ -32,6 +32,8 @@ import (
 )
 
 const (
+	// Each volume is mounted only by its intended reader, under a different UID.
+	readerMode = 0444
 	sdsDir     = "/var/run/kora/sds/"
 	publicLeaf = "/var/run/kora/svid/leaf.pem"
 	bundlePath = "/var/run/kora/bundle/bundle.pem"
@@ -119,7 +121,7 @@ func (h *helper) refresh(ctx context.Context) error {
 		h.roots = roots
 	}
 	_, pool := token.PoolNamespace(h.previous.String())
-	wait := min(time.Until(h.renew), 45*time.Second)
+	wait := min(time.Until(h.renew), maxBindWait)
 	if !pool && wait > 0 {
 		return nil
 	}
@@ -222,7 +224,7 @@ func verify(domain spiffeid.TrustDomain, roots, chain, key []byte) (*x509svid.SV
 func inline(data []byte) map[string]string { return map[string]string{"inline_string": string(data)} }
 
 func publishRoots(dir string, roots []byte) error {
-	if err := replace(filepath.Join(dir, "bundle.pem"), roots); err != nil {
+	if err := atomicfile.Replace(filepath.Join(dir, "bundle.pem"), roots, readerMode); err != nil {
 		return err
 	}
 	return secret(filepath.Join(dir, "validation.json"), "roots", "validation_context", map[string]any{"trusted_ca": inline(roots)})
@@ -232,7 +234,7 @@ func publishLeaf(dir, path string, chain, key []byte) error {
 	if err := secret(filepath.Join(dir, "current.json"), "workload", "tls_certificate", map[string]any{"certificate_chain": inline(chain), "private_key": inline(key)}); err != nil {
 		return err
 	}
-	return replace(path, chain)
+	return atomicfile.Replace(path, chain, readerMode)
 }
 
 func secret(path, name, kind string, data map[string]any) error {
@@ -240,10 +242,5 @@ func secret(path, name, kind string, data map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("encode SDS: %w", err)
 	}
-	return replace(path, raw)
-}
-
-// Only the intended reader mounts each volume, under a distinct UID.
-func replace(path string, data []byte) error {
-	return atomicfile.Replace(path, data, 0444)
+	return atomicfile.Replace(path, raw, readerMode)
 }

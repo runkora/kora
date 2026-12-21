@@ -68,7 +68,7 @@ func install(ctx context.Context) error {
 	if err = reg.update(ctx, true); err != nil {
 		return fmt.Errorf("register capture plugin: %w", err)
 	}
-	return reg.watch(ctx, done, binary)
+	return reg.watch(ctx, done, binary, filepath.Join(binDir, plugin))
 }
 
 // Track the original provider bytes for a lossless rollback when the
@@ -78,19 +78,21 @@ type registration struct {
 	before, installed []byte
 }
 
-func (r *registration) watch(ctx context.Context, done <-chan error, binary []byte) error {
+func (r *registration) watch(ctx context.Context, done <-chan error, binary []byte, binaryPath string) (exitErr error) {
+	// A stopped selector or missing executable would block all new pods on this node.
+	defer func() { exitErr = errors.Join(exitErr, r.update(ctx, false)) }()
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	var repaired bool
 	for {
 		select {
 		case <-ctx.Done():
-			return r.update(ctx, false)
+			return nil
 		case err := <-done:
-			return errors.Join(err, r.update(ctx, false))
+			return err
 		case <-tick.C:
-			if _, err := os.Stat(filepath.Join(binDir, plugin)); errors.Is(err, os.ErrNotExist) {
-				if err = atomicfile.Replace(filepath.Join(binDir, plugin), binary, 0755); err != nil {
+			if _, err := os.Stat(binaryPath); errors.Is(err, os.ErrNotExist) {
+				if err = atomicfile.Replace(binaryPath, binary, 0755); err != nil {
 					return err
 				}
 			}
@@ -184,19 +186,8 @@ func (p *providerCheck) ready(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(p.validated, data) || !time.Now().Before(p.until) {
-		p.until = time.Time{}
-		if err = preflight(ctx, data); err != nil {
-			return err
-		}
-		next, rewriteErr := rewrite(data, true)
-		if rewriteErr != nil {
-			return rewriteErr
-		}
-		if !bytes.Equal(next, data) {
-			return errors.New("capture plugin missing from primary list")
-		}
-		p.validated, p.until = data, time.Now().Add(30*time.Second)
+	if err = p.check(ctx, data); err != nil {
+		return err
 	}
 	d := net.Dialer{Timeout: time.Second}
 	c, err := d.DialContext(ctx, "unix", filepath.Join(binDir, socket))
@@ -204,6 +195,25 @@ func (p *providerCheck) ready(ctx context.Context) error {
 		return err
 	}
 	return c.Close()
+}
+
+func (p *providerCheck) check(ctx context.Context, data []byte) error {
+	if bytes.Equal(p.validated, data) && time.Now().Before(p.until) {
+		return nil
+	}
+	p.until = time.Time{}
+	if err := preflight(ctx, data); err != nil {
+		return err
+	}
+	next, err := rewrite(data, true)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(next, data) {
+		return errors.New("capture plugin missing from primary list")
+	}
+	p.validated, p.until = data, time.Now().Add(30*time.Second)
+	return nil
 }
 
 func (r *registration) update(ctx context.Context, add bool) error {

@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -163,6 +164,22 @@ func (failedReview) Create(_ context.Context, obj client.Object, _ ...client.Cre
 	return fmt.Errorf("API offline for %s", obj.(*auth.TokenReview).Spec.Token[:3])
 }
 
+func (failedReview) Get(context.Context, client.ObjectKey, client.Object, ...client.GetOption) error {
+	return context.Canceled
+}
+
+func TestAttestationRead(t *testing.T) {
+	key := client.ObjectKey{Namespace: "ns", Name: "pod"}
+	a := attestor{api: fake.NewClientBuilder().Build()}
+	if err := a.read(t.Context(), key, &v1.Pod{}); !errors.Is(err, errDenied) {
+		t.Fatalf("missing pod: %v", err)
+	}
+	a.api = failedReview{}
+	if err := a.read(t.Context(), key, &v1.Pod{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("API failure: %v", err)
+	}
+}
+
 type errorLog struct {
 	logging.Logger
 	line string
@@ -181,13 +198,20 @@ func TestUnavailableIssuer(t *testing.T) {
 	}
 	ca, _ := testAuthority(t)
 	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", "Bearer valid"))
+	for _, wait := range []string{"invalid", "0s", "-1s", "46s"} {
+		call := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", "Bearer valid", "wait-for-bind", wait))
+		i := issuer{log: logging.NewLogger()}
+		if _, e := i.issue(call, wrapperspb.Bytes(csr)); status.Code(e) != codes.PermissionDenied {
+			t.Fatalf("wait %s: %v", wait, e)
+		}
+	}
 	for _, tc := range []struct {
 		stage string
 		api   client.WithWatch
 		cause string
 	}{
 		{"review", failedReview{}, "token review unavailable"},
-		{"status", reviewer{status: auth.TokenReviewStatus{Error: "API offline val"}}, "token review failed"},
+
 		{"load", review, "missing CA"},
 		{"sign", review, "due for rotation"},
 	} {
@@ -200,7 +224,7 @@ func TestUnavailableIssuer(t *testing.T) {
 				return ca, nil
 			}}
 			_, err := i.issue(ctx, wrapperspb.Bytes(csr))
-			if status.Code(err) != codes.Unavailable || strings.Contains(err.Error(), tc.cause) || !strings.Contains(log.line, tc.cause) || strings.Contains(log.line, "val") {
+			if status.Code(err) != codes.Unavailable || strings.Contains(err.Error(), tc.cause) || !strings.Contains(log.line, tc.cause) || strings.Contains(log.line, "API offline") || strings.Contains(log.line, "valid") {
 				t.Fatalf("status %v log %s", err, log.line)
 			}
 		})

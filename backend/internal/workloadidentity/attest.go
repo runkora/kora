@@ -64,10 +64,8 @@ func (a attestor) authenticate(ctx context.Context, proof string) (*v1.Pod, erro
 		return nil, errors.New("token review unavailable")
 	}
 	status := review.Status
-	if status.Error != "" {
-		return nil, errors.New("token review failed")
-	}
-	if !status.Authenticated || !slices.Equal(status.Audiences, []string{audience}) {
+	// Rejected tokens can carry an authenticator error. Never log that field.
+	if status.Error != "" || !status.Authenticated || !slices.Equal(status.Audiences, []string{audience}) {
 		return nil, errDenied
 	}
 	user := status.User

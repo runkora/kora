@@ -150,6 +150,7 @@ func TestLiveIdentity(t *testing.T) {
 		change func(*v1.Pod, *auth.TokenReviewStatus)
 	}{
 		{"valid", nil},
+		{"rejected proof", func(_ *v1.Pod, r *auth.TokenReviewStatus) { r.Authenticated = false; r.Error = "expired" }},
 		{"wrong audience", func(_ *v1.Pod, r *auth.TokenReviewStatus) { r.Audiences = []string{"api"} }},
 		{"wrong account", func(p *v1.Pod, _ *auth.TokenReviewStatus) { p.Spec.ServiceAccountName = poolName }},
 		{"replaced pod", func(p *v1.Pod, _ *auth.TokenReviewStatus) { p.UID = "replacement" }},

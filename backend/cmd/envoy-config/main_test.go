@@ -49,8 +49,8 @@ func TestRejectInvalidWorkload(t *testing.T) {
 		{"ambiguous", "policy-service", "search", "8000", "COMPONENT and MCP_SERVICE"},
 		{"missing ingress config", "ingress-gateway", "", "", "EDGE_CONFIG"},
 		{"malformed port", "", "search", "http", "MCP_PORT"},
-		{"port too large", "", "search", "65536", "MCP_PORT"},
-		{"zero port", "", "search", "0", "MCP_PORT"},
+		{"port too large", "", "search", "65536", "MCPPort"},
+		{"zero port", "", "search", "0", "MCPPort"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("COMPONENT", tt.component)

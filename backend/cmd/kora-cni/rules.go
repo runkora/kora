@@ -60,7 +60,7 @@ func rules(t selection) ([]rule, error) {
 		filter("-p tcp -d 127.0.0.1 -m multiport --dports " + httpPort + "," + tlsPort + " -j ACCEPT")
 		filter("-p udp -d " + dns.String() + " --dport 53 -j ACCEPT")
 		filter("-p tcp -d " + dns.String() + " --dport 53 -j ACCEPT")
-		filter("-p tcp --dport 8443 -m owner --uid-owner 1350 -j ACCEPT")
+		filter("-p tcp --dport " + strconv.Itoa(ports.WorkloadIssuer) + " -m owner --uid-owner 1350 -j ACCEPT")
 		if !t.Sandbox {
 			filter("-p tcp --dport " + strconv.Itoa(ports.SandboxExecGRPC) + " -m owner --uid-owner 100 -j ACCEPT")
 		}
@@ -75,7 +75,7 @@ func rules(t selection) ([]rule, error) {
 		nat("-p tcp -j REDIRECT --to-ports " + httpPort)
 		nat("-p tcp --dport 443 -j REDIRECT --to-ports " + tlsPort)
 		nat("-p tcp -d " + dns.String() + " --dport 53 -j RETURN")
-		nat("-p tcp --dport 8443 -m owner --uid-owner 1350 -j RETURN")
+		nat("-p tcp --dport " + strconv.Itoa(ports.WorkloadIssuer) + " -m owner --uid-owner 1350 -j RETURN")
 		if !t.Sandbox {
 			nat("-p tcp --dport " + strconv.Itoa(ports.SandboxExecGRPC) + " -m owner --uid-owner 100 -j RETURN")
 		}

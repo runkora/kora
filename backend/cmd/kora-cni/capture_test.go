@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -186,11 +187,41 @@ func TestAdoptedRegistrationRecovery(t *testing.T) {
 	done := make(chan error, 1)
 	stopped := errors.New("socket closed")
 	done <- stopped
-	if err := r.watch(t.Context(), done, nil); !errors.Is(err, stopped) {
+	if err := r.watch(t.Context(), done, nil, ""); !errors.Is(err, stopped) {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(r.path); err != nil || !bytes.Equal(got, data) {
 		t.Fatalf("rollback got %s, %v", got, err)
+	}
+}
+
+func TestBinaryRestoreFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, data, _ := installedProvider(t)
+		if err := r.watch(t.Context(), nil, nil, filepath.Join(t.TempDir(), "missing", plugin)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("restore: %v", err)
+		}
+		if got, err := os.ReadFile(r.path); err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("provider: %s, %v", got, err)
+		}
+	})
+}
+
+func TestProviderCheck(t *testing.T) {
+	r, before, _ := installedProvider(t)
+	var p providerCheck
+	if err := p.check(t.Context(), r.installed); err != nil {
+		t.Fatal(err)
+	}
+	until := p.until
+	if err := p.check(t.Context(), r.installed); err != nil || !p.until.Equal(until) {
+		t.Fatal("unchanged list refreshed")
+	}
+	if err := p.check(t.Context(), before); err == nil || !p.until.IsZero() {
+		t.Fatal("missing plugin retained readiness")
+	}
+	if err := p.check(t.Context(), r.installed); err != nil || p.until.IsZero() {
+		t.Fatal("restored list did not revalidate")
 	}
 }
 

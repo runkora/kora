@@ -23,6 +23,9 @@ const SandboxExecGRPC = 50051
 // StandaloneOperatorMetrics keeps Prometheus scrapes outside service capture.
 const StandaloneOperatorMetrics = 9465
 
+// WorkloadIssuer serves certificate enrollment over TLS.
+const WorkloadIssuer = 8443
+
 // Listener ports shared by Envoy and the chained CNI redirects.
 const (
 	CaptureHTTP      = 16001

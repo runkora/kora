@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,12 +28,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/ports"
 )
 
 const (
-	issuerPath = "/var/run/kora/issuer/"
-	service    = "workload.v1.Issuer"
-	method     = "/" + service + "/Issue"
+	maxBindWait = 45 * time.Second
+	issuerPath  = "/var/run/kora/issuer/"
+	service     = "workload.v1.Issuer"
+	method      = "/" + service + "/Issue"
 )
 
 type issuer struct {
@@ -69,7 +72,7 @@ func Serve(ctx context.Context, domain spiffeid.TrustDomain, system, gateway str
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsCfg)), grpc.MaxRecvMsgSize(8192), grpc.MaxConcurrentStreams(32))
 	i.register(server)
 	var lc net.ListenConfig
-	listener, err := lc.Listen(ctx, "tcp", ":8443")
+	listener, err := lc.Listen(ctx, "tcp", ":"+strconv.Itoa(ports.WorkloadIssuer))
 	if err != nil {
 		return fmt.Errorf("issuer listen: %w", err)
 	}
@@ -142,7 +145,7 @@ func (i *issuer) issue(ctx context.Context, req *wrapperspb.BytesValue) (*wrappe
 	var wait time.Duration
 	if values := metadata.ValueFromIncomingContext(ctx, "wait-for-bind"); len(values) > 0 {
 		wait, err = time.ParseDuration(values[0])
-		if err != nil || wait <= 0 || wait > 45*time.Second {
+		if err != nil || wait <= 0 || wait > maxBindWait {
 			return deny()
 		}
 	}
@@ -151,6 +154,9 @@ func (i *issuer) issue(ctx context.Context, req *wrapperspb.BytesValue) (*wrappe
 		return nil, status.Error(codes.Unavailable, "workload issuer unavailable")
 	}
 	id, err := i.attestor.attest(ctx, proof, wait)
+	if errors.Is(err, context.Canceled) {
+		return nil, status.FromContextError(err).Err()
+	}
 	if errors.Is(err, errDenied) {
 		return deny()
 	}
