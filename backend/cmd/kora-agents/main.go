@@ -326,6 +326,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	resolver := agents.NewScopeResolver(repo, catalog)
 	k8s.SetScopeResolver(resolver)
 	atSvc.SetEnvironmentLookup(repo)
+	atSvc.SetMCPCatalog(repo)
 	atSvc.SetScopeResolver(resolver)
 	atSvc.SetBundleAgents(repo)
 	if url := cfg.Platform.SkillsServiceURL; url != "" {

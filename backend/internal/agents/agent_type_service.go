@@ -84,6 +84,8 @@ type AgentTypeService struct {
 	pubsub *PubSub
 	// authoring can lock a tenant to its declarative resources.
 	authoring authoringSwitch
+	// mcpCatalog checks mcp_tools against the tool-gateway catalog; nil = normalise only.
+	mcpCatalog mcpCatalog
 	// bundles lists the tenant's skill bundles; nil skips the bundle checks.
 	bundles bundleSlugSource
 	// bundleAgents serves the bundle filter of the agent list; nil lists no agents.
@@ -326,6 +328,7 @@ type createValidated struct {
 	identityMode IdentityMode
 	connectivity Connectivity
 	environments []AgentEnvironment
+	mcpTools     []string
 }
 
 // validateAgentTypeCreate runs the create-request field validations (identity
@@ -387,6 +390,11 @@ func (s *AgentTypeService) validateAgentTypeCreate(ctx context.Context, req Crea
 		return out, err
 	}
 	out.environments = envs
+	mcpTools, err := s.normalizeMCPTools(ctx, req.TenantID, req.MCPTools)
+	if err != nil {
+		return out, err
+	}
+	out.mcpTools = mcpTools
 	return out, nil
 }
 
@@ -444,10 +452,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 	// mcp_tools is likewise NOT NULL: a nil slice encodes as SQL NULL, which
 	// overrides the column DEFAULT '{}' and trips the not-null constraint. Default
 	// a missing slice to empty so a request that omits MCP tools still creates.
-	mcpTools := req.MCPTools
-	if mcpTools == nil {
-		mcpTools = []string{}
-	}
+	mcpTools := validated.mcpTools
 	// Inference grant scopes are derived server-side from the model (single source
 	// of truth) unless the caller supplied explicit inference:* scopes. Connector
 	// and connectivity scopes are compiled separately by EffectiveGrantScopes. See
@@ -754,6 +759,20 @@ func (s *AgentTypeService) withinCeiling(ctx context.Context, at AgentType, call
 	return err == nil
 }
 
+// applyAgentTypeUpdate resolves tool and bundle grants before applying the remaining fields.
+func (s *AgentTypeService) applyAgentTypeUpdate(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) error {
+	var err error
+	if req.MCPTools, err = s.normalizeMCPToolsUpdate(ctx, at.TenantID, req.MCPTools); err != nil {
+		return err
+	}
+	if err = s.applyBundleUpdate(ctx, at, req.Bundles); err != nil {
+		return err
+	}
+
+	applyAgentTypeUpdates(at, req)
+	return nil
+}
+
 // UpdateAgentType applies partial updates to an existing agent type. Enforces
 // tenant scoping against ctx claims and runs an authz write check; tenant
 // mismatch returns ErrNotFound to avoid existence leak.
@@ -773,11 +792,9 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
 		return nil, vErr
 	}
-	if err = s.applyBundleUpdate(ctx, at, req.Bundles); err != nil {
+	if err := s.applyAgentTypeUpdate(ctx, at, req); err != nil {
 		return nil, err
 	}
-
-	applyAgentTypeUpdates(at, req)
 	if d, ok := declaredFromContext(ctx); ok {
 		at.ResourceGeneration, at.Repository = d.generation, d.repository
 	}

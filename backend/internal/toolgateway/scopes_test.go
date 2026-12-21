@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
+	"github.com/runkora/kora/backend/internal/platform/mcp"
 )
 
 func TestNormalizeSegment(t *testing.T) {
@@ -17,8 +18,8 @@ func TestNormalizeSegment(t *testing.T) {
 		"":            "_",
 	}
 	for in, want := range cases {
-		if got := normalizeSegment(in); got != want {
-			t.Errorf("normalizeSegment(%q) = %q, want %q", in, got, want)
+		if got := mcp.NormalizeSegment(in); got != want {
+			t.Errorf("mcp.NormalizeSegment(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -167,5 +168,19 @@ func TestBuildScopes_LeafRequires(t *testing.T) {
 				t.Errorf("rollup requires = %#v, want nil", rollup)
 			}
 		})
+	}
+}
+
+// The gateway checks the path of the tool name the upstream reports. A grant stored in the
+// vocabulary form covers the camelCase and lower-case spellings alike.
+func TestToolScopePathMatchesNormalisedGrant(t *testing.T) {
+	grant, err := mcp.NormalizeToolScope("mcp:atlassian:getJiraIssue:use")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"getJiraIssue", "getjiraissue"} {
+		if got := scopeString(toolScopePath("atlassian", name)); got != grant {
+			t.Errorf("scope for %q = %q, grant = %q", name, got, grant)
+		}
 	}
 }

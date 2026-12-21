@@ -47,6 +47,10 @@ var ErrInvalidConnector = errors.New("invalid connector")
 // autonomous or delegated. Handlers map it to a 400.
 var ErrInvalidIdentityMode = errors.New("invalid identity mode")
 
+// ErrInvalidMCPTool is returned when an agent type's mcp_tools names a scope that
+// is malformed or not in the tool catalog. Handlers map it to a 400.
+var ErrInvalidMCPTool = errors.New("invalid MCP tool")
+
 // ErrInvalidFramework is returned when an agent type's framework is not one of
 // the supported harnesses (internal/platform/harnesses).
 var ErrInvalidFramework = errors.New("invalid framework")
