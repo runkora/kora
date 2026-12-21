@@ -46,13 +46,15 @@
     limits:
       memory: 96Mi
   startupProbe:
-    exec:
-      command: ["/app/kora", "ready"]
+    httpGet:
+      path: /readyz
+      port: 15022
     periodSeconds: 2
     failureThreshold: 60
   readinessProbe:
-    exec:
-      command: ["/app/kora", "ready"]
+    httpGet:
+      path: /readyz
+      port: 15022
     periodSeconds: 10
     failureThreshold: 1
   volumeMounts:

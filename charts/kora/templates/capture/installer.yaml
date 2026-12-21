@@ -145,8 +145,9 @@ spec:
             readOnlyRootFilesystem: true
             runAsUser: 0
           readinessProbe:
-            exec:
-              command: ["/kora-cni", "ready"]
+            httpGet:
+              path: /readyz
+              port: 15022
             periodSeconds: 10
             timeoutSeconds: 5
           resources:

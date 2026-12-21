@@ -18,4 +18,22 @@ spec:
               protocol: TCP
             - port: "6443"
               protocol: TCP
+---
+# A remote API server can have a Cilium identity instead of matching ipBlock.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: {{ include "kora.systemNamespace" . }}
+  name: allow-apiserver-webhook
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "kora.operator.selectorLabels" . | nindent 6 }}
+  ingress:
+    - fromEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "9443"
+              protocol: TCP
 {{- end }}
