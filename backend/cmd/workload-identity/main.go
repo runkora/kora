@@ -13,6 +13,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/probes"
 	"github.com/runkora/kora/backend/internal/workloadidentity"
 )
 
@@ -43,9 +44,14 @@ func run(logger logging.Logger) error {
 		cfg := config.MustLoadService[settings]("cmd/workload-identity", config.Environment())
 		return workloadidentity.Serve(ctx, domain, os.Getenv("SYSTEM_NAMESPACE"), os.Getenv("GATEWAY_NAME"), time.Duration(cfg.LifetimeSeconds)*time.Second, logger)
 	case "helper":
-		return workloadidentity.RunHelper(ctx, domain, os.Getenv("ISSUER_ADDR"), logger)
+		return probes.WithReadiness(ctx, 2*time.Second, func(context.Context) (time.Time, error) {
+			return workloadidentity.Ready(domain)
+		}, func(ctx context.Context) error {
+			return workloadidentity.RunHelper(ctx, domain, os.Getenv("ISSUER_ADDR"), logger)
+		})
 	case "ready":
-		return workloadidentity.Ready(domain)
+		_, err = workloadidentity.Ready(domain)
+		return err
 	default:
 		return errors.New("unknown mode")
 	}

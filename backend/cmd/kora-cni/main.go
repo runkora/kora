@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/probes"
 )
 
 const (
@@ -40,7 +42,9 @@ func run(ctx context.Context) error {
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
 		case "install":
-			return install(ctx)
+			return probes.WithReadiness(ctx, 5*time.Second, func(ctx context.Context) (time.Time, error) {
+				return time.Time{}, ready(ctx)
+			}, install)
 		case "ready":
 			return ready(ctx)
 		case "check":

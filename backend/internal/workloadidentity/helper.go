@@ -39,19 +39,32 @@ const (
 )
 
 // Ready probes the helper's public certificate without opening a private key.
-func Ready(domain spiffeid.TrustDomain) error {
-	leaf, err := workloadsvid.Read(publicLeaf)
+func Ready(domain spiffeid.TrustDomain) (time.Time, error) {
+	return readyUntil(domain, publicLeaf, bundlePath)
+}
+
+func readyUntil(domain spiffeid.TrustDomain, leafPath, rootsPath string) (time.Time, error) {
+	leaf, err := workloadsvid.Read(leafPath)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	bundle, err := x509bundle.Load(domain, bundlePath)
+	bundle, err := x509bundle.Load(domain, rootsPath)
 	if err != nil {
-		return fmt.Errorf("workload trust unavailable: %w", err)
+		return time.Time{}, fmt.Errorf("workload trust unavailable: %w", err)
 	}
-	if _, _, err = x509svid.Verify(leaf.Certificates, bundle); err != nil {
-		return fmt.Errorf("workload trust verification: %w", err)
+	_, chains, err := x509svid.Verify(leaf.Certificates, bundle)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("workload trust verification: %w", err)
 	}
-	return nil
+	expiry := leaf.Certificates[0].NotAfter
+	for _, chain := range chains {
+		for _, cert := range chain {
+			if cert.NotAfter.Before(expiry) {
+				expiry = cert.NotAfter
+			}
+		}
+	}
+	return expiry, nil
 }
 
 type helper struct {

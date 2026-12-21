@@ -83,6 +83,25 @@ func TestIssueLeaf(t *testing.T) {
 	if err != nil || public.ID != id || public.PrivateKey != nil {
 		t.Fatalf("public leaf: %v", err)
 	}
+	bundle := filepath.Join(dir, "projected.pem")
+	if err = os.WriteFile(bundle, roots, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if expiry, e := readyUntil(id.TrustDomain(), path, bundle); e != nil || !expiry.Equal(public.Certificates[0].NotAfter) {
+		t.Fatalf("expected leaf expiry, got %v, %v", expiry, e)
+	}
+	// A replacement root can expire before an already issued certificate.
+	tpl.NotAfter = now.Truncate(time.Second).Add(time.Minute)
+	shortRoot, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: shortRoot}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if expiry, e := readyUntil(id.TrustDomain(), path, bundle); e != nil || !expiry.Equal(tpl.NotAfter) {
+		t.Fatalf("expected root expiry, got %v, %v", expiry, e)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(data, chain) {
 		t.Fatal("unexpected data in public projection")
