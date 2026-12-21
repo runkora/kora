@@ -91,6 +91,8 @@ type mcpServerRegistryEntry struct {
 	Transport                   string `json:"transport"`
 	ReintrospectIntervalSeconds int    `json:"reintrospect_interval_seconds"`
 	CallerIdentity              string `json:"caller_identity"`
+	// WorkloadID binds a tenant MCP workload to its exact SPIFFE URI.
+	WorkloadID string `json:"workload_id,omitempty"`
 	// AuthHeaders reference values in the kora-mcp-server-secrets Secret.
 	AuthHeaders []mcpAuthHeaderEntry `json:"auth_headers,omitempty"`
 	// AuthConnection names the Connection in the same tenant that the
@@ -320,7 +322,12 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 		if integrationOwner(srv) != nil {
 			integrationNamespace = srv.Namespace
 		}
+		workloadID := ""
+		if standalone && tenantID != "" && srv.Spec.Workload != nil {
+			workloadID = srv.workloadSpiffeID()
+		}
 		entries = append(entries, mcpServerRegistryEntry{
+			WorkloadID:                  workloadID,
 			IntegrationNamespace:        integrationNamespace,
 			TenantID:                    tenantID,
 			Name:                        srv.Name,

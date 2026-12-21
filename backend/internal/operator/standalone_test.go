@@ -2,11 +2,12 @@ package operator
 
 import (
 	"encoding/json"
+	"testing"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"testing"
 )
 
 func TestStandaloneAdmission(t *testing.T) {
@@ -34,6 +35,8 @@ func TestStandaloneAdmission(t *testing.T) {
 		t.Fatal("accepted empty bootstrap")
 	}
 	p := sandboxLikePod()
+	p.Spec.ServiceAccountName = "sandbox"
+	p.Spec.AutomountServiceAccountToken = new(false)
 	p.Spec.SecurityContext = &corev1.PodSecurityContext{RunAsUser: new(int64(100))}
 	bad := p.DeepCopy()
 	bad.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: "kora-sds", MountPath: "/keys"}}
@@ -43,11 +46,49 @@ func TestStandaloneAdmission(t *testing.T) {
 	if err = m.mutate(p, "example", ""); err != nil {
 		t.Fatal(err)
 	}
-	v := PodValidator{Standalone: m.Config.Standalone}
-	ns := &corev1.Namespace{}
+	v := PodValidator{Config: m.Config}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{nsLabelTenant: "example"}}}
 	if reason := v.rejectionReason(p, ns); reason != "" {
 		t.Fatal(reason)
 	}
+	pool := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"runkora.io/pool": "true"}}, Spec: corev1.PodSpec{ServiceAccountName: "session-manager-pool", AutomountServiceAccountToken: new(false), Containers: []corev1.Container{role("session-manager", 100)}}}
+	if err = m.mutate(pool, "example", ""); err != nil {
+		t.Fatal(err)
+	}
+	for i := range pool.Spec.InitContainers {
+		c := &pool.Spec.InitContainers[i]
+		for _, e := range c.Env {
+			if e.ValueFrom != nil && e.ValueFrom.FieldRef != nil {
+				e.ValueFrom.FieldRef.APIVersion = "v1"
+			}
+		}
+		for _, probe := range []*corev1.Probe{c.StartupProbe, c.ReadinessProbe, c.LivenessProbe} {
+			if probe != nil {
+				*probe = *probeDefaults(probe)
+			}
+		}
+	}
+	if reason := v.rejectionReason(pool, ns); reason != "" {
+		t.Fatal(reason)
+	}
+	// ServiceAccount admission may have already mounted a default projection
+	// in the application before the mutator attaches protected sidecars.
+	service := &corev1.Pod{Spec: corev1.PodSpec{ServiceAccountName: "default", Containers: []corev1.Container{role("server", 10001)}, Volumes: []corev1.Volume{{Name: "kube-api-access-xxxxx", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token"}}}}}}}}}
+	service.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: "kube-api-access-xxxxx", MountPath: "/var/run/secrets/kubernetes.io/serviceaccount", ReadOnly: true}}
+	if err = m.mutate(service, "example", "tracker"); err != nil {
+		t.Fatal(err)
+	}
+	if reason := v.rejectionReason(service, ns); reason != "" {
+		t.Fatal(reason)
+	}
+	if len(service.Spec.InitContainers) != 4 {
+		t.Fatal("unexpected MCP bootstrap")
+	}
+	service.Spec.InitContainers = append(service.Spec.InitContainers, role("opa", 10001))
+	if reason := v.rejectionReason(service, ns); reason == "" {
+		t.Fatal("accepted extra policy container")
+	}
+
 	if len(p.Spec.InitContainers) != 6 || p.Spec.InitContainers[4].Name != "identity-proxy" || p.Spec.InitContainers[5].Name != "opa" {
 		t.Fatal("incorrect startup order")
 	}
@@ -64,6 +105,21 @@ func TestStandaloneAdmission(t *testing.T) {
 		"changed environment": func(p *corev1.Pod) {
 			p.Spec.InitContainers[1].Env = []corev1.EnvVar{{Name: "ISSUER_ADDR", Value: "other"}}
 		},
+		"identity image":  func(p *corev1.Pod) { p.Spec.InitContainers[4].Image = "untrusted" },
+		"identity user":   func(p *corev1.Pod) { p.Spec.InitContainers[4].SecurityContext.RunAsUser = new(int64(100)) },
+		"identity mounts": func(p *corev1.Pod) { p.Spec.InitContainers[4].VolumeMounts = nil },
+		"policy args":     func(p *corev1.Pod) { p.Spec.InitContainers[5].Args = []string{"run"} },
+		"policy volume":   func(p *corev1.Pod) { p.Spec.Volumes[2].ConfigMap.Name = "evil" },
+		"policy tenant":   func(p *corev1.Pod) { p.Annotations[podAnnotationTenantID] = "evil" },
+		"policy probe":    func(p *corev1.Pod) { p.Spec.InitContainers[5].StartupProbe = nil },
+		"unexpected UID": func(p *corev1.Pod) {
+			p.Spec.InitContainers = append(p.Spec.InitContainers, corev1.Container{Name: "extra"})
+		},
+		"additional container": func(p *corev1.Pod) { p.Spec.Containers = append(p.Spec.Containers, role("additional", 100)) },
+		"reserved MCP mount": func(p *corev1.Pod) {
+			p.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: "kora-envoy-mcp", MountPath: "/mcp"}}
+		},
+		"api token":   func(p *corev1.Pod) { p.Spec.AutomountServiceAccountToken = new(true) },
 		"wrong image": func(p *corev1.Pod) { p.Spec.InitContainers[0].Image = "other" },
 		"wrong role":  func(p *corev1.Pod) { p.Annotations[captureAnnotation] = "service" },
 	} {

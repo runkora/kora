@@ -242,19 +242,38 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 		return nil
 	}
 
-	ensureVolume(&pod.Spec, corev1.Volume{
-		Name:         volumeIdentityProxy,
-		VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
-	})
-	ensureVolume(&pod.Spec, corev1.Volume{
-		Name: volumeOPAConfig,
-		VolumeSource: corev1.VolumeSource{
-			ConfigMap: &corev1.ConfigMapVolumeSource{
-				LocalObjectReference: corev1.LocalObjectReference{Name: "kora-opa-config"},
+	for _, v := range policyVolumes() {
+		ensureVolume(&pod.Spec, v)
+	}
+	idProxy, opa := m.policyContainers(pod)
+	if m.Config.Standalone != nil {
+		pod.Spec.InitContainers = slices.Insert(pod.Spec.InitContainers, 4, idProxy, opa)
+		return nil
+	}
+	ensureNativeSidecar(&pod.Spec, idProxy)
+	ensureNativeSidecar(&pod.Spec, opa)
+	return nil
+}
+
+func policyVolumes() []corev1.Volume {
+	return []corev1.Volume{
+		{
+			Name:         volumeIdentityProxy,
+			VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
+		},
+		{
+			Name: volumeOPAConfig,
+			VolumeSource: corev1.VolumeSource{
+				ConfigMap: &corev1.ConfigMapVolumeSource{
+					LocalObjectReference: corev1.LocalObjectReference{Name: "kora-opa-config"},
+				},
 			},
 		},
-	})
+	}
+}
 
+// Both admission phases derive the trusted containers from the install config.
+func (m *PodMutator) policyContainers(pod *corev1.Pod) (corev1.Container, corev1.Container) {
 	// A sandbox's egress is brokered: its NetworkPolicy admits DNS, the mesh,
 	// identity, policy-service and the egress gateway, and nothing else. Handing
 	// its identity-proxy a collector it cannot route to only buys export retries.
@@ -278,12 +297,8 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 	if m.Config.Standalone != nil {
 		idProxy.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
 		opa.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
-		pod.Spec.InitContainers = slices.Insert(pod.Spec.InitContainers, 4, idProxy, opa)
-		return nil
 	}
-	ensureNativeSidecar(&pod.Spec, idProxy)
-	ensureNativeSidecar(&pod.Spec, opa)
-	return nil
+	return idProxy, opa
 }
 
 // pinSandboxSidecars sets a sandbox pod's sidecar requests equal to their limits, so the pod reserves what it can use.

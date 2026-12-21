@@ -14,9 +14,9 @@ import (
 
 // PodValidator rejects tenant pods that lack Istio, identity-proxy, or OPA enforcement.
 type PodValidator struct {
-	Standalone *StandaloneInjection
-	Client     client.Client
-	Decoder    admission.Decoder
+	Config  InjectionConfig
+	Client  client.Client
+	Decoder admission.Decoder
 
 	// IstioRevision is the revision tenant namespaces must be labeled for;
 	// empty means the default revision (istio-injection=enabled).
@@ -55,8 +55,8 @@ func (v *PodValidator) Handle(ctx context.Context, req admission.Request) admiss
 
 // rejectionReason returns why the pod must not run, or "" when it may.
 func (v *PodValidator) rejectionReason(pod *corev1.Pod, ns *corev1.Namespace) string {
-	if v.Standalone != nil {
-		return v.Standalone.validate(pod, ns)
+	if v.Config.Standalone != nil {
+		return v.Config.Standalone.validate(pod, ns, v.Config)
 	}
 	if !namespaceInjects(ns, v.IstioRevision) {
 		return fmt.Sprintf("namespace %q is not labeled for Istio injection (%s)", ns.Name, injectionLabelWanted(v.IstioRevision))

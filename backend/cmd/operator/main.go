@@ -288,37 +288,37 @@ func initWebhooks(mgr ctrl.Manager) error {
 			return fmt.Errorf("load standalone injection: %w", err)
 		}
 	}
+	injection := operator.InjectionConfig{
+		Standalone:              sidecars,
+		SystemNamespace:         install.SystemNamespace,
+		ImagePullSecrets:        install.ImagePullSecrets,
+		OTLPEndpoint:            observability.TenantOTLPEndpoint(),
+		OTLPProtocol:            observability.TenantOTLPProtocol(),
+		SamplingRate:            observability.SamplingRateString(),
+		IdentityProxyImage:      install.Injection.IdentityProxyImage,
+		IdentityProxyPullPolicy: corev1.PullPolicy(install.Injection.IdentityProxyPullPolicy),
+		IdentityProxyResources:  install.Injection.IdentityProxyResources,
+		OPAImage:                install.Injection.OPAImage,
+		OPAPullPolicy:           corev1.PullPolicy(install.Injection.OPAPullPolicy),
+		OPALogLevel:             install.Injection.OPALogLevel,
+		OPAResources:            install.Injection.OPAResources,
+		StartupProbeSeconds:     install.Injection.StartupProbeSeconds,
+		SandboxSidecars: operator.SandboxSidecars{
+			IstioProxy:    install.Injection.SandboxSidecars.IstioProxy,
+			IdentityProxy: install.Injection.SandboxSidecars.IdentityProxy,
+			OPA:           install.Injection.SandboxSidecars.OPA,
+		}}
 	decoder := admission.NewDecoder(mgr.GetScheme())
 	mgr.GetWebhookServer().Register("/mutate-pod", &webhook.Admission{
 		Handler: &operator.PodMutator{
 			Client:  mgr.GetClient(),
 			Decoder: decoder,
-			Config: operator.InjectionConfig{
-				Standalone:              sidecars,
-				SystemNamespace:         install.SystemNamespace,
-				ImagePullSecrets:        install.ImagePullSecrets,
-				OTLPEndpoint:            observability.TenantOTLPEndpoint(),
-				OTLPProtocol:            observability.TenantOTLPProtocol(),
-				SamplingRate:            observability.SamplingRateString(),
-				IdentityProxyImage:      install.Injection.IdentityProxyImage,
-				IdentityProxyPullPolicy: corev1.PullPolicy(install.Injection.IdentityProxyPullPolicy),
-				IdentityProxyResources:  install.Injection.IdentityProxyResources,
-				OPAImage:                install.Injection.OPAImage,
-				OPAPullPolicy:           corev1.PullPolicy(install.Injection.OPAPullPolicy),
-				OPALogLevel:             install.Injection.OPALogLevel,
-				OPAResources:            install.Injection.OPAResources,
-				StartupProbeSeconds:     install.Injection.StartupProbeSeconds,
-				SandboxSidecars: operator.SandboxSidecars{
-					IstioProxy:    install.Injection.SandboxSidecars.IstioProxy,
-					IdentityProxy: install.Injection.SandboxSidecars.IdentityProxy,
-					OPA:           install.Injection.SandboxSidecars.OPA,
-				},
-			},
+			Config:  injection,
 		},
 	})
 	mgr.GetWebhookServer().Register("/validate-pod", &webhook.Admission{
 		Handler: &operator.PodValidator{
-			Standalone:    sidecars,
+			Config:        injection,
 			Client:        mgr.GetClient(),
 			Decoder:       decoder,
 			IstioRevision: install.IstioRevision,

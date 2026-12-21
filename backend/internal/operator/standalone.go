@@ -56,10 +56,8 @@ func (s *StandaloneInjection) inject(pod *corev1.Pod, service bool) error {
 			return fmt.Errorf("reserved volume %q", v.Name)
 		}
 	}
-	for _, c := range append(slices.Clone(pod.Spec.InitContainers), pod.Spec.Containers...) {
-		if reason := untrustedContainer(c, pod.Spec.SecurityContext); reason != "" {
-			return fmt.Errorf("container %q: %s", c.Name, reason)
-		}
+	if reason := validateRemaining(pod, 0); reason != "" {
+		return fmt.Errorf("unsafe workload: %s", reason)
 	}
 	delete(pod.Annotations, podAnnotationProxyConfig)
 	delete(pod.Annotations, "traffic.sidecar.istio.io/excludeOutboundPorts")
@@ -77,13 +75,13 @@ func (s *StandaloneInjection) inject(pod *corev1.Pod, service bool) error {
 
 func protectedVolume(name string) bool {
 	switch name {
-	case "kora-proof", "kora-bundle", "kora-sds", "kora-svid", "kora-envoy-config", "kora-envoy-admin", volumeIdentityProxy, volumeOPAConfig:
+	case "kora-proof", "kora-bundle", "kora-sds", "kora-svid", "kora-envoy-config", "kora-envoy-admin", "kora-envoy-mcp", volumeIdentityProxy, volumeOPAConfig:
 		return true
 	}
 	return false
 }
 
-func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext) string {
+func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext, allowWorkloadUID bool) string {
 	switch c.Name {
 	case "kora-capture-check", "workload-identity", "kora-envoy", "kora-envoy-config", containerIdentityProxy, containerOPA, "istio-proxy", "linkerd-proxy":
 		return "reserved sidecar name"
@@ -103,6 +101,9 @@ func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext) st
 	if uid == nil {
 		return "an explicit non-root UID is required"
 	}
+	if *uid == 100 && !allowWorkloadUID {
+		return "reserved application UID"
+	}
 	switch *uid {
 	case 0, 1200, 1350, 1351, 1370, opaRunAsUser:
 		return "reserved workload UID"
@@ -110,48 +111,90 @@ func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext) st
 	return ""
 }
 
-func (s *StandaloneInjection) validate(pod *corev1.Pod, ns *corev1.Namespace) string {
-	if !s.volumesMatch(pod.Spec.Volumes) {
-		return "unexpected workload credential volumes"
-	}
+func (s *StandaloneInjection) validate(pod *corev1.Pod, ns *corev1.Namespace, cfg InjectionConfig) string {
 	if competingCapture(pod, ns) {
 		return "competing mesh interception"
 	}
-	expected, mode := s.Agent, "agent"
-	if pod.Labels[podLabelMCPServer] != "" {
-		expected, mode = s.Service, "service"
-	}
-	if pod.Annotations[captureAnnotation] != mode || pod.Spec.HostNetwork || (pod.Spec.ShareProcessNamespace != nil && *pod.Spec.ShareProcessNamespace) {
+	if pod.Spec.HostNetwork || (pod.Spec.ShareProcessNamespace != nil && *pod.Spec.ShareProcessNamespace) {
 		return "invalid workload capture"
+	}
+	expected := s.Service
+	volumes := s.Volumes
+	mode := "service"
+	if pod.Labels[podLabelMCPServer] == "" {
+		if reason := agentAdmission(pod, ns); reason != "" {
+			return reason
+		}
+		mode = "agent"
+		m := PodMutator{Config: cfg}
+		id, opa := m.policyContainers(pod.DeepCopy())
+		expected = slices.Concat(s.Agent, []corev1.Container{id, opa})
+		volumes = slices.Concat(volumes, policyVolumes())
+	} else if !serviceAdmission(pod) {
+		return "invalid MCP workload"
+	}
+	if pod.Annotations[captureAnnotation] != mode {
+		return "invalid workload capture mode"
+	}
+	if !volumesMatch(pod.Spec.Volumes, volumes) {
+		return "unexpected workload credential volumes"
 	}
 	prefix := slices.Concat(s.Bootstrap, expected)
 	if len(pod.Spec.InitContainers) < len(prefix) {
 		return "missing workload initialization"
 	}
 	for i, want := range prefix {
-		got := pod.Spec.InitContainers[i]
-		if !matchesBootstrap(got, want) {
+		if !matchesBootstrap(pod.Spec.InitContainers[i], want) {
 			return "unexpected workload initialization"
 		}
 	}
-	return validateRemaining(pod, mode, len(prefix))
+	return validateRemaining(pod, len(prefix))
 }
-func validateRemaining(pod *corev1.Pod, mode string, n int) string {
+
+func agentAdmission(pod *corev1.Pod, ns *corev1.Namespace) string {
+	if pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
+		return "agent account token must not be mounted"
+	}
+	if pod.Annotations[podAnnotationTenantID] == "" || pod.Annotations[podAnnotationTenantID] != ns.Labels[nsLabelTenant] {
+		return "unexpected policy tenant"
+	}
+	if pod.Labels[podLabelRole] == podRoleSandbox {
+		if pod.Spec.ServiceAccountName != "sandbox" {
+			return "invalid sandbox account"
+		}
+	} else if pod.Spec.ServiceAccountName != "session-manager-pool" || pod.Labels["runkora.io/pool"] != "true" {
+		return "invalid pool account"
+	}
+	for _, v := range pod.Spec.Volumes {
+		if v.Projected == nil || v.Name == "kora-proof" {
+			continue
+		}
+		for _, src := range v.Projected.Sources {
+			if src.ServiceAccountToken != nil {
+				return "additional service account token"
+			}
+		}
+	}
+	return ""
+}
+
+func serviceAdmission(pod *corev1.Pod) bool {
+	return pod.Labels[podLabelSpiffeService] == pod.Labels[podLabelMCPServer] &&
+		pod.Spec.ServiceAccountName != "sandbox" && pod.Spec.ServiceAccountName != "session-manager-pool" &&
+		pod.Labels[podLabelRole] != podRoleSandbox && pod.Labels["runkora.io/pool"] == ""
+}
+
+func validateRemaining(pod *corev1.Pod, n int) string {
 	for _, c := range pod.Spec.Containers {
-		if reason := untrustedContainer(c, pod.Spec.SecurityContext); reason != "" {
+		allowUID := c.Name == "session-manager" && pod.Spec.ServiceAccountName == "session-manager-pool" || c.Name == "sandbox-exec" && pod.Spec.ServiceAccountName == "sandbox"
+		if reason := untrustedContainer(c, pod.Spec.SecurityContext, allowUID); reason != "" {
 			return reason
 		}
 	}
 	for _, c := range pod.Spec.InitContainers[n:] {
-		if mode == "agent" && (c.Name == containerIdentityProxy || c.Name == containerOPA) {
-			continue
-		}
-		if reason := untrustedContainer(c, pod.Spec.SecurityContext); reason != "" {
+		if reason := untrustedContainer(c, pod.Spec.SecurityContext, false); reason != "" {
 			return reason
 		}
-	}
-	if mode == "agent" && (!hasContainer(pod, containerIdentityProxy) || !hasContainer(pod, containerOPA)) {
-		return "missing policy or identity proxy"
 	}
 	return ""
 }
@@ -213,9 +256,36 @@ func matchesBootstrap(got, want corev1.Container) bool {
 	}
 	return got.Name == want.Name && got.Image == want.Image &&
 		slices.Equal(got.Command, want.Command) && slices.Equal(got.Args, want.Args) &&
-		got.SecurityContext != nil && want.SecurityContext != nil &&
-		got.SecurityContext.RunAsUser != nil && want.SecurityContext.RunAsUser != nil &&
-		*got.SecurityContext.RunAsUser == *want.SecurityContext.RunAsUser
+		want.SecurityContext != nil && want.SecurityContext.RunAsUser != nil &&
+		reflect.DeepEqual(got.SecurityContext, want.SecurityContext) && reflect.DeepEqual(got.RestartPolicy, want.RestartPolicy) &&
+		sameProbe(got.StartupProbe, want.StartupProbe) && sameProbe(got.LivenessProbe, want.LivenessProbe) && sameProbe(got.ReadinessProbe, want.ReadinessProbe)
+}
+
+func sameProbe(got, want *corev1.Probe) bool {
+	if got == nil || want == nil {
+		return got == want
+	}
+	return reflect.DeepEqual(probeDefaults(got), probeDefaults(want))
+}
+
+func probeDefaults(p *corev1.Probe) *corev1.Probe {
+	result := p.DeepCopy()
+	if result.TimeoutSeconds == 0 {
+		result.TimeoutSeconds = 1
+	}
+	if result.SuccessThreshold == 0 {
+		result.SuccessThreshold = 1
+	}
+	if result.PeriodSeconds == 0 {
+		result.PeriodSeconds = 10
+	}
+	if result.FailureThreshold == 0 {
+		result.FailureThreshold = 3
+	}
+	if result.HTTPGet != nil && result.HTTPGet.Scheme == "" {
+		result.HTTPGet.Scheme = corev1.URISchemeHTTP
+	}
+	return result
 }
 
 // Normalize only defaults the API server adds after mutation.
@@ -250,8 +320,8 @@ func sameMounts(got, want []corev1.VolumeMount) bool {
 	return true
 }
 
-func (s *StandaloneInjection) volumesMatch(volumes []corev1.Volume) bool {
-	for _, want := range s.Volumes {
+func volumesMatch(volumes, expected []corev1.Volume) bool {
+	for _, want := range expected {
 		i := slices.IndexFunc(volumes, func(v corev1.Volume) bool { return v.Name == want.Name })
 		if i < 0 {
 			return false
