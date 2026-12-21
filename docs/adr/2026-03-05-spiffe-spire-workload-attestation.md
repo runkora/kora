@@ -1,6 +1,7 @@
 # SPIFFE/SPIRE Workload Attestation
 
 **Status:** Accepted
+**Amended by:** [Workload identity](2026-12-21-standalone-workload-identity.md) for standalone deployments.
 **Date:** 2026-03-05
 **Deciders:** Engineering Team
 **Technical Story:** Defining how non-human workloads (agents and services) establish cryptographic identity in the kora platform, implementing the ATTESTED identity source specified in [unified-identity-model](2026-03-05-unified-identity-model.md).

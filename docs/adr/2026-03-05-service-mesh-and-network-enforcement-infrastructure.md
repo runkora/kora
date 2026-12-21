@@ -1,6 +1,7 @@
 # Service Mesh and Network Enforcement Infrastructure
 
 **Status:** Accepted
+**Amended by:** [Standalone Envoy](2026-12-21-standalone-envoy.md) for standalone deployments.
 **Date:** 2026-03-05
 **Deciders:** Engineering Team
 **Technical Story:** Resolves the open sidecar control plane question from [universal-gateway-policy-enforcement](2026-03-05-universal-gateway-policy-enforcement.md), selecting Istio as the service mesh control plane and Cilium as the CNI-level network enforcement layer, and documenting how the two work together to implement the universal enforcement model.
