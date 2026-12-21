@@ -2,6 +2,8 @@
 
 Local development runs kora in a k3d cluster on your machine ([kubernetes-only-local-development](../adr/2026-07-10-kubernetes-only-local-development.md)).
 
+For a disposable cluster without Istio or SPIRE, see [Test standalone workload enforcement](standalone-enforcement.md).
+
 ## Prerequisites
 
 - Go 1.27.5 or later

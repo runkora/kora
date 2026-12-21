@@ -4,6 +4,8 @@ runkora installs as two Helm charts. `kora-crds` installs the custom resources, 
 
 To try kora on a laptop first, run `make up` in [runkora/examples](https://github.com/runkora/examples).
 
+For a fresh cluster without Istio or SPIRE, see [Evaluate standalone enforcement](evaluate-standalone-enforcement.md). The instructions below use the default mesh profile.
+
 ## Before you begin
 
 Complete [Prepare your cluster](prepare-your-cluster.md) first.
