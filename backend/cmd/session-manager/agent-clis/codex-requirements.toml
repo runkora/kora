@@ -13,3 +13,9 @@ model_catalog_json = "/etc/codex/models.json"
 # implements (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
 [features]
 unified_exec = false
+# Auto-review (guardian) sends approvals to a reviewer model Codex names itself,
+# which the gateway refuses: the grant holds one model. A requirement holds
+# even if a later config layer turns the feature on.
+guardian_approval = false
+guardianv2 = false
+guardianv3 = false

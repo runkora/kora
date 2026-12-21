@@ -485,6 +485,10 @@ model = %q
 sandbox_mode = "danger-full-access"
 # Headless: no human can answer an approval, and the platform's gateways enforce policy.
 approval_policy = "never"
+# Auto-review ("guardian") would send each approval to a classifier model Codex
+# names itself (gpt-5.6-luna), which the gateway refuses: the grant holds one
+# model. "user" is the schema default, written so nothing can route it on.
+approvals_reviewer = "user"
 # The agent pod reaches only platform services
 # (docs/adr/2026-09-30-agent-pod-egress-lockdown.md): no update check, and no
 # hosted web search tool, as for Claude Code.
@@ -520,6 +524,14 @@ plugins = false
 # would execute on this pod instead of the sandbox.
 skill_mcp_dependency_install = false
 hooks = false
+# The guardian features send approvals to a reviewer model Codex names itself,
+# which the gateway refuses: the grant holds one model. The image's
+# requirements.toml pins the same values.
+guardian_approval = false
+guardianv2 = false
+guardianv3 = false
+# Memories run background extraction and consolidation model calls.
+memories = false
 %s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
