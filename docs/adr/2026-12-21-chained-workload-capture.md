@@ -56,6 +56,8 @@ The installer will check for configuration drift and report readiness. During re
 
 On fresh protected and unrelated pods, check literal address interception, name resolution, default denial, proxy failure, missing registration and removal. Verify the primary provider order after each change. Check both address families and refuse unsupported configurations. Repeat the checks for each supported provider and runtime before claiming compatibility.
 
+Cilium is a launch requirement. Qualify the primary CNI list, socket load balancing, service translation and NetworkPolicy enforcement together. Verify that a Cilium restart preserves capture. Do not change cluster-wide Cilium settings from the installer.
+
 ## Related Decisions
 
 *   [Service mesh and network enforcement](2026-03-05-service-mesh-and-network-enforcement-infrastructure.md)

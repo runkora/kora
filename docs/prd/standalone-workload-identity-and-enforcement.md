@@ -95,7 +95,7 @@ The primary CNI will continue to configure the pod network. A privileged `kora-c
 *   System services, tenant services, session managers, pool binding and run sandboxes.
 *   External ingress, internal service authentication, dynamic provider and tool routes, policy delivery and brokered egress.
 *   Local development, release packaging, offline installation, operator reconciliation, diagnostics and migration.
-*   Flannel on k3s for development. The proposed first production target is Amazon VPC CNI on EKS with dedicated workers.
+*   Flannel on k3s for development. Cilium compatibility on dedicated workers is required at launch.
 
 ### Out of Scope
 
@@ -103,7 +103,7 @@ Multiple installer modes, a separate RuntimeClass, customer-managed plugin binar
 
 ### Future Considerations
 
-Cilium is the next candidate for qualification. Each additional provider and runtime combination will need its own compatibility results.
+Each additional provider and runtime combination will need its own compatibility results.
 
 ## Requirements
 
