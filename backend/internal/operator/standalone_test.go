@@ -165,3 +165,22 @@ func TestStandaloneTenant(t *testing.T) {
 		t.Fatal("injection conflict")
 	}
 }
+
+func TestStandaloneMCPProbePorts(t *testing.T) {
+	for _, port := range []string{"15021", "15022", "15023"} {
+		server := &MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "tools", Namespace: "tenant"}}
+		server.Spec.Endpoint = "http://tools:" + port
+		m := testMutator()
+		m.Client = fake.NewClientBuilder().WithScheme(NewScheme()).WithObjects(server).Build()
+		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}}}
+		err := m.setMCPPort(t.Context(), pod, server.Namespace, server.Name)
+		got := pod.Annotations["runkora.io/mcp-port"]
+		if port == "15023" {
+			if err != nil || got != port {
+				t.Fatalf("allowed port %s: got %q, %v", port, got, err)
+			}
+		} else if err == nil || got != "" {
+			t.Errorf("reserved port %s: got %q, %v", port, got, err)
+		}
+	}
+}

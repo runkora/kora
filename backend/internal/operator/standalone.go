@@ -208,6 +208,10 @@ func (m *PodMutator) setMCPPort(ctx context.Context, pod *corev1.Pod, ns, name s
 	if err != nil {
 		return fmt.Errorf("resolve MCP port: %w", err)
 	}
+	// Redirecting the kubelet probes to Envoy would block sidecar startup.
+	if port == 15021 || port == 15022 {
+		return fmt.Errorf("MCP port %d is reserved for standalone readiness probes", port)
+	}
 	pod.Annotations["runkora.io/mcp-port"] = strconv.Itoa(int(port))
 	return nil
 }
