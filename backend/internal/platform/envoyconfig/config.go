@@ -162,7 +162,7 @@ func socket(ip string, port int) object {
 
 func pipe(path string) object { return object{"pipe": object{"path": path}} }
 
-func (b *builder) cluster(name string, address object, tls object, h2 bool) {
+func (b *builder) cluster(name string, address object, tls object, h2 bool) object {
 	cluster := object{"name": name, "type": "STATIC", "connect_timeout": "5s"}
 	if address == nil {
 		cluster["type"] = "ORIGINAL_DST"
@@ -193,6 +193,7 @@ func (b *builder) cluster(name string, address object, tls object, h2 bool) {
 		})}
 	}
 	b.clusters = append(b.clusters, cluster)
+	return cluster
 }
 
 func secret(name, file string) object {
@@ -248,11 +249,11 @@ func listener(name, ip string, port int, chains objects, filters ...string) obje
 	var f objects
 	for _, name := range filters {
 		parts := strings.Split(name, "_")
-		var typ string
+		var typ strings.Builder
 		for _, part := range parts {
-			typ += strings.ToUpper(part[:1]) + part[1:]
+			typ.WriteString(strings.ToUpper(part[:1]) + part[1:])
 		}
-		f = append(f, object{"name": "envoy.filters.listener." + name, "typed_config": typed("extensions.filters.listener."+name+".v3."+typ, object{})})
+		f = append(f, object{"name": "envoy.filters.listener." + name, "typed_config": typed("extensions.filters.listener."+name+".v3."+typ.String(), object{})})
 	}
 	if len(f) > 0 {
 		l["listener_filters"] = f

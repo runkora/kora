@@ -89,6 +89,8 @@ func realMain() error {
 	routeRepo := routes.NewPostgresRepository(pool)
 
 	bundleCfg := bundle.Config{
+		Standalone:         psc.Current.Bundle.Standalone,
+		TrustDomain:        psc.Current.Bundle.TrustDomain,
 		JWKSURL:            psc.Current.Bundle.JWKSURL,
 		Issuer:             psc.Current.Bundle.Issuer,
 		Audience:           psc.Current.Bundle.Audience,

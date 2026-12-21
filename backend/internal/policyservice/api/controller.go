@@ -74,11 +74,8 @@ func (c *Controller) GroupedBy() string { return "/policy" }
 // except bundle polling endpoints.
 //
 // GET /bundles/{tenant_id} — polled by per-tenant OPA sidecars in tenant namespaces.
-// GET /bundles/gateway     — polled by the OPA gateway pod in kora-system only;
-//
-//	an Istio AuthorizationPolicy (authorizationpolicy-policy-service.yaml) denies
-//	access from outside kora-system, since the gateway bundle contains all tenants'
-//	grants, roles, and routes.
+// GET /bundles/gateway     — restricted to the OPA gateway by the inbound proxy.
+// In standalone mode the handler also verifies the forwarded workload identity.
 func (c *Controller) Middleware() mw.MiddlewareHandler {
 	// The verified delegation bounds a delegated run's scope check by the person's access.
 	authChain := mw.MiddlewareChain(

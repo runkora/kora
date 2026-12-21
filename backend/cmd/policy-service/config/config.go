@@ -32,10 +32,11 @@ type Config struct {
 		GatewayBasePath string `yaml:"gatewayBasePath"`
 	} `yaml:"server"`
 
-	// Bundle holds cluster-specific values compiled into every OPA bundle.
-	// These are read by authz.rego via data.config.* so the Rego itself
-	// remains cluster-agnostic.
+	// Bundle configures OPA policy compilation and the bundle download endpoints.
 	Bundle struct {
+		// Standalone requires the OPA gateway identity from this trust domain.
+		Standalone  bool   `yaml:"standalone"`
+		TrustDomain string `yaml:"trustDomain"`
 		// JWKSURL is the URL of the identity service JWKS endpoint.
 		JWKSURL string `yaml:"jwksURL"`
 		// Issuer is the expected JWT issuer claim.
@@ -90,6 +91,8 @@ func (c *Config) FailClosedAfter() time.Duration {
 func (c *Config) Validate() error {
 	b := c.Bundle
 	switch {
+	case b.Standalone && b.TrustDomain == "":
+		return fmt.Errorf("bundle.trustDomain is required in standalone mode")
 	case b.RebuildIntervalSecs < 1:
 		return fmt.Errorf("bundle.rebuildIntervalSecs must be at least 1, got %d", b.RebuildIntervalSecs)
 	case b.RebuildTimeoutSecs < 1:

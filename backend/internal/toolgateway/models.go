@@ -30,6 +30,8 @@ type Server struct {
 	Transport                   string `json:"transport"`
 	ReintrospectIntervalSeconds int    `json:"reintrospect_interval_seconds"`
 	CallerIdentity              string `json:"caller_identity"`
+	// WorkloadID binds a tenant MCP workload to its exact SPIFFE URI.
+	WorkloadID string `json:"workload_id,omitempty"`
 	// AuthHeaders are static credential headers whose values are files in the
 	// mounted kora-mcp-server-secrets Secret.
 	AuthHeaders []AuthHeader `json:"auth_headers,omitempty"`

@@ -1,7 +1,5 @@
 package envoyconfig
 
-import "regexp"
-
 func (c Config) permitted(s service) bool {
 	if !c.agent() {
 		return true
@@ -25,7 +23,7 @@ func (b *builder) outbound() {
 			continue
 		}
 		id := s.id()
-		b.cluster(id, socket(s.host(b.SystemNamespace), s.port), b.upstream(s.component), s.component == opa)
+		b.cluster(id, socket(s.host(b.SystemNamespace)+".", s.port), b.upstream(s.component), s.component == opa)
 		routes := objects{through(id)}
 		if b.agent() {
 			switch s.component {
@@ -50,22 +48,21 @@ func (b *builder) outbound() {
 		filters = enforcement()
 		vhosts = append(vhosts, fallback("connect", connectRoute(broker)))
 	}
+	if b.Component == "tool-gateway" {
+		b.tenantMCP()
+	}
 	primary := chain(manager("outbound", vhosts, filters, false))
 	if b.Component != agents {
 		b.listeners = append(b.listeners, listener("outbound", loopback, 16001, objects{primary}))
 		return
 	}
-	// Session managers are addressed by PodIP. The caller is the trusted
-	// scheduler, and this route cannot be selected by a supplied Host header.
-	pattern := "spiffe://" + regexp.QuoteMeta(b.TrustDomain) + "/tenant/[^/]+/(agent|pool)/[^/]+"
-	b.cluster("session", nil, tlsContext(false, matcher(pattern)), false)
-	session := chain(manager("session", objects{fallback("session", through("session"))}, nil, false))
+	session := b.sessionChain()
 	session["filter_chain_match"] = object{"destination_port": 8090}
 	b.listeners = append(b.listeners, listener("outbound", loopback, 16001, objects{primary, session}, "original_dst"))
 }
 
 func (b *builder) credentials(issuer string) {
-	b.cluster("id-proxy", pipe("/run/kora/identity-proxy.sock"), nil, true)
+	b.cluster("id-proxy", pipe("/run/kora-proxy/identity-proxy.sock"), nil, true)
 	b.cluster("opa", socket(loopback, 9191), nil, true)
 	// CNI permits this listener only for the identity-proxy UID.
 	r := fallback("issuer", route(object{"path": exchange}, issuer), route(object{"prefix": delegation}, issuer))

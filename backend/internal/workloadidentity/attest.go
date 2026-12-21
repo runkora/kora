@@ -2,6 +2,7 @@
 package workloadidentity
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
@@ -218,12 +220,37 @@ func (a attestor) tenantID(ctx context.Context, p *v1.Pod, t meta.Object) (spiff
 		return id("pool", p.Name)
 	case boundTo(p, l[agentLabel], t):
 		return id("agent", l[agentLabel])
-	case l[serviceLabel] != "" && (account == l[serviceLabel] || account == "kora-"+l[serviceLabel]) && a.deployment(ctx, p, account):
+	case l[serviceLabel] != "" && a.mcpDeployment(ctx, p, l[serviceLabel]):
 		return id("service", l[serviceLabel])
 	case l[roleLabel] == sandbox && account == sandbox && a.validParent(ctx, p, t):
 		return id("agent", l["runkora.io/agent-slug"], sandbox, l["runkora.io/run-id"])
 	}
 	return spiffeid.ID{}, errDenied
+}
+
+// The registered selector, not a naming convention, binds a tenant service
+// to its Deployment. Require the live controller templates to match as well.
+func (a attestor) mcpDeployment(ctx context.Context, p *v1.Pod, name string) bool {
+	account := p.Spec.ServiceAccountName
+	if account == sandbox || account == poolName || p.Labels["runkora.io/mcp-server"] != name {
+		return false
+	}
+	srv := &unstructured.Unstructured{}
+	srv.SetGroupVersionKind(schema.GroupVersionKind{Group: "runkora.io", Version: "v1alpha1", Kind: "MCPServer"})
+	if a.api.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: name}, srv) != nil || srv.GetDeletionTimestamp() != nil {
+		return false
+	}
+	match, _, err := unstructured.NestedStringMap(srv.Object, "spec", "workload", "selector")
+	if err != nil || len(match) == 0 {
+		return false
+	}
+	selector := labels.SelectorFromSet(match)
+	matches := func(template v1.PodTemplateSpec) bool {
+		return selector.Matches(labels.Set(template.Labels)) && cmp.Or(template.Spec.ServiceAccountName, "default") == account
+	}
+	rs := &appsv1.ReplicaSet{}
+	dep := &appsv1.Deployment{}
+	return selector.Matches(labels.Set(p.Labels)) && a.controller(ctx, p, "ReplicaSet", rs) && matches(rs.Spec.Template) && a.controller(ctx, rs, "Deployment", dep) && matches(dep.Spec.Template)
 }
 
 func boundTo(p *v1.Pod, slug string, t meta.Object) bool {

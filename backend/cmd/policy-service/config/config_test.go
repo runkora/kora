@@ -24,3 +24,16 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestStandaloneRequiresTrustDomain(t *testing.T) {
+	var cfg Config
+	cfg.Bundle.RebuildIntervalSecs, cfg.Bundle.RebuildTimeoutSecs, cfg.Bundle.FailClosedAfterSecs = 5, 30, 300
+	cfg.Bundle.Standalone = true
+	if cfg.Validate() == nil {
+		t.Fatal("accepted standalone mode without a trust domain")
+	}
+	cfg.Bundle.TrustDomain = "workloads.example"
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

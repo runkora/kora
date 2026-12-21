@@ -158,3 +158,52 @@ func TestServeHTTP_MissDoesNotKick(t *testing.T) {
 		t.Errorf("status = %d, kicks = %d, want 404 and no kick", rec.Code, len(s.kick))
 	}
 }
+
+func TestStandaloneGatewayBundleAuthorization(t *testing.T) {
+	s := newAuthServer(t, authRegistry)
+	s.compiler.cfg.Standalone = true
+	s.compiler.cfg.TrustDomain = "runkora.test"
+	cached, err := s.compiler.CompileGateway([]string{"a"}, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := uri("/system/opa-gateway")
+	agent := uri("/tenant/kora-tenant-a/agent/x")
+	current := `"` + cached.Revision + `"`
+	for _, tc := range []struct {
+		name        string
+		headers     []string
+		ifNoneMatch string
+		want        int
+	}{
+		{"gateway", []string{gateway}, "", http.StatusOK},
+		{"gateway current", []string{gateway}, current, http.StatusNotModified},
+		{"missing on loopback", nil, "", http.StatusForbidden},
+		{"malformed", []string{"garbage"}, "", http.StatusForbidden},
+		{"other trust domain", []string{"URI=spiffe://other.test/system/opa-gateway"}, "", http.StatusForbidden},
+		{"other component", []string{uri("/system/ingress-gateway")}, "", http.StatusForbidden},
+		{"extra suffix", []string{uri("/system/opa-gateway/extra")}, "", http.StatusForbidden},
+		{"agent", []string{agent}, "", http.StatusForbidden},
+		{"pool", []string{uri("/tenant/kora-tenant-a/pool/p")}, current, http.StatusForbidden},
+		{"tenant service", []string{uri("/tenant/kora-tenant-a/service/opa-gateway")}, "*", http.StatusForbidden},
+		{"untrusted earlier element", []string{gateway + "," + agent}, "", http.StatusForbidden},
+		{"multiple headers", []string{gateway, agent}, "", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/policy/bundles/gateway", nil)
+			r.RemoteAddr = "127.0.0.1:1234"
+			for _, v := range tc.headers {
+				r.Header.Add("X-Forwarded-Client-Cert", v)
+			}
+			r.Header.Set("If-None-Match", tc.ifNoneMatch)
+			w := httptest.NewRecorder()
+			s.ServeGatewayHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status = %d, want %d", w.Code, tc.want)
+			}
+			if tc.want == http.StatusForbidden && (w.Header().Get("ETag") != "" || w.Header().Get("Content-Type") == "application/vnd.openpolicyagent.bundle") {
+				t.Fatal("denied response disclosed the gateway bundle or revision")
+			}
+		})
+	}
+}

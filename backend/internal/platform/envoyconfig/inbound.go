@@ -66,14 +66,20 @@ func (b *builder) application(port int) objects {
 	if port == b.ConnectPort && b.Component == egress {
 		routes = objects{connectRoute(target)}
 	}
-	inbound := chain(manager(target, objects{fallback(target, routes...)}, b.restrictions(), true))
+	restrictions := b.restrictions()
+	h := manager(target, objects{fallback(target, routes...)}, restrictions, true)
+	if len(restrictions) != 0 {
+		// Check the raw path in RBAC before normalization can hide escapes.
+		h["typed_config"].(object)["normalize_path"] = false
+	}
+	inbound := chain(h)
 	inbound["filter_chain_match"] = object{"destination_port": port, "transport_protocol": "tls"}
 	inbound["transport_socket"] = tlsContext(true, b.peers()...)
 	return objects{inbound, health}
 }
 
 // Each rule denies a path to all identities except its explicit callers.
-// The matcher uses the authenticated principal from TLS and the normalized URL.
+// The matcher uses the authenticated principal from TLS and the request path.
 func (c Config) restrictions() objects {
 	policies := object{}
 	deny := func(key, path string, allow ...string) {
@@ -108,6 +114,13 @@ func (c Config) restrictions() objects {
 	case "kora-events":
 		deny("event-stream", "/internal/.*", agents, "kora-triggers")
 	case "skills-service":
+		policies["run"] = object{
+			"principals": objects{{"any": true}},
+			"permissions": objects{{"and_rules": object{"rules": objects{
+				{"url_path": object{"path": matcher(run)}},
+				{"not_rule": object{"url_path": object{"path": matcher("/run/[^/]+/internal/v1/blobs")}}},
+			}}}},
+		}
 		deny("skills", "/internal/v1/.*", agents)
 		policies["skills"].(object)["permissions"] = objects{{"and_rules": object{"rules": objects{
 			{"url_path": object{"path": matcher("/internal/v1/.*")}},
@@ -121,6 +134,11 @@ func (c Config) restrictions() objects {
 	}
 	if len(policies) == 0 {
 		return nil
+	}
+	// Reject escapes, backslashes and dot segments before service dispatch.
+	policies["encoded"] = object{
+		"principals":  objects{{"any": true}},
+		"permissions": objects{{"url_path": object{"path": matcher(`/.*[%\\].*|/(.*/)?[.]{1,2}(/.*)?`)}}},
 	}
 	return objects{filter("rbac", "RBAC", object{"rules": object{"action": "DENY", "policies": policies}})}
 }
