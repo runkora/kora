@@ -184,6 +184,7 @@ RUN claude --version && opencode --version
 COPY --from=codex /out/codex /usr/local/bin/codex
 COPY --from=codex /out/models.json /etc/codex/models.json
 COPY cmd/session-manager/agent-clis/codex-requirements.toml /etc/codex/requirements.toml
+COPY cmd/session-manager/agent-clis/codex-subagent-role.toml /etc/codex/subagent-role.toml
 RUN codex --version
 
 COPY --from=codex-acp /codex-acp /usr/local/bin/codex-acp

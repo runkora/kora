@@ -24,9 +24,13 @@ const acpEOFMethod = "_runner/eof"
 // SDK answers its id with an error from the runner's handler.
 const acpOversizedMethod = "_runner/oversized"
 
-// acpSubagentMethod carries a subagent_update, which acp-go-sdk 0.13.5 cannot
-// decode, to the runner's handler in order with the other updates.
+// acpSubagentMethod carries a subagent_update, which the SDK has no type for,
+// to the runner's handler in order with the other updates.
 const acpSubagentMethod = "_runner/subagent"
+
+// acpSessionMessageMethod carries a session_message, the task codex-acp sends a
+// subagent, to the runner's handler in order with the other updates.
+const acpSessionMessageMethod = "_runner/session_message"
 
 // acpInternalErrorCode is JSON-RPC's internal error, for responses the runner
 // makes up in place of ones it could not read.
@@ -115,7 +119,10 @@ func (f *acpLineFilter) readLine() (line, head []byte, err error) {
 func (f *acpLineFilter) filter(line, head []byte) []byte {
 	if head == nil && len(line) < f.pass {
 		if bytes.Contains(line, []byte(`"subagent_update"`)) {
-			return acpSubagentLine(line)
+			return acpRenameUpdate(line, "subagent_update", acpSubagentMethod)
+		}
+		if bytes.Contains(line, []byte(`"session_message"`)) {
+			return acpRenameUpdate(line, "session_message", acpSessionMessageMethod)
 		}
 		return line
 	}
@@ -135,9 +142,9 @@ func (f *acpLineFilter) filter(line, head []byte) []byte {
 	return acpDroppedLine(head)
 }
 
-// acpSubagentLine renames a session/update carrying a subagent_update to
-// acpSubagentMethod, and returns any other line unchanged.
-func acpSubagentLine(line []byte) []byte {
+// acpRenameUpdate renames a session/update whose sessionUpdate is kind to
+// method, and returns any other line unchanged.
+func acpRenameUpdate(line []byte, kind, method string) []byte {
 	var msg struct {
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
@@ -148,10 +155,10 @@ func acpSubagentLine(line []byte) []byte {
 		} `json:"update"`
 	}
 	if json.Unmarshal(line, &msg) != nil || msg.Method != "session/update" ||
-		json.Unmarshal(msg.Params, &p) != nil || p.Update.SessionUpdate != "subagent_update" {
+		json.Unmarshal(msg.Params, &p) != nil || p.Update.SessionUpdate != kind {
 		return line
 	}
-	b, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": acpSubagentMethod, "params": msg.Params})
+	b, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method, "params": msg.Params})
 	if err != nil {
 		return line
 	}

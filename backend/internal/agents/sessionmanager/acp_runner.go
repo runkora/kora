@@ -402,6 +402,9 @@ func (r *acpRunner) handle(ctx context.Context, method string, params json.RawMe
 	case acpSubagentMethod:
 		r.onSubagent(params)
 		return nil, nil
+	case acpSessionMessageMethod:
+		r.onSessionMessage(params)
+		return nil, nil
 	}
 	if strings.HasPrefix(method, "_") {
 		r.onAdapterMessage(acpAdapterMessage{Method: method, Params: params})
@@ -435,15 +438,47 @@ func (r *acpRunner) onUpdate(params json.RawMessage) {
 func (r *acpRunner) onSubagent(params json.RawMessage) {
 	var n struct {
 		Update struct {
-			SessionID   string `json:"sessionId"`
-			Description string `json:"description"`
+			SessionID string `json:"sessionId"`
 		} `json:"update"`
 	}
 	if json.Unmarshal(params, &n) != nil || n.Update.SessionID == "" {
 		return
 	}
-	view, result := codexSubagentView(n.Update.SessionID, n.Update.Description)
-	r.tr.subagent(n.Update.SessionID, view, result)
+	r.tr.subagent(n.Update.SessionID, codexSubagentView)
+}
+
+// onSessionMessage records the task of a spawn: the root's outgoing
+// session_message to a child. The child's view of the same message, the link-back
+// and messages between other sessions are ignored.
+func (r *acpRunner) onSessionMessage(params json.RawMessage) {
+	var n struct {
+		SessionID string `json:"sessionId"`
+		Update    struct {
+			Sender    string `json:"senderSessionId"`
+			Recipient string `json:"recipientSessionId"`
+			Content   []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(params, &n) != nil {
+		return
+	}
+	root := r.tr.rootSession()
+	if root == "" || n.SessionID != root || n.Update.Sender != root || !strings.Contains(n.Update.Recipient, ":subagent:") {
+		return
+	}
+	var parts []string
+	for _, c := range n.Update.Content {
+		if c.Type == "text" {
+			parts = append(parts, c.Text)
+		}
+	}
+	if len(parts) == 0 {
+		return
+	}
+	r.tr.spawnPrompt(n.Update.Recipient, strings.Join(parts, "\n"))
 }
 
 func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
@@ -513,6 +548,7 @@ func (r *acpRunner) exit() {
 	r.inFlight, r.ending, r.queue, r.gone = false, false, nil, true
 	r.mu.Unlock()
 	r.cancelPending()
+	r.tr.endSpawns()
 	r.out.close()
 }
 

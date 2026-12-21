@@ -367,6 +367,10 @@ func TestCodexReplay_MatchesExpected(t *testing.T) {
 	}
 }
 
+// The fixture is the 2.6.0 capture edited to the 2.13.0 shape from the adapter
+// source (SubagentMessages.ts at 71ac83e8), not a new capture: subagent_update
+// carries no description, and the task is the outgoing session_message that follows.
+//
 // A subagent recorded from codex-acp: the child session's command nests under a
 // subagent item keyed by the child session id, the child's own text stays out
 // of the reply, and the wait call reports the subagent's answer.
@@ -392,10 +396,17 @@ func TestCodexReplay_SubagentCallsNest(t *testing.T) {
 			results[r.ToolUseID] = r
 		}
 	}
-	if spawn == nil || spawn.Name != "spawnAgent" || !strings.Contains(string(spawn.Input), "echo from-subagent") ||
+	if spawn == nil || spawn.Name != "spawnAgent" ||
+		!strings.Contains(string(spawn.Input), `"prompt":"Run the shell command `+"`echo from-subagent-$((6*7))`"+` in `+"`/w`"+` and report only its exact stdout output."`) ||
+		strings.Contains(string(spawn.Input), "role") ||
 		!strings.Contains(string(spawn.Input), `"receiver_thread_ids":["01a1c0b0-fd42-7102-b301-04ecf87167f4"]`) ||
 		results[child].Content != "Started subagent thread 01a1c0b0-fd42-7102-b301-04ecf87167f4" {
 		t.Fatalf("subagent item = %+v, result %+v", spawn, results[child])
+	}
+	if iu, ic := slices.IndexFunc(evs, func(e Event) bool { return e.Type == EventTypeToolUse }), slices.IndexFunc(evs, func(e Event) bool {
+		return e.Type == EventTypeToolUse && payloadOf[ToolUsePayload](t, e).ParentToolUseID == child
+	}); iu < 0 || ic < 0 || payloadOf[ToolUsePayload](t, evs[iu]).ID != child {
+		t.Errorf("spawn does not precede the child's call: %d, %d", iu, ic)
 	}
 	if childUse == nil || childUse.Name != "commandExecution" || results[childUse.ID].Content != "from-subagent-42\n" || results[childUse.ID].ParentToolUseID != child {
 		t.Fatalf("child call = %+v, result %+v", childUse, results)
@@ -419,7 +430,7 @@ func TestACPEvents_ChildCallKeepsTheReplyTogether(t *testing.T) {
 	const child = "sess-1:subagent:thr-1"
 	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
 		a.text("Half ")
-		a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{"sessionUpdate": "subagent_update", "sessionId": child, "description": "d"}})
+		a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{"sessionUpdate": "subagent_update", "sessionId": child}})
 		a.text("more")
 		a.notify("session/update", map[string]any{"sessionId": child, "update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "c1", "kind": "execute", "title": "x", "status": "in_progress", "rawInput": map[string]string{"command": "x"}}})
 		a.text(" done")
@@ -462,7 +473,7 @@ func TestACPRunner_ChildLearnedInLoadStillNests(t *testing.T) {
 	a.caps = map[string]any{"loadSession": true}
 	const child = "sess-1:subagent:thr-1"
 	a.onRequest["session/load"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
-		a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{"sessionUpdate": "subagent_update", "sessionId": child, "description": "d"}})
+		a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{"sessionUpdate": "subagent_update", "sessionId": child}})
 		a.respond(id, map[string]any{})
 	}
 	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
