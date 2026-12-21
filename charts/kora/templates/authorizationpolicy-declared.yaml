@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 {{- /*
 The declared-item endpoints apply declarative resources without a caller
@@ -34,5 +35,6 @@ spec:
         - source:
             notPrincipals:
               - "{{ include "kora.trustDomain" $ }}/system/operator"
+{{- end }}
 {{- end }}
 {{- end }}

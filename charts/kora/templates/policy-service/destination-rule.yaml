@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 apiVersion: networking.istio.io/v1beta1
 kind: DestinationRule
@@ -14,4 +15,5 @@ spec:
       mode: ISTIO_MUTUAL
       subjectAltNames:
         - "spiffe://{{ include "kora.trustDomain" . }}/system/policy-service"
+{{- end }}
 {{- end }}

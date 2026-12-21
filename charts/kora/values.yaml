@@ -1292,3 +1292,43 @@ opaGateway:
   priorityClassName: ""
   podAnnotations: {}
   podLabels: {}
+
+# Standalone enforcement. Set gateway.create=false to disable the bundled Istio gateway.
+# Provision kora-workload-issuer and kora-workload-bundle in the system namespace.
+standalone:
+  enabled: false
+  identity:
+    image:
+      repository: kora-workload-identity
+      tag: ""
+      digest: ""
+  renderer:
+    image:
+      repository: kora-envoy-config
+      tag: ""
+      digest: ""
+  envoy:
+    image:
+      registry: docker.io
+      repository: envoyproxy/envoy
+      tag: v1.36.4
+      digest: sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566
+  capture:
+    namespace: kora-cni
+    image:
+      repository: kora-cni
+      tag: ""
+      digest: ""
+    nodeSelector: {}
+    tolerations: []
+    binDir: /opt/cni/bin
+    confDir: /etc/cni/net.d
+    conflist: 05-cilium.conflist
+    ciliumNamespace: kube-system
+    dnsIP: ""
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        memory: 128Mi

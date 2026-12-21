@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 # EnvoyFilter: wire Envoy ext_authz to the OPA Envoy plugin sidecar on agent pods.
 #
 # Layer 1 coarse-grained enforcement: "Can this principal call this route at all?"
@@ -96,3 +97,4 @@ spec:
                           address: 127.0.0.1
                           port_value: 9191
           http2_protocol_options: {}
+{{- end }}

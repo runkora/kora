@@ -48,6 +48,10 @@ spec:
             optional: true
         {{- include "kora.redisCAVolume" . | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "egressGateway") | nindent 8 }}
+      {{- if .Values.standalone.enabled }}
+      initContainers:
+        {{- include "kora.standalone.init" . | nindent 8 }}
+      {{- end }}
       containers:
         - name: kora-egress-gateway
           image: {{ include "kora.image" (dict "root" $ "name" "egressGateway") | quote }}

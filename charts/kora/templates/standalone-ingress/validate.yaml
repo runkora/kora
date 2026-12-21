@@ -1,0 +1,10 @@
+{{- if .Values.standalone.enabled }}
+{{- if not .Values.networkPolicy.enabled }}
+{{- fail "standalone workloads require NetworkPolicy" }}
+{{- end }}
+{{- $auth := .Values.triggers.authorizationPolicy }}
+{{- $expected := list "frontend" "ingress-gateway" "kora-mcp" }}
+{{- if or (not $auth.enabled) (not (deepEqual (sortAlpha $auth.systemPrincipals) (sortAlpha $expected))) $auth.meshPrincipals $auth.metricsScraperPrincipals $auth.metricsScraperIPBlocks }}
+{{- fail "standalone triggers require the default system callers and no external metrics scrapers" }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,143 @@
+{{- define "kora.capture.check" -}}
+{{- $img := .Values.standalone.capture.image }}
+- name: kora-capture-check
+  image: {{ include "kora.imageRef" (dict "root" . "image" $img) | quote }}
+  imagePullPolicy: {{ $img.pullPolicy | default .Values.global.imagePullPolicy | default "IfNotPresent" }}
+  args: ["check"]
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1370
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+{{- end }}
+{{- if (.Values.standalone | default dict).enabled }}
+{{- $c := .Values.standalone.capture }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $c.namespace }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kora-cni
+  namespace: {{ $c.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kora-cni
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kora-cni
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kora-cni
+subjects:
+  - kind: ServiceAccount
+    name: kora-cni
+    namespace: {{ $c.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kora-cni-provider
+  namespace: {{ $c.ciliumNamespace | default "kube-system" }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["cilium-config"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kora-cni-provider
+  namespace: {{ $c.ciliumNamespace | default "kube-system" }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kora-cni-provider
+subjects:
+  - kind: ServiceAccount
+    name: kora-cni
+    namespace: {{ $c.namespace }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kora-cni
+  namespace: {{ $c.namespace }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kora-cni
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kora-cni
+        sidecar.istio.io/inject: "false"
+    spec:
+      serviceAccountName: kora-cni
+      dnsPolicy: ClusterFirst
+      {{- include "kora.imagePullSecrets" . | nindent 6 }}
+      nodeSelector:
+        {{- mustMergeOverwrite (deepCopy $c.nodeSelector) (dict "kubernetes.io/os" "linux") | toYaml | nindent 8 }}
+      {{- with $c.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: installer
+          image: {{ include "kora.imageRef" (dict "root" . "image" $c.image) | quote }}
+          imagePullPolicy: {{ $c.image.pullPolicy | default .Values.global.imagePullPolicy | default "IfNotPresent" }}
+          args: ["install"]
+          env:
+            - name: CONFLIST
+              value: {{ required "set the provider .conflist filename" $c.conflist | quote }}
+            - name: CILIUM_NAMESPACE
+              value: {{ $c.ciliumNamespace | default "kube-system" | quote }}
+            - name: DNS_IP
+              value: {{ $c.dnsIP | default "" | quote }}
+          securityContext:
+            privileged: true
+            readOnlyRootFilesystem: true
+            runAsUser: 0
+          readinessProbe:
+            exec:
+              command: ["/kora-cni", "ready"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            - name: bin
+              mountPath: /host/bin
+            - name: conf
+              mountPath: /host/conf
+      volumes:
+        - name: bin
+          hostPath:
+            path: {{ $c.binDir | quote }}
+            type: Directory
+        - name: conf
+          hostPath:
+            path: {{ $c.confDir | quote }}
+            type: Directory
+{{- end }}

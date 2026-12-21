@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 # Istio Sidecars that keep tenant namespace Services out of the system
 # namespace's proxies. Each agent adds Services, and an unscoped proxy holds
 # them all. See docs/adr/2026-09-30-agent-pod-egress-lockdown.md, Amendment 1.
@@ -76,4 +77,5 @@ spec:
     mode: REGISTRY_ONLY
   egress:
     - hosts: {{ concat (list "./slack.com" (printf "%s/*" .Values.istio.namespace) "kube-system/kube-dns.kube-system.svc.cluster.local") $collector | toJson }}
+{{- end }}
 {{- end }}

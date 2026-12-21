@@ -1,6 +1,6 @@
 {{- if .Values.slackMcp.enabled }}
 {{- $ns := include "kora.systemNamespace" . }}
-{{- if .Values.platform.spiffe.enabled }}
+{{- if and (not .Values.standalone.enabled) .Values.platform.spiffe.enabled }}
 # Client mTLS for callers of the Slack MCP server, as every in-mesh kora service has.
 apiVersion: networking.istio.io/v1beta1
 kind: DestinationRule
@@ -89,6 +89,7 @@ spec:
           protocol: TCP
 {{- end }}
 ---
+{{- if not .Values.standalone.enabled }}
 # The server calls the Slack Web API. Its Sidecar admits no other external host.
 apiVersion: networking.istio.io/v1beta1
 kind: ServiceEntry
@@ -107,4 +108,5 @@ spec:
     - number: 443
       name: tls-443
       protocol: TLS
+{{- end }}
 {{- end }}

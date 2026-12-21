@@ -20,7 +20,9 @@ spec:
       annotations:
         {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
         # Postgres is external to the mesh; bypass Envoy interception.
+        {{- if not .Values.standalone.enabled }}
         traffic.sidecar.istio.io/excludeOutboundPorts: "5432"
+        {{- end }}
         checksum/config: {{ include (print $.Template.BasePath "/policy-service/config.yaml") . | sha256sum }}
         {{- include "kora.podAnnotations" (dict "root" $ "name" "policyService") | nindent 8 }}
     spec:
@@ -42,6 +44,10 @@ spec:
             optional: true
         {{- include "kora.redisCAVolume" . | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "policyService") | nindent 8 }}
+      {{- if .Values.standalone.enabled }}
+      initContainers:
+        {{- include "kora.standalone.init" . | nindent 8 }}
+      {{- end }}
       containers:
         - name: kora-policy-service
           image: {{ include "kora.image" (dict "root" $ "name" "policyService") | quote }}

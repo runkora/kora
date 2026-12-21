@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 {{- /*
 Refuses run-prefixed paths other than the blob route, which session-manager
@@ -23,4 +24,5 @@ spec:
             ports: ["8098"]
             paths: ["/run/*"]
             notPaths: ["/run/{*}/internal/v1/blobs"]
+{{- end }}
 {{- end }}

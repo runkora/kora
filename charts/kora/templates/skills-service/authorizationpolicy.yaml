@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 # The internal bundle routes answer for any tenant. Only kora-agents may call
 # them. Istio adds the spiffe:// prefix to principals. The blob route is left
@@ -25,4 +26,5 @@ spec:
         - source:
             notPrincipals:
               - "{{ include "kora.trustDomain" . }}/system/kora-agents"
+{{- end }}
 {{- end }}

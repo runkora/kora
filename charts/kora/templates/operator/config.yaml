@@ -19,6 +19,12 @@ cmd/operator:
   operator:
     leaderElection: {{ .Values.operator.leaderElection }}
   install:
+    standalone: {{ .Values.standalone.enabled }}
+    {{- if .Values.standalone.enabled }}
+    captureNamespace: {{ .Values.standalone.capture.namespace | quote }}
+    envoyImage: {{ include "kora.imageRef" (dict "root" $ "image" .Values.standalone.envoy.image) | quote }}
+    standaloneInjection: {{ include "kora.standalone.injection" . | quote }}
+    {{- end }}
     trustDomain: {{ include "kora.trustDomain" . | toJson }}
     systemNamespace: {{ include "kora.systemNamespace" . | toJson }}
     istioNamespace: {{ .Values.istio.namespace | toJson }}

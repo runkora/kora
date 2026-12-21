@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 # EnvoyFilter: HTTP CONNECT proxy-chaining for the egress gateway.
 #
 # Architecture:
@@ -190,4 +191,5 @@ spec:
             # so net/http sees r.Method == "CONNECT" and ConnectHandler runs.
             upgrade_configs:
               - upgrade_type: CONNECT
+{{- end }}
 {{- end }}

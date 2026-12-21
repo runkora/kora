@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 {{- /*
 The services strip a /run/{run_id} prefix before routing, so a path rule
@@ -27,5 +28,6 @@ spec:
         - source:
             notPrincipals:
               - "{{ include "kora.trustDomain" $ }}/system/kora-mcp"
+{{- end }}
 {{- end }}
 {{- end }}

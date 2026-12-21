@@ -1,3 +1,4 @@
+{{- define "kora.api.routes" -}}
 # Unified backend API VirtualService.
 #
 # api.<domain> is the single external host for ALL backend/data-plane services
@@ -220,3 +221,7 @@ spec:
             host: kora-inference-gateway.{{ include "kora.systemNamespace" . }}.svc.cluster.local
             port:
               number: 80
+{{- end -}}
+{{- if not (.Values.standalone | default dict).enabled }}
+{{ include "kora.api.routes" . }}
+{{- end }}

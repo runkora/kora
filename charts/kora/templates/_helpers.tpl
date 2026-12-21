@@ -257,6 +257,10 @@ details to third parties. An optional drainSecs keeps the sidecar serving that
 long after SIGTERM so in-flight streams finish. Takes (dict "root" $ "drainSecs" <int>).
 */}}
 {{- define "kora.spireProxyAnnotations" -}}
+{{- if .root.Values.standalone.enabled }}
+runkora.io/capture: service
+sidecar.istio.io/inject: "false"
+{{- else }}
 proxy.istio.io/config: |
   holdApplicationUntilProxyStarts: true
   proxyMetadata:
@@ -269,6 +273,7 @@ proxy.istio.io/config: |
   terminationDrainDuration: {{ . }}s
   {{- end }}
 {{- end }}
+{{- end }}
 
 {{/*
 The SPIRE volume. Named workload-socket to shadow Istio's
@@ -276,16 +281,23 @@ own emptyDir of that name; the injector keeps the pod's definition, so the
 CSI socket lands at the path the proxy checks for an external SDS socket.
 */}}
 {{- define "kora.spireVolumes" -}}
+{{- if .Values.standalone.enabled }}
+{{ include "kora.workloadIdentity.volumes" . }}
+{{ include "kora.envoy.volumes" . }}
+{{- else }}
 - name: workload-socket
   csi:
     driver: csi.spiffe.io
     readOnly: true
 {{- end }}
+{{- end }}
 
 {{- define "kora.spireVolumeMount" -}}
+{{- if not .Values.standalone.enabled }}
 - name: workload-socket
   mountPath: /run/secrets/workload-spiffe-uds
   readOnly: true
+{{- end }}
 {{- end }}
 
 {{/*
@@ -870,7 +882,7 @@ Where the Istio ingress gateway pods run and how to select them: kora's own
 (gateway.create) in the system namespace, or an existing one per gateway.byo.
 */}}
 {{- define "kora.gatewayWorkloadNamespace" -}}
-{{- if .Values.gateway.create -}}
+{{- if or .Values.gateway.create .Values.standalone.enabled -}}
 {{ include "kora.systemNamespace" . }}
 {{- else -}}
 {{ .Values.gateway.byo.namespace | default .Values.istio.namespace }}
@@ -878,7 +890,7 @@ Where the Istio ingress gateway pods run and how to select them: kora's own
 {{- end }}
 
 {{- define "kora.gatewayWorkloadSelector" -}}
-{{- if .Values.gateway.create -}}
+{{- if or .Values.gateway.create .Values.standalone.enabled -}}
 app: {{ .Values.ingressGateway.name }}
 {{- else -}}
 {{ toYaml .Values.gateway.byo.selector }}

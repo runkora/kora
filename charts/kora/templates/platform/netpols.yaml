@@ -73,8 +73,10 @@ spec:
         - port: 8097
         - port: 8098
         - port: 8099
+        {{- if not $.Values.standalone.enabled }}
         - port: 15006
         - port: 15008
+        {{- end }}
         - port: 15090
   egress:
     - to:
@@ -93,8 +95,10 @@ spec:
         - port: 8097
         - port: 8098
         - port: 8099
+        {{- if not $.Values.standalone.enabled }}
         - port: 15006
         - port: 15008
+        {{- end }}
 ---
 # mTLS traffic from tenant namespaces, one rule per destination: identity-proxy
 # exchanging tokens with identity on 8080, session-manager pushing events to
@@ -278,7 +282,15 @@ metadata:
   labels:
     {{- include "kora.labels" $ | nindent 4 }}
 spec:
+  {{- if $.Values.standalone.enabled }}
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values: [kora-triggers]
+  {{- else }}
   podSelector: {}
+  {{- end }}
   policyTypes:
     - Ingress
   ingress:
@@ -344,6 +356,7 @@ spec:
       ports:
         - port: 8090
           protocol: TCP
+{{- if not $.Values.standalone.enabled }}
 ---
 # xDS: every Envoy sidecar's config feed.
 apiVersion: networking.k8s.io/v1
@@ -364,6 +377,7 @@ spec:
               kubernetes.io/metadata.name: {{ $.Values.istio.namespace }}
       ports:
         - port: 15012
+{{- end }}
 ---
 # The API server is host-networked and cannot be selected by pod/namespace
 # selector, hence the open ipBlock.
@@ -543,11 +557,13 @@ spec:
         # kora-events: the event read API and stream.
         - port: 8099
           protocol: TCP
+        {{- if not $.Values.standalone.enabled }}
         - port: 15006
           protocol: TCP
         - port: 15008
           protocol: TCP
-{{- if $.Values.gateway.create }}
+        {{- end }}
+{{- if or $.Values.gateway.create $.Values.standalone.enabled }}
 ---
 # The load balancer's way into the listener and readiness ports, and the
 # gateway's way out to the edge OPA for ext_authz. Application ports come from
@@ -568,9 +584,9 @@ spec:
     - Egress
   ingress:
     - ports:
-        - port: {{ $.Values.gateway.ports.http }}
+        - port: {{ ternary 8180 (int $.Values.gateway.ports.http) $.Values.standalone.enabled }}
           protocol: TCP
-        - port: {{ $.Values.gateway.ports.https }}
+        - port: {{ ternary 8443 (int $.Values.gateway.ports.https) $.Values.standalone.enabled }}
           protocol: TCP
         - port: 15021
           protocol: TCP

@@ -40,10 +40,13 @@ spec:
             name: kora-frontend-theme
         {{- end }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "frontend") | nindent 8 }}
+      {{- if or $theme .Values.standalone.enabled }}
+      initContainers:
+        {{- include "kora.standalone.init" . | nindent 8 }}
+      {{- end }}
       {{- if $theme }}
       # Validates the document against this image's kora release. It fetches no URL.
       # A fault stalls the rollout, the old pods keep serving, and the reason is in this log.
-      initContainers:
         - name: validate-theme
           image: {{ include "kora.image" (dict "root" $ "name" "frontend") | quote }}
           imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $ "name" "frontend") }}

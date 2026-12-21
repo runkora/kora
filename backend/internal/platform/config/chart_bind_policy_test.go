@@ -32,8 +32,13 @@ func admissionPolicy(t *testing.T, name string) func(admission) bool {
 // admissionPolicyIn is admissionPolicy for a policy in another template.
 func admissionPolicyIn(t *testing.T, template, name string) func(admission) bool {
 	t.Helper()
+	return admissionPolicyFrom(t, renderDocs(t, template), name)
+}
+
+func admissionPolicyFrom(t *testing.T, docs []map[string]any, name string) func(admission) bool {
+	t.Helper()
 	var policy map[string]any
-	for _, doc := range renderDocs(t, template) {
+	for _, doc := range docs {
 		if doc["kind"] == "ValidatingAdmissionPolicy" && field(doc, "metadata", "name") == name {
 			policy = doc
 		}
@@ -385,4 +390,40 @@ func TestChartKoraAgentsDeletePolicyMatch(t *testing.T) {
 		return
 	}
 	t.Fatal("no kora-agents-deletes ValidatingAdmissionPolicy")
+}
+
+func TestChartWorkloadIdentityPolicy(t *testing.T) {
+	const values = `standalone:
+  enabled: true
+  capture: {dnsIP: "10.43.0.10"}
+gateway: {create: false}
+`
+	docs := renderDocsWithValues(t, values, "templates/workload-identity/admission.yaml")
+	allowed := admissionPolicyFrom(t, docs, "kora-workload-identity")
+	pod := func(notes map[string]string) map[string]any {
+		return map[string]any{"metadata": map[string]any{"annotations": notes}, "spec": map[string]any{"serviceAccountName": "session-manager-pool", "initContainers": []any{}, "containers": []any{}}}
+	}
+	original := map[string]string{"runkora.io/capture": "agent", "runkora.io/tenant-id": "acme"}
+	for _, tc := range []struct {
+		name, key, value string
+		want             bool
+	}{
+		{"unrelated", "example.org/note", "ok", true},
+		{"mode", "runkora.io/capture", "service", false},
+		{"tenant", "runkora.io/tenant-id", "another", false},
+		{"removed", "runkora.io/capture", "", false},
+		{"added", "runkora.io/mcp-port", "8080", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			notes := maps.Clone(original)
+			if tc.value == "" {
+				delete(notes, tc.key)
+			} else {
+				notes[tc.key] = tc.value
+			}
+			if got := allowed(admission{op: "UPDATE", obj: pod(notes), oldObj: pod(original)}); got != tc.want {
+				t.Fatalf("allowed = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }

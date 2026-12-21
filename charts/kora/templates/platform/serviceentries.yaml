@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if eq .Values.istio.outboundTrafficPolicy "REGISTRY_ONLY" }}
 # Under REGISTRY_ONLY the mesh drops calls to unknown hosts. Covers the
 # external hosts derivable from values and the GitHub API skills-service reads.
@@ -91,4 +92,5 @@ spec:
     - number: 443
       name: tls-443
       protocol: TLS
+{{- end }}
 {{- end }}

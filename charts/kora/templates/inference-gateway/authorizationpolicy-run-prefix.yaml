@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 {{- /*
 Refuses run-prefixed paths other than model calls. Path rules for unprefixed
@@ -33,4 +34,5 @@ spec:
         - source:
             notPrincipals:
               - "{{ include "kora.trustDomain" . }}/system/kora-mcp"
+{{- end }}
 {{- end }}

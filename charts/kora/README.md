@@ -546,6 +546,31 @@ Kubernetes: `>=1.34.0-0`
 | slackMcp.replicas | int | `1` | Replicas while a Slack Integration uses the server. Above 1 the chart adds a PodDisruptionBudget with minAvailable 1. |
 | slackMcp.resources.limits.memory | string | `"128Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | spire.className | string | `"spire-system-spire"` |  |
+| standalone.capture.binDir | string | `"/opt/cni/bin"` |  |
+| standalone.capture.ciliumNamespace | string | `"kube-system"` |  |
+| standalone.capture.confDir | string | `"/etc/cni/net.d"` |  |
+| standalone.capture.conflist | string | `"05-cilium.conflist"` |  |
+| standalone.capture.dnsIP | string | `""` |  |
+| standalone.capture.image.digest | string | `""` |  |
+| standalone.capture.image.repository | string | `"kora-cni"` |  |
+| standalone.capture.image.tag | string | `""` |  |
+| standalone.capture.namespace | string | `"kora-cni"` |  |
+| standalone.capture.nodeSelector | object | `{}` |  |
+| standalone.capture.resources.limits.memory | string | `"128Mi"` |  |
+| standalone.capture.resources.requests.cpu | string | `"20m"` |  |
+| standalone.capture.resources.requests.memory | string | `"32Mi"` |  |
+| standalone.capture.tolerations | list | `[]` |  |
+| standalone.enabled | bool | `false` |  |
+| standalone.envoy.image.digest | string | `"sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566"` |  |
+| standalone.envoy.image.registry | string | `"docker.io"` |  |
+| standalone.envoy.image.repository | string | `"envoyproxy/envoy"` |  |
+| standalone.envoy.image.tag | string | `"v1.36.4"` |  |
+| standalone.identity.image.digest | string | `""` |  |
+| standalone.identity.image.repository | string | `"kora-workload-identity"` |  |
+| standalone.identity.image.tag | string | `""` |  |
+| standalone.renderer.image.digest | string | `""` |  |
+| standalone.renderer.image.repository | string | `"kora-envoy-config"` |  |
+| standalone.renderer.image.tag | string | `""` |  |
 | theme.document | string | `""` | The full theme.yaml as one string, passed with `--set-file theme.document=theme.yaml` or Argo CD `fileParameters`. Slot URLs must be https and a font host must send Access-Control-Allow-Origin. The chart also reads productName for the backend and fails the render if it is outside the Hades product-name bounds. |
 | toolGateway.affinity | object | `{}` |  |
 | toolGateway.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |

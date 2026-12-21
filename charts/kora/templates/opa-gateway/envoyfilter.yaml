@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 # EnvoyFilter: add ext_authz to the Istio IngressGateway to enforce
 # authz_gateway.rego on all external traffic (ADR-0044).
 #
@@ -117,4 +118,5 @@ spec:
             envoy.filters.http.ext_authz:
               "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute
               disabled: true
+{{- end }}
 {{- end }}

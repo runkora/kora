@@ -25,13 +25,19 @@ spec:
         # Nothing reaches the operator through the mesh. The kube-apiserver calls
         # the webhook (9443), the kubelet probes 8081 and the scraper reads 8080,
         # none with a mesh certificate.
+        {{- if not .Values.standalone.enabled }}
         traffic.sidecar.istio.io/excludeInboundPorts: "9443,8081,8080"
+        {{- end }}
         # Only the calls to kora services go through the mesh. The kube-apiserver
         # and the image registries the operator reads stay direct. The mesh's
         # outbound policy may not list them.
+        {{- if not .Values.standalone.enabled }}
         traffic.sidecar.istio.io/excludeOutboundPorts: {{ $ports := list "443" "6443" }}{{ range .Values.agents.sandboxImages.registryPorts }}{{ $ports = append $ports (toString .) }}{{ end }}{{ $ports | uniq | join "," | quote }}
+        {{- end }}
         # Keeps the scrape on 8080 instead of Istio's merged metrics port.
+        {{- if not .Values.standalone.enabled }}
         prometheus.istio.io/merge-metrics: "false"
+        {{- end }}
         checksum/config: {{ include (print $.Template.BasePath "/operator/config.yaml") . | sha256sum }}
         # controller-runtime's own built-in Prometheus metrics (reconcile queue
         # depth/errors/duration), not the internal/platform/metrics package —
@@ -48,6 +54,10 @@ spec:
       {{- include "kora.scheduling" (dict "root" $ "name" "operator") | nindent 6 }}
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 8 }}
+      {{- if .Values.standalone.enabled }}
+      initContainers:
+        {{- include "kora.standalone.init" . | nindent 8 }}
+      {{- end }}
       containers:
         - name: operator
           image: {{ include "kora.image" (dict "root" $ "name" "operator") | quote }}

@@ -1,0 +1,89 @@
+{{- if (.Values.standalone | default dict).enabled }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kora-workload-identity
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        runkora.io/role: tenant
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers"]
+  matchConditions:
+    - name: workload
+      expression: >-
+        object.spec.serviceAccountName in ['sandbox','session-manager-pool'] ||
+        (has(object.spec.initContainers) && object.spec.initContainers.exists(c, c.name == 'workload-identity'))
+  validations:
+    - expression: >-
+        request.operation != 'CREATE' || (object.spec.serviceAccountName == 'sandbox' ?
+        (request.userInfo.username == 'system:serviceaccount:{{ include "kora.systemNamespace" . }}:kora-agents' &&
+        object.metadata.labels['runkora.io/role'] == 'sandbox') :
+        request.userInfo.username == 'system:serviceaccount:kube-system:replicaset-controller')
+      message: Only the trusted workload controller creates a protected pod.
+    - expression: >-
+        request.operation != 'CREATE' || object.spec.initContainers.exists(c,
+        c.name == 'workload-identity' && c.image == '{{ include "kora.imageRef" (dict "root" $ "image" .Values.standalone.identity.image) }}' &&
+        c.command == ['/app/kora', 'helper'] && c.securityContext.runAsUser == 1350)
+      message: A protected pod needs the configured workload identity helper.
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        (object.spec.initContainers == oldObject.spec.initContainers &&
+        object.spec.containers == oldObject.spec.containers)
+      message: Replace a protected pod to change its containers.
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        ['runkora.io/capture', 'runkora.io/mcp-port', 'runkora.io/tenant-id'].all(k,
+        (has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations) ==
+        (has(object.metadata.annotations) && k in object.metadata.annotations) &&
+        (!(has(object.metadata.annotations) && k in object.metadata.annotations) ||
+        oldObject.metadata.annotations[k] == object.metadata.annotations[k]))
+      message: Capture mode, MCP port and tenant cannot change on a protected pod.
+    - expression: >-
+        (!has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0) &&
+        (!has(object.spec.shareProcessNamespace) || !object.spec.shareProcessNamespace)
+      message: Protected pods require process isolation.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kora-workload-identity
+spec:
+  policyName: kora-workload-identity
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kora-workload-bundle
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        runkora.io/role: tenant
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["configmaps"]
+  matchConditions:
+    - name: trust
+      expression: "object.metadata.name == 'kora-workload-bundle'"
+  validations:
+    - expression: "request.userInfo.username == 'system:serviceaccount:{{ include "kora.systemNamespace" . }}:kora-operator'"
+      message: Only the operator projects workload trust into a tenant namespace.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kora-workload-bundle
+spec:
+  policyName: kora-workload-bundle
+  validationActions: ["Deny"]
+{{- end }}

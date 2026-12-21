@@ -3,7 +3,7 @@ kora {{ .Chart.AppVersion }} installed in namespace {{ include "kora.systemNames
 Hosts:
   dashboard  https://{{ include "kora.frontendHost" . }}
   api        https://{{ include "kora.apiHost" . }}
-{{- if .Values.gateway.create }}
+{{- if or .Values.gateway.create .Values.standalone.enabled }}
 
 Ingress gateway Service: {{ .Values.ingressGateway.name }} (type {{ .Values.ingressGateway.service.type }}).
 Point DNS for both hosts at it.
