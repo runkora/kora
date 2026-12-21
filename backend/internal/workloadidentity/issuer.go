@@ -147,8 +147,7 @@ func (i *issuer) issue(ctx context.Context, req *wrapperspb.BytesValue) (*wrappe
 		}
 	}
 	unavailable := func(operation string, cause error) (*wrapperspb.BytesValue, error) {
-		// Kubernetes API errors can echo submitted TokenReview data.
-		i.log.Error(ctx, operation, logging.Field{Key: "error", Value: strings.ReplaceAll(cause.Error(), proof, "[redacted]")})
+		i.log.Error(ctx, operation, logging.Field{Key: "error", Value: cause.Error()})
 		return nil, status.Error(codes.Unavailable, "workload issuer unavailable")
 	}
 	id, err := i.attestor.attest(ctx, proof, wait)

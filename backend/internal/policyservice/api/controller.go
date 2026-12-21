@@ -75,7 +75,8 @@ func (c *Controller) GroupedBy() string { return "/policy" }
 //
 // GET /bundles/{tenant_id} — polled by per-tenant OPA sidecars in tenant namespaces.
 // GET /bundles/gateway     — restricted to the OPA gateway by the inbound proxy.
-// In standalone mode the handler also verifies the forwarded workload identity.
+// This bundle contains every tenant's grants. The mesh uses an AuthorizationPolicy.
+// Standalone Envoy checks the peer and the handler verifies its forwarded identity.
 func (c *Controller) Middleware() mw.MiddlewareHandler {
 	// The verified delegation bounds a delegated run's scope check by the person's access.
 	authChain := mw.MiddlewareChain(

@@ -185,6 +185,7 @@ func (p *providerCheck) ready(ctx context.Context) error {
 		return err
 	}
 	if !bytes.Equal(p.validated, data) || !time.Now().Before(p.until) {
+		p.until = time.Time{}
 		if err = preflight(ctx, data); err != nil {
 			return err
 		}

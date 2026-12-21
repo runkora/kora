@@ -60,9 +60,13 @@ func (a attestor) read(ctx context.Context, key client.ObjectKey, obj client.Obj
 func (a attestor) authenticate(ctx context.Context, proof string) (*v1.Pod, error) {
 	review := &auth.TokenReview{Spec: auth.TokenReviewSpec{Token: proof, Audiences: []string{audience}}}
 	if err := a.api.Create(ctx, review); err != nil {
-		return nil, fmt.Errorf("token review: %w", err)
+		// An API error can echo even a truncated bearer proof.
+		return nil, errors.New("token review unavailable")
 	}
 	status := review.Status
+	if status.Error != "" {
+		return nil, errors.New("token review failed")
+	}
 	if !status.Authenticated || !slices.Equal(status.Audiences, []string{audience}) {
 		return nil, errDenied
 	}

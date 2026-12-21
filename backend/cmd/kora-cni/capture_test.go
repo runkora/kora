@@ -150,7 +150,8 @@ func TestCiliumPreflight(t *testing.T) {
 	}
 }
 
-func TestAdoptedRegistrationRecovery(t *testing.T) {
+func installedProvider(t *testing.T) (registration, []byte, func([]byte)) {
+	t.Helper()
 	r := registration{path: filepath.Join(t.TempDir(), "primary.conflist")}
 	data := []byte(`{"name":"primary","cniVersion":"0.4.0","plugins":[{"type":"flannel"}]}`)
 	put := func(content []byte) {
@@ -162,6 +163,11 @@ func TestAdoptedRegistrationRecovery(t *testing.T) {
 	if err := r.update(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
+	return r, data, put
+}
+
+func TestAdoptedRegistrationRecovery(t *testing.T) {
+	r, data, put := installedProvider(t)
 	r = registration{path: r.path}
 	if err := r.update(t.Context(), true); err != nil {
 		t.Fatal(err)
@@ -189,17 +195,7 @@ func TestAdoptedRegistrationRecovery(t *testing.T) {
 }
 
 func TestProviderRestart(t *testing.T) {
-	reg := registration{path: filepath.Join(t.TempDir(), "primary.conflist")}
-	data := []byte(`{"name":"primary","cniVersion":"0.4.0","plugins":[{"type":"flannel"}]}`)
-	put := func(content []byte) {
-		if err := os.WriteFile(reg.path, content, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	put(data)
-	if err := reg.update(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
+	reg, data, put := installedProvider(t)
 	put(data)
 	if !reg.restoreProvider(t.Context()) {
 		t.Fatal("missed restore after provider restart")

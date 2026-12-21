@@ -160,7 +160,7 @@ func TestPoolEnrollment(t *testing.T) {
 type failedReview struct{ client.WithWatch }
 
 func (failedReview) Create(_ context.Context, obj client.Object, _ ...client.CreateOption) error {
-	return fmt.Errorf("API offline for %s", obj.(*auth.TokenReview).Spec.Token)
+	return fmt.Errorf("API offline for %s", obj.(*auth.TokenReview).Spec.Token[:3])
 }
 
 type errorLog struct {
@@ -186,7 +186,8 @@ func TestUnavailableIssuer(t *testing.T) {
 		api   client.WithWatch
 		cause string
 	}{
-		{"review", failedReview{}, "API offline"},
+		{"review", failedReview{}, "token review unavailable"},
+		{"status", reviewer{status: auth.TokenReviewStatus{Error: "API offline val"}}, "token review failed"},
 		{"load", review, "missing CA"},
 		{"sign", review, "due for rotation"},
 	} {
@@ -199,7 +200,7 @@ func TestUnavailableIssuer(t *testing.T) {
 				return ca, nil
 			}}
 			_, err := i.issue(ctx, wrapperspb.Bytes(csr))
-			if status.Code(err) != codes.Unavailable || strings.Contains(err.Error(), tc.cause) || !strings.Contains(log.line, tc.cause) || strings.Contains(log.line, "valid") {
+			if status.Code(err) != codes.Unavailable || strings.Contains(err.Error(), tc.cause) || !strings.Contains(log.line, tc.cause) || strings.Contains(log.line, "val") {
 				t.Fatalf("status %v log %s", err, log.line)
 			}
 		})

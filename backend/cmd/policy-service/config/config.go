@@ -32,7 +32,8 @@ type Config struct {
 		GatewayBasePath string `yaml:"gatewayBasePath"`
 	} `yaml:"server"`
 
-	// Bundle configures OPA policy compilation and the bundle download endpoints.
+	// Bundle configures policy compilation and downloads. Rego reads the
+	// compiled cluster settings under data.config.*.
 	Bundle struct {
 		// Standalone requires the OPA gateway identity from this trust domain.
 		Standalone  bool   `yaml:"standalone"`
