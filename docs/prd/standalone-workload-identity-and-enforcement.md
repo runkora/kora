@@ -170,7 +170,11 @@ The selected Linux workers must support a privileged installer and compatible CN
 2.  [Chained capture](../adr/2026-12-21-chained-workload-capture.md) registers with the primary provider and verifies redirection before application startup.
 3.  [Standalone Envoy](../adr/2026-12-21-standalone-envoy.md) uses local configuration, file-based secret discovery and exact peer identities for dynamic destinations.
 
-Qualification still needs to cover signing authority recovery, long-lived connections and rollback during active runs.
+## Open Questions
+
+*   How does an operator restore the signing authority after losing its key?
+*   How long can a connection stay open once a peer's certificate expires?
+*   What happens to active runs when an operator rolls back the platform?
 
 ## Timeline and Milestones
 

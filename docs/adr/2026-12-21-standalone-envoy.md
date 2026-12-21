@@ -2,7 +2,8 @@
 
 *   **Status** Accepted
 *   **Date** 2026-12-21
-*   **Technical story** [Standalone workload identity and enforcement](../prd/standalone-workload-identity-and-enforcement.md)
+*   **Deciders** kora Core Team
+*   **Technical Story** [Standalone workload identity and enforcement](../prd/standalone-workload-identity-and-enforcement.md)
 
 ## Context
 
