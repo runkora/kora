@@ -448,20 +448,35 @@ func (c *BlobController) handleBlobs(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (c *BlobController) bundleCheck(ctx context.Context, claims *token.PlatformClaims, slug string) policy.CheckInput {
+	return policy.CheckInput{
+		Claims:       claims,
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "skills",
+		PathSegments: []string{"bundle", slug},
+		Action:       "use",
+		RunID:        mw.RunIDFromContext(ctx),
+	}
+}
+
 // authorize checks skills:bundle:<slug>:use for each bundle. A delegated run
 // holds a bundle only when its delegator does too.
 func (c *BlobController) authorize(ctx context.Context, claims *token.PlatformClaims, bundles []string) error {
 	for _, slug := range bundles {
-		res, err := c.eval.Check(ctx, policy.CheckInput{
-			Claims:       claims,
-			Delegation:   policy.DelegationFromContext(ctx),
-			ResourceType: "skills",
-			PathSegments: []string{"bundle", slug},
-			Action:       "use",
-			RunID:        mw.RunIDFromContext(ctx),
-		})
+		res, err := c.eval.Check(ctx, c.bundleCheck(ctx, claims, slug))
 		if err != nil {
 			return fmt.Errorf("check skill bundle %s: %w", slug, err)
+		}
+		if !res.Allow {
+			// A new grant may not be in the cached bundle yet: refresh once and re-check.
+			if r, ok := c.eval.(policy.Refresher); ok {
+				if rerr := r.Refresh(ctx, claims.Kora.TenantID); rerr != nil {
+					c.logger.Warn(ctx, "policy refresh after bundle denial failed",
+						logging.Field{Key: "error", Value: rerr.Error()})
+				} else if res, err = c.eval.Check(ctx, c.bundleCheck(ctx, claims, slug)); err != nil {
+					return fmt.Errorf("check skill bundle %s: %w", slug, err)
+				}
+			}
 		}
 		if !res.Allow {
 			return fmt.Errorf("%w: %s (%s)", ErrBundleForbidden, slug, res.Reason)

@@ -85,6 +85,29 @@ type engine struct {
 	loads          singleflight.Group
 	bundleEndpoint string
 	pollInterval   time.Duration
+
+	// syncMu guards forced, the per-tenant state of forced fetches.
+	syncMu sync.Mutex
+	forced map[string]*forcedRefresh // tenant_id → latest forced fetch
+	// applied is the start time of the fetch whose result each tenant holds, so
+	// a slow older fetch cannot overwrite a newer one. Guarded by mu.
+	applied map[string]time.Time
+
+	// forceInterval is the least time between forced fetches for a tenant.
+	forceInterval time.Duration
+	// now and sleep are the clock; tests replace them.
+	now   func() time.Time
+	sleep func(ctx context.Context, d time.Duration) error
+}
+
+// defaultForceInterval is the default least time between forced fetches for a tenant.
+const defaultForceInterval = time.Second
+
+// forcedRefresh is one forced fetch. Callers wait on done and read err.
+type forcedRefresh struct {
+	done    chan struct{}
+	err     error
+	started time.Time
 }
 
 func newEngine(bundleEndpoint string, pollInterval time.Duration, logger logging.Logger) *engine {
@@ -93,6 +116,88 @@ func newEngine(bundleEndpoint string, pollInterval time.Duration, logger logging
 		bundles:        make(map[string]*tenantBundle),
 		bundleEndpoint: bundleEndpoint,
 		pollInterval:   pollInterval,
+		applied:        make(map[string]time.Time),
+		forceInterval:  defaultForceInterval,
+		now:            time.Now,
+		sleep:          sleepCtx,
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Refresh fetches the tenant's bundle now instead of at the next poll, and
+// returns once a fetch that started after the call has finished. A fetch already
+// running when Refresh is called may predate the caller's denial, so Refresh
+// waits for it and starts another. Concurrent callers share one fetch, and
+// fetches for a tenant start at least forceInterval apart. Implements Refresher.
+func (e *engine) Refresh(ctx context.Context, tenantID string) error {
+	calledAt := e.now()
+	for {
+		e.syncMu.Lock()
+		if e.forced == nil {
+			e.forced = make(map[string]*forcedRefresh)
+		}
+		f := e.forced[tenantID]
+		switch {
+		case f != nil && !f.started.Before(calledAt):
+			// Started after the denial: join it.
+			e.syncMu.Unlock()
+			return e.awaitForced(ctx, f)
+		case f != nil && !isDone(f.done):
+			// An older fetch is running. Wait for it, then decide again.
+			e.syncMu.Unlock()
+			select {
+			case <-f.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			continue
+		}
+		if f != nil {
+			if wait := e.forceInterval - e.now().Sub(f.started); wait > 0 {
+				e.syncMu.Unlock()
+				if err := e.sleep(ctx, wait); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		nf := &forcedRefresh{done: make(chan struct{}), started: e.now()}
+		e.forced[tenantID] = nf
+		e.syncMu.Unlock()
+		go func() {
+			// Detached so one caller's cancellation does not fail the others.
+			_, nf.err = e.loadBundle(context.WithoutCancel(ctx), tenantID)
+			close(nf.done)
+		}()
+		return e.awaitForced(ctx, nf)
+	}
+}
+
+func (e *engine) awaitForced(ctx context.Context, f *forcedRefresh) error {
+	select {
+	case <-f.done:
+		return f.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func isDone(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -152,11 +257,30 @@ func cutOff(ctx context.Context, err error) bool {
 	return ctx.Err() != nil && errors.Is(err, ctx.Err())
 }
 
+// confirmBundle records an unchanged fetch so an older poll cannot overwrite it.
+func (e *engine) confirmBundle(tenantID string, cached *tenantBundle, revision string, fetchedAt time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if fetchedAt.Before(e.applied[tenantID]) {
+		return
+	}
+	e.applied[tenantID] = fetchedAt
+	if cached.revision != revision {
+		renamed := *cached
+		renamed.revision = revision
+		cached = &renamed
+	}
+	e.bundles[tenantID] = cached
+}
+
 // loadBundle fetches and compiles a tenant's bundle. It reports whether the
 // cached bundle changed: an identical bundle is not recompiled. A poll sends
 // the held bundle's ETag, keeps the bundle on a 304, and keeps it under the
 // new ETag when a 200 carries the same bytes.
 func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) {
+	// Overlapping fetches may finish out of order; fetchedAt lets the store
+	// step drop a result older than the one already held.
+	fetchedAt := e.now()
 	e.mu.RLock()
 	cached := e.bundles[tenantID]
 	e.mu.RUnlock()
@@ -176,6 +300,11 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 
 	if resp.StatusCode == http.StatusNotFound {
 		e.mu.Lock()
+		if fetchedAt.Before(e.applied[tenantID]) {
+			e.mu.Unlock()
+			return false, nil
+		}
+		e.applied[tenantID] = fetchedAt
 		delete(e.bundles, tenantID)
 		e.mu.Unlock()
 		e.Logger().Info(ctx, "bundle evicted for tenant (no grants configured)",
@@ -185,6 +314,7 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 	}
 
 	if resp.StatusCode == http.StatusNotModified && cached != nil {
+		e.confirmBundle(tenantID, cached, cached.revision, fetchedAt)
 		return false, nil
 	}
 
@@ -200,17 +330,11 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 	revision := resp.Header.Get("ETag")
 	if cached != nil && cached.digest == sha256.Sum256(bundleBytes) {
 		// The same bundle under a new ETag keeps its compiled queries and sends the new ETag from now on.
-		if cached.revision != revision {
-			renamed := *cached
-			renamed.revision = revision
-			e.mu.Lock()
-			e.bundles[tenantID] = &renamed
-			e.mu.Unlock()
-		}
+		e.confirmBundle(tenantID, cached, revision, fetchedAt)
 		return false, nil
 	}
 
-	if err := e.compileBundle(ctx, tenantID, bundleBytes, revision); err != nil {
+	if err := e.compileBundle(ctx, tenantID, bundleBytes, revision, fetchedAt); err != nil {
 		return false, fmt.Errorf("compile bundle for tenant %s: %w", tenantID, err)
 	}
 
@@ -221,7 +345,7 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 	return true, nil
 }
 
-func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes []byte, revision string) error {
+func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes []byte, revision string, fetchedAt time.Time) error {
 	b, err := bundle.NewReader(bytes.NewReader(bundleBytes)).Read()
 	if err != nil {
 		return fmt.Errorf("parse bundle: %w", err)
@@ -259,9 +383,12 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 
 	// The new bundle replaces the old one whole, and the old store and compiler are released with it.
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	if fetchedAt.Before(e.applied[tenantID]) {
+		return nil // a newer fetch already stored its bundle
+	}
+	e.applied[tenantID] = fetchedAt
 	e.bundles[tenantID] = tb
-	e.mu.Unlock()
-
 	return nil
 }
 
