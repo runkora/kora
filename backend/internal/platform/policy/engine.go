@@ -334,10 +334,14 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 		return false, nil
 	}
 
-	if err := e.compileBundle(ctx, tenantID, bundleBytes, revision, fetchedAt); err != nil {
+	stored, err := e.compileBundle(ctx, tenantID, bundleBytes, revision, fetchedAt)
+	if err != nil {
 		return false, fmt.Errorf("compile bundle for tenant %s: %w", tenantID, err)
 	}
 
+	if !stored {
+		return false, nil
+	}
 	e.Logger().Info(ctx, "bundle loaded",
 		logging.Field{Key: "tenant_id", Value: tenantID},
 		logging.Field{Key: "revision", Value: revision},
@@ -345,10 +349,10 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 	return true, nil
 }
 
-func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes []byte, revision string, fetchedAt time.Time) error {
+func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes []byte, revision string, fetchedAt time.Time) (bool, error) {
 	b, err := bundle.NewReader(bytes.NewReader(bundleBytes)).Read()
 	if err != nil {
-		return fmt.Errorf("parse bundle: %w", err)
+		return false, fmt.Errorf("parse bundle: %w", err)
 	}
 	var denied bool
 	if grantsDoc, ok := b.Data["grants"].(map[string]any); ok {
@@ -377,7 +381,7 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 		{tenantBudgetQuery, &tb.tenantBudgetQuery},
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	tb.query = decision
 
@@ -385,11 +389,11 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if fetchedAt.Before(e.applied[tenantID]) {
-		return nil // a newer fetch already stored its bundle
+		return false, nil // a newer fetch already stored its bundle
 	}
 	e.applied[tenantID] = fetchedAt
 	e.bundles[tenantID] = tb
-	return nil
+	return true, nil
 }
 
 // queryTarget is a query and the field its prepared form goes to.

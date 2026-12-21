@@ -47,7 +47,7 @@ func TestScopesGrantRequirements(t *testing.T) {
 			if err := bundle.NewWriter(&buf).Write(bundle.Bundle{Data: data}); err != nil {
 				t.Fatal(err)
 			}
-			if err := e.compileBundle(t.Context(), "t1", buf.Bytes(), tt.name, e.now()); err != nil {
+			if _, err := e.compileBundle(t.Context(), "t1", buf.Bytes(), tt.name, e.now()); err != nil {
 				t.Fatal(err)
 			}
 			got, err := e.Scopes(t.Context(), ScopesInput{Claims: queryTestClaims(), GrantScopes: tt.proposed})

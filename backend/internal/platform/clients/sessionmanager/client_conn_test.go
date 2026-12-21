@@ -71,3 +71,17 @@ func TestCreateSession_ForbiddenCode(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateSession_TruncatedForbiddenBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "128")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"skill_bundle_forbidden"}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient(logging.NewLoggerWithOutput(io.Discard), staticToken("tok"))
+	err := c.CreateSession(t.Context(), Pod{URL: srv.URL}, CreateSessionRequest{RunID: "run-1"})
+	if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, ErrSkillBundleForbidden) || errors.Is(err, ErrUnexpectedStatus) {
+		t.Fatalf("expected only the body read error, got %v", err)
+	}
+}

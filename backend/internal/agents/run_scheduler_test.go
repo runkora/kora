@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"strings"
@@ -603,6 +604,7 @@ func TestStartClaimed_BundleRefusal(t *testing.T) {
 	}{
 		{"agent just changed", bundle, time.Now(), RunStatePending, ""},
 		{"agent changed long ago", bundle, time.Now().Add(-bundleGrantWindow - time.Second), RunStateFailed, "The agent may not use a skill bundle of this run."},
+		{"truncated refusal", fmt.Errorf("read session refusal: %w", io.ErrUnexpectedEOF), time.Now(), RunStateFailed, "The agent pod refused the run."},
 		{"plain 403 on a changed agent", plain, time.Now(), RunStateFailed, "The agent pod refused the run."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -22,10 +22,10 @@ func TestCompileBundle_FailureKeepsLoadedBundle(t *testing.T) {
 
 	ctx := context.Background()
 	e := newTestEngine("", newFakeClock())
-	if err := e.compileBundle(ctx, "t1", testBundle(t, 1), `"v1"`, e.now()); err != nil {
+	if _, err := e.compileBundle(ctx, "t1", testBundle(t, 1), `"v1"`, e.now()); err != nil {
 		t.Fatalf("compile good bundle: %v", err)
 	}
-	if err := e.compileBundle(ctx, "t1", buf.Bytes(), `"v2"`, e.now()); err == nil {
+	if _, err := e.compileBundle(ctx, "t1", buf.Bytes(), `"v2"`, e.now()); err == nil {
 		t.Fatal("compile of a broken policy succeeded, want an error")
 	}
 	if got := e.bundles["t1"].revision; got != `"v1"` {

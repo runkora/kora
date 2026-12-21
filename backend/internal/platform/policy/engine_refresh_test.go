@@ -247,17 +247,22 @@ func TestEngineLoadBundle_NewerFetchWins(t *testing.T) {
 	e := newTestEngine(srv.URL, clock)
 	ctx := context.Background()
 
+	var staleChanged bool
 	done := make(chan error, 1)
-	go func() { _, err := e.loadBundle(ctx, "t1"); done <- err }()
+	go func() { var err error; staleChanged, err = e.loadBundle(ctx, "t1"); done <- err }()
 	<-startedFirst
 	clock.advance(time.Millisecond)
 	// The second fetch is not blocked behind the first.
-	if _, err := e.loadBundle(ctx, "t1"); err != nil {
-		t.Fatal(err)
-	}
+	changed, err := e.loadBundle(ctx, "t1")
 	close(releaseFirst)
+	if err != nil || !changed {
+		t.Fatalf("newer load changed=%v, err=%v", changed, err)
+	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	if staleChanged {
+		t.Error("stale fetch reported a change")
 	}
 	if got := e.bundles["t1"].digest; got != sha256.Sum256(v2) {
 		t.Error("the older fetch overwrote the newer bundle")
@@ -329,14 +334,14 @@ func TestEngineLoadBundle_UnchangedFetchBeatsOlderPoll(t *testing.T) {
 			clock := newFakeClock()
 			e := newTestEngine(srv.URL, clock)
 			old := clock.now()
-			if err := e.compileBundle(t.Context(), "t1", current, "current", old); err != nil {
+			if _, err := e.compileBundle(t.Context(), "t1", current, "current", old); err != nil {
 				t.Fatal(err)
 			}
 			clock.advance(time.Second)
 			if _, err := e.loadBundle(t.Context(), "t1"); err != nil {
 				t.Fatal(err)
 			}
-			if err := e.compileBundle(t.Context(), "t1", testBundle(t, 1), "old", old); err != nil {
+			if _, err := e.compileBundle(t.Context(), "t1", testBundle(t, 1), "old", old); err != nil {
 				t.Fatal(err)
 			}
 			if e.bundles["t1"].digest != sha256.Sum256(current) {
