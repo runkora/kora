@@ -27,9 +27,19 @@ Use option 3. Session manager will recognise a successful load while the adapter
 
 *   Claude Code will supply the native `Skill` call and its `skill` input.
 *   OpenCode will supply the native `skill` call and its `name` input. The reported skill directory must identify the delivered skill.
-*   Codex can report a read of a specific `SKILL.md` under the run's skill root. Only a successful read with an exact structured location qualifies. A command string or a reference to a different directory cannot establish a load.
+*   Codex can report a read of a specific `SKILL.md` under the run's skill root. A structured location identifies the file, but a successful command can return just one line. A command string or a reference to a different directory cannot establish a load.
 
 The translator will retain the call identity across updates. It will attach the name, harness and evidence kind to the successful `tool_result`. Native loads and manifest reads will retain separate evidence kinds. Failed, incomplete and replayed calls produce no new usage. The translator will omit prompts, commands, file contents and raw adapter output from the usage metadata.
+
+### Amendment 1. Complete manifest reads across harnesses
+
+A shell can return a skill without reporting a file location. A file location alone can describe a partial read. Session manager compares the returned content with the Git blob ID of the delivered `SKILL.md` before the event store truncates the tool result. It uses the session's verified file metadata and keeps the contents out of usage metadata.
+
+Claude Code, Codex and OpenCode each contribute at most one load per successful tool call. Native skill calls retain `native` evidence. An explicit file read requires the exact delivered path and complete matching content for `manifest_read`. A shell result that matches one unique delivered manifest records `manifest_content`. The comparison accounts for a final newline omitted by the adapter.
+
+Command text, partial output, ambiguous matches and silent preloads contribute no invocation. A content match shows that the tool returned the instructions. It cannot establish how the agent used them.
+
+The run still supplies the agent identity. Skill delivery and run visibility still require the existing policy decisions. Matching uses no new credentials or connections.
 
 ### Storage
 

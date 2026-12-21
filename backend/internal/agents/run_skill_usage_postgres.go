@@ -85,10 +85,15 @@ func confirmedSkillLoad(e RunEvent) *skillLoadResult {
 	if result.ToolID == "" || result.Load.Name == "" || len(result.ParentID)+len(result.ToolID) > maxSkillCallIDBytes {
 		return nil
 	}
-	l := result.Load
-	if (l.Kind == harnesses.SkillLoadNative && (l.Harness == AgentFrameworkClaudeCode || l.Harness == AgentFrameworkOpenCode)) ||
-		(l.Kind == harnesses.SkillLoadManifestRead && l.Harness == AgentFrameworkCodex) {
-		return &result
+	switch result.Load.Kind {
+	case harnesses.SkillLoadNative:
+		if result.Load.Harness == AgentFrameworkClaudeCode || result.Load.Harness == AgentFrameworkOpenCode {
+			return &result
+		}
+	case harnesses.SkillLoadManifestRead, harnesses.SkillLoadManifestContent:
+		if harnesses.Valid(string(result.Load.Harness)) {
+			return &result
+		}
 	}
 	return nil
 }

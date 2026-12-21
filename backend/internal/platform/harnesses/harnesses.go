@@ -30,10 +30,11 @@ const (
 	Default = ClaudeCode
 )
 
-// Evidence kinds distinguish native skill calls from observed manifest reads.
+// Evidence distinguishes native calls, reads with a path and content-only matches.
 const (
-	SkillLoadNative       = "native"
-	SkillLoadManifestRead = "manifest_read"
+	SkillLoadNative          = "native"
+	SkillLoadManifestRead    = "manifest_read"
+	SkillLoadManifestContent = "manifest_content"
 )
 
 var all = []Harness{
