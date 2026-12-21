@@ -180,6 +180,9 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 
 ### Service Mesh, Operator & Deployment
 
+- [Standalone workload identity](2026-12-21-standalone-workload-identity.md) — `Accepted` · 2026-12-21
+- [Standalone Envoy for authenticated traffic](2026-12-21-standalone-envoy.md) — `Accepted` · 2026-12-21
+- [Chained workload traffic capture](2026-12-21-chained-workload-capture.md) — `Accepted` · 2026-12-21
 - [Service Mesh and Network Enforcement Infrastructure](2026-03-05-service-mesh-and-network-enforcement-infrastructure.md) — `Accepted` · 2026-03-05
 - [Helm Chart Distribution and GitOps Repository Structure](2026-03-31-helm-chart-distribution-and-gitops-repository-structure.md) — `Accepted` · 2026-03-31
 - [kora Kubernetes Operator](2026-03-31-orbit-kubernetes-operator.md) — `Superseded` · 2026-03-31
@@ -396,4 +399,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
 | 2026-12-16 | [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) | Accepted | — |
 | 2026-12-17 | [Console settings](2026-12-17-console-settings.md) | Accepted | — |
+| 2026-12-21 | [Chained workload traffic capture](2026-12-21-chained-workload-capture.md) | Accepted | — |
+| 2026-12-21 | [Standalone Envoy for authenticated traffic](2026-12-21-standalone-envoy.md) | Accepted | — |
+| 2026-12-21 | [Standalone workload identity](2026-12-21-standalone-workload-identity.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

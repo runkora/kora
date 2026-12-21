@@ -9,6 +9,7 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Agent Skills](agent-skills.md) | Approved | [agent-skills](../adr/2026-08-17-agent-skills.md) |
 | [Delegated Agent Identity](delegated-agent-identity.md) | Draft | TBD |
 | [Install and Distribution](install-and-distribution.md) | In Review | [install-and-distribution-model](../adr/2026-09-04-install-and-distribution-model.md), [enforcement-sidecar-injection-and-preflight](../adr/2026-09-04-enforcement-sidecar-injection-and-preflight.md) |
+| [Standalone workload identity and enforcement](standalone-workload-identity-and-enforcement.md) | Approved | [chained-workload-capture](../adr/2026-12-21-chained-workload-capture.md), [standalone-envoy](../adr/2026-12-21-standalone-envoy.md), [standalone-workload-identity](../adr/2026-12-21-standalone-workload-identity.md) |
 | [OAuth2 Web-Redirect Clients](oauth2-web-redirect-clients.md) | Approved | [oauth2-web-redirect-clients](../adr/2026-07-28-oauth2-web-redirect-clients.md) |
 | [Codex and OpenCode Agent Runners](codex-opencode-agent-runners.md) | Implemented | [codex-agent-runner](../adr/2026-06-04-codex-agent-runner.md), [opencode-agent-runner](../adr/2026-06-04-opencode-agent-runner.md), [acp-agent-harness-protocol](../adr/2026-11-07-acp-agent-harness-protocol.md) |
 | [Run Task Summarization](run-task-summarization.md) | Approved | [run-task-summarization](../adr/2026-06-19-run-task-summarization.md) |
