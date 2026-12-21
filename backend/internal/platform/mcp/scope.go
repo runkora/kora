@@ -54,8 +54,8 @@ func NormalizeToolScope(scope string) (string, error) {
 		return "", fmt.Errorf("%w %q: want mcp:<server>:<tool>:use", ErrMalformedToolScope, scope)
 	}
 	var parts []string
-	for _, seg := range strings.Split(body, ":") {
-		for _, p := range strings.Split(seg, ".") {
+	for seg := range strings.SplitSeq(body, ":") {
+		for p := range strings.SplitSeq(seg, ".") {
 			parts = append(parts, NormalizeSegment(p))
 		}
 	}
