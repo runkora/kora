@@ -4,17 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"reflect"
 	"slices"
-	"strconv"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 const (
+	envoyProbePort    = 15021
+	identityProbePort = 15022
 	labelEnabled      = "enabled"
 	captureAnnotation = "runkora.io/capture"
 	workloadBundle    = "kora-workload-bundle"
@@ -36,13 +41,22 @@ func ParseStandaloneInjection(raw string) (*StandaloneInjection, error) {
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {
 		return nil, fmt.Errorf("decode pod fragments: %w", err)
 	}
-	for _, pair := range [][]corev1.Container{s.Agent, s.Service} {
-		if len(pair) != 2 || pair[0].Name != "kora-envoy-config" || pair[1].Name != "kora-envoy" {
-			return nil, fmt.Errorf("missing Envoy sidecars")
-		}
+	validEnvoy := func(pair []corev1.Container) bool {
+		return len(pair) == 2 && pair[0].Name == "kora-envoy-config" && pair[1].Name == "kora-envoy"
 	}
-	if len(s.Bootstrap) != 2 || s.Bootstrap[0].Name != "kora-capture-check" || s.Bootstrap[1].Name != "workload-identity" || len(s.Volumes) == 0 || len(s.ProxyEnv) == 0 || len(s.ProxyMounts) == 0 {
-		return nil, fmt.Errorf("missing capture or workload identity configuration")
+	switch {
+	case !validEnvoy(s.Agent):
+		return nil, fmt.Errorf("invalid agent Envoy sidecars")
+	case !validEnvoy(s.Service):
+		return nil, fmt.Errorf("invalid service Envoy sidecars")
+	case len(s.Bootstrap) != 2 || s.Bootstrap[0].Name != "kora-capture-check" || s.Bootstrap[1].Name != "workload-identity":
+		return nil, fmt.Errorf("invalid standalone bootstrap containers")
+	case len(s.Volumes) == 0:
+		return nil, fmt.Errorf("missing standalone volumes")
+	case len(s.ProxyEnv) == 0:
+		return nil, fmt.Errorf("missing identity proxy environment")
+	case len(s.ProxyMounts) == 0:
+		return nil, fmt.Errorf("missing identity proxy mounts")
 	}
 	return &s, nil
 }
@@ -199,21 +213,19 @@ func validateRemaining(pod *corev1.Pod, n int) string {
 	return ""
 }
 
-func (m *PodMutator) setMCPPort(ctx context.Context, pod *corev1.Pod, ns, name string) error {
-	srv := &MCPServer{}
-	if err := m.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, srv); err != nil {
-		return fmt.Errorf("get MCP server: %w", err)
+// Check the same Service and port at registry publication and pod admission.
+// Redirecting either readiness probe to Envoy would block sidecar startup.
+func standaloneMCPPort(endpoint, namespace string) (int, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.User != nil || u.ForceQuery || u.Scheme != schemeHTTP ||
+		!integrations.InNamespaceService(u.Hostname(), namespace) || strings.HasSuffix(u.Host, ":") {
+		return 0, ErrMCPServerWorkloadEndpoint
 	}
-	port, err := srv.endpointPort()
-	if err != nil {
-		return fmt.Errorf("resolve MCP port: %w", err)
+	port, err := urlPort(u)
+	if err != nil || port == envoyProbePort || port == identityProbePort {
+		return 0, ErrMCPServerWorkloadEndpoint
 	}
-	// Redirecting the kubelet probes to Envoy would block sidecar startup.
-	if port == 15021 || port == 15022 {
-		return fmt.Errorf("MCP port %d is reserved for standalone readiness probes", port)
-	}
-	pod.Annotations["runkora.io/mcp-port"] = strconv.Itoa(int(port))
-	return nil
+	return port, nil
 }
 
 func (r *TenantReconciler) ensureWorkloadIdentity(ctx context.Context, tenant *KoraTenant) error {

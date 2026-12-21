@@ -61,6 +61,8 @@ var (
 	// reach logs and errors. The message never repeats the endpoint. A query
 	// string is checked with the owning Integration in checkEndpointQuery.
 	ErrMCPServerBadEndpoint = errors.New("spec.endpoint must be a URL with no userinfo and no empty query")
+	// ErrMCPServerWorkloadEndpoint excludes endpoints the standalone gateway cannot dial.
+	ErrMCPServerWorkloadEndpoint = fmt.Errorf("spec.endpoint must use HTTP to a Service in the same namespace with a valid port other than %d or %d", envoyProbePort, identityProbePort)
 	// ErrMCPServerBadTransport is returned for an unsupported transport.
 	ErrMCPServerBadTransport = errors.New("unsupported transport (only streamable-http)")
 	// ErrMCPServerForwardNotGlobal is returned when a tenant-namespaced CR sets
@@ -387,11 +389,8 @@ func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 	if len(name) > maxLabelValueLength {
 		return ErrMCPServerNameTooLong
 	}
-	if spec.Endpoint == "" {
-		return ErrMCPServerNoEndpoint
-	}
-	if u, err := url.Parse(spec.Endpoint); err != nil || u.User != nil || u.ForceQuery {
-		return ErrMCPServerBadEndpoint
+	if err := validateMCPServerEndpoint(spec, namespace); err != nil {
+		return err
 	}
 	if spec.Transport != "" && spec.Transport != transportStreamableHTTP {
 		return fmt.Errorf("%w: %q", ErrMCPServerBadTransport, spec.Transport)
@@ -411,6 +410,20 @@ func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 		return err
 	}
 	return validateMCPServerAuth(spec)
+}
+
+func validateMCPServerEndpoint(spec MCPServerSpec, namespace string) error {
+	if spec.Endpoint == "" {
+		return ErrMCPServerNoEndpoint
+	}
+	if standalone && namespace != systemNamespace && spec.Workload != nil {
+		_, err := standaloneMCPPort(spec.Endpoint, namespace)
+		return err
+	}
+	if u, err := url.Parse(spec.Endpoint); err != nil || u.User != nil || u.ForceQuery {
+		return ErrMCPServerBadEndpoint
+	}
+	return nil
 }
 
 // effectiveTransport defaults an empty transport to streamable-http.

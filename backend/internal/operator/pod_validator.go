@@ -12,7 +12,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// PodValidator rejects tenant pods that lack Istio, identity-proxy, or OPA enforcement.
+// PodValidator checks Istio injection or standalone Envoy and workload identity.
+// Agent pods also require identity-proxy and OPA.
 type PodValidator struct {
 	Config  InjectionConfig
 	Client  client.Client

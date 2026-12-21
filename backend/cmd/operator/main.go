@@ -379,7 +379,7 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 		return fmt.Errorf("add tenant registry seed: %w", err)
 	}
 
-	if err := initNetworkControllers(mgr, logger); err != nil {
+	if err := initProviderAndSandboxControllers(mgr, logger); err != nil {
 		return err
 	}
 
@@ -525,7 +525,7 @@ func bundledSandboxImages(in map[string]oc.BundledSandboxImage) map[string]opera
 	return out
 }
 
-func initNetworkControllers(mgr ctrl.Manager, logger logging.Logger) error {
+func initProviderAndSandboxControllers(mgr ctrl.Manager, logger logging.Logger) error {
 	install := oc.Current.Install
 	if !install.Standalone {
 		providerReconciler := &operator.InferenceProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}

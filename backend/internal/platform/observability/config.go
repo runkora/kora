@@ -26,6 +26,10 @@ func SamplingRateString() string {
 // A process without that config, such as the identity-proxy, uses its own
 // OTEL_EXPORTER_OTLP_ENDPOINT.
 func TenantOTLPEndpoint() string {
+	// The standalone agent proxy has no route to the control plane's collector.
+	if DefaultConfig.TenantOTLPDisabled {
+		return ""
+	}
 	if DefaultConfig.TenantOTLPEndpoint != "" {
 		return DefaultConfig.TenantOTLPEndpoint
 	}
@@ -62,6 +66,7 @@ func CollectorAuthority() string {
 type ObservabilityConfig struct {
 	// TenantOTLPEndpoint is the collector tenant pods export to; see TenantOTLPEndpoint().
 	TenantOTLPEndpoint string `yaml:"tenantOtlpEndpoint"`
+	TenantOTLPDisabled bool   `yaml:"tenantOtlpDisabled"`
 
 	// SamplingRate is the fraction of root spans to sample (0.0–1.0).
 	SamplingRate *float64 `yaml:"samplingRate,omitempty"`

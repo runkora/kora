@@ -145,12 +145,12 @@ func (m *PodMutator) Handle(ctx context.Context, req admission.Request) admissio
 	if warmer {
 		m.mutateWarmer(mutated)
 	} else {
-		var server string
+		var server *MCPServer
 		server, err = m.mcpServerFor(ctx, pod, req.Namespace)
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
-		if err = m.injectTenant(ctx, mutated, tenantName, server, req.Namespace); err != nil {
+		if err = m.injectTenant(mutated, tenantName, server); err != nil {
 			return admission.Denied(err.Error())
 		}
 	}
@@ -177,25 +177,23 @@ func (m *PodMutator) mutateWarmer(pod *corev1.Pod) {
 	}
 }
 
-// mcpServerFor names the MCPServer whose workload selector matches the pod, or
-// "" when none does. The CR is the authority: a pod carrying the class label
-// without a CR selecting it is injected and validated as an agent pod
-// (docs/adr/2026-09-17-mcp-workload-class.md).
-func (m *PodMutator) mcpServerFor(ctx context.Context, pod *corev1.Pod, namespace string) (string, error) {
+// Use the same MCPServer snapshot to classify the pod and select the port.
+// A pod label alone cannot grant the MCP workload class.
+func (m *PodMutator) mcpServerFor(ctx context.Context, pod *corev1.Pod, namespace string) (*MCPServer, error) {
 	servers := &MCPServerList{}
 	if err := m.Client.List(ctx, servers, client.InNamespace(namespace)); err != nil {
-		return "", fmt.Errorf("list MCPServers in %q: %w", namespace, err)
+		return nil, fmt.Errorf("list MCPServers in %q: %w", namespace, err)
 	}
 	for i := range servers.Items {
 		if servers.Items[i].classifies(pod.Labels) {
-			return servers.Items[i].Name, nil
+			return &servers.Items[i], nil
 		}
 	}
-	return "", nil
+	return nil, nil
 }
 
-// mutate applies the injection to pod in place. It is idempotent so a
-// reinvoked webhook produces the same pod.
+// mutate injects enforcement in place. Standalone admission rejects pods
+// that already declare protected volumes or sidecars.
 //
 // mcpServer names the MCPServer that selected this pod, empty for an agent pod.
 // An MCP server pod gets the mesh certificate wiring and stops there:
@@ -246,8 +244,8 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 		ensureVolume(&pod.Spec, v)
 	}
 	idProxy, opa := m.policyContainers(pod)
-	if m.Config.Standalone != nil {
-		pod.Spec.InitContainers = slices.Insert(pod.Spec.InitContainers, 4, idProxy, opa)
+	if s := m.Config.Standalone; s != nil {
+		pod.Spec.InitContainers = slices.Insert(pod.Spec.InitContainers, len(s.Bootstrap)+len(s.Agent), idProxy, opa)
 		return nil
 	}
 	ensureNativeSidecar(&pod.Spec, idProxy)
@@ -566,19 +564,23 @@ func restrictedContainerSecurityContext(uid int64) *corev1.SecurityContext {
 	}
 }
 
-func (m *PodMutator) injectTenant(ctx context.Context, mutated *corev1.Pod, tenantName, server, ns string) error {
-	if m.Config.Standalone != nil && server == "" && mutated.Labels[podLabelMCPServer] != "" {
-		return fmt.Errorf("unregistered MCP workload")
+func (m *PodMutator) injectTenant(pod *corev1.Pod, tenantName string, server *MCPServer) error {
+	if server == nil {
+		if m.Config.Standalone != nil && pod.Labels[podLabelMCPServer] != "" {
+			return fmt.Errorf("unregistered MCP workload")
+		}
+		return m.mutate(pod, tenantName, "")
 	}
-	if err := m.mutate(mutated, tenantName, server); err != nil {
+	if err := m.mutate(pod, tenantName, server.Name); err != nil {
 		return err
 	}
-	if m.Config.Standalone != nil && server != "" {
-		if err := m.setMCPPort(ctx, mutated, ns, server); err != nil {
+	if m.Config.Standalone != nil {
+		port, err := standaloneMCPPort(server.Spec.Endpoint, server.Namespace)
+		if err != nil {
 			return err
 		}
+		pod.Annotations["runkora.io/mcp-port"] = strconv.Itoa(port)
 	}
-
 	return nil
 }
 

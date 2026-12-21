@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -138,7 +139,7 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 		_ = r.setTenantCondition(ctx, tenant, ConditionNamespaceReady, metav1.ConditionFalse,
-			"CreateFailed", err.Error())
+			namespaceFailureReason(err), err.Error())
 		_ = r.setTenantPhase(ctx, tenant, TenantPhaseDegraded)
 		return ctrl.Result{RequeueAfter: 15 * time.Second}, nil
 	}
@@ -442,6 +443,15 @@ func (r *TenantReconciler) oauthClientToTenants(ctx context.Context, obj client.
 // private helpers
 // -----------------------------------------------------------------------------
 
+var errMeshCapture = errors.New("tenant namespace still has mesh capture enabled")
+
+func namespaceFailureReason(err error) string {
+	if errors.Is(err, errMeshCapture) {
+		return "CaptureConflict"
+	}
+	return "CreateFailed"
+}
+
 // ensureNamespace creates the tenant namespace if it does not exist, or patches
 // it if required labels are missing. Namespace creation is done via client-go
 // CreateOrUpdate so Helm never owns the namespace (avoiding the ownership
@@ -480,7 +490,7 @@ func (r *TenantReconciler) ensureNamespace(ctx context.Context, tenant *KoraTena
 		stale := staleInjectionLabel(r.IstioRevision)
 		if standalone {
 			if existing.Labels["istio.io/dataplane-mode"] == "ambient" || existing.Labels["istio.io/rev"] != "" || existing.Labels["istio-injection"] == labelEnabled {
-				return fmt.Errorf("tenant namespace %q still has mesh capture enabled", ns)
+				return fmt.Errorf("%w: %q", errMeshCapture, ns)
 			}
 			stale = "spiffe.io/spire-managed"
 		}

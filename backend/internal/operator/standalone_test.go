@@ -2,12 +2,18 @@ package operator
 
 import (
 	"encoding/json"
+	"io"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 func TestStandaloneAdmission(t *testing.T) {
@@ -33,6 +39,23 @@ func TestStandaloneAdmission(t *testing.T) {
 	}
 	if _, err = ParseStandaloneInjection("{}"); err == nil {
 		t.Fatal("accepted empty bootstrap")
+	}
+	for field, reason := range map[string]string{
+		"Bootstrap": "bootstrap", "Agent": "agent", "Service": "service",
+		"Volumes": "volumes", "ProxyEnv": "environment", "ProxyMounts": "mounts",
+	} {
+		var fragments map[string]json.RawMessage
+		if err = json.Unmarshal(raw, &fragments); err != nil {
+			t.Fatal(err)
+		}
+		delete(fragments, field)
+		broken, err := json.Marshal(fragments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = ParseStandaloneInjection(string(broken)); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("missing %s: %v", field, err)
+		}
 	}
 	p := sandboxLikePod()
 	p.Spec.ServiceAccountName = "sandbox"
@@ -113,7 +136,7 @@ func TestStandaloneAdmission(t *testing.T) {
 		"policy tenant":   func(p *corev1.Pod) { p.Annotations[podAnnotationTenantID] = "evil" },
 		"policy probe":    func(p *corev1.Pod) { p.Spec.InitContainers[5].StartupProbe = nil },
 		"unexpected UID": func(p *corev1.Pod) {
-			p.Spec.InitContainers = append(p.Spec.InitContainers, corev1.Container{Name: "extra"})
+			p.Spec.InitContainers = append(p.Spec.InitContainers, role("extra", 1350))
 		},
 		"additional container": func(p *corev1.Pod) { p.Spec.Containers = append(p.Spec.Containers, role("additional", 100)) },
 		"reserved MCP mount": func(p *corev1.Pod) {
@@ -166,14 +189,18 @@ func TestStandaloneTenant(t *testing.T) {
 	}
 }
 
-func TestStandaloneMCPProbePorts(t *testing.T) {
+func TestStandaloneMCPInjection(t *testing.T) {
+	m := testMutator()
+	m.Config.Standalone = &StandaloneInjection{}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{podLabelMCPServer: "tools"}}}
+	if err := m.injectTenant(pod, "a", nil); err == nil {
+		t.Fatal("accepted unregistered MCP label")
+	}
 	for _, port := range []string{"15021", "15022", "15023"} {
 		server := &MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "tools", Namespace: "tenant"}}
-		server.Spec.Endpoint = "http://tools:" + port
-		m := testMutator()
-		m.Client = fake.NewClientBuilder().WithScheme(NewScheme()).WithObjects(server).Build()
-		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}}}
-		err := m.setMCPPort(t.Context(), pod, server.Namespace, server.Name)
+		server.Spec.Endpoint = "http://tools.tenant.svc:" + port
+		pod := &corev1.Pod{}
+		err := m.injectTenant(pod, "a", server)
 		got := pod.Annotations["runkora.io/mcp-port"]
 		if port == "15023" {
 			if err != nil || got != port {
@@ -182,5 +209,30 @@ func TestStandaloneMCPProbePorts(t *testing.T) {
 		} else if err == nil || got != "" {
 			t.Errorf("reserved port %s: got %q, %v", port, got, err)
 		}
+	}
+}
+
+func TestStandaloneTenantMeshConflict(t *testing.T) {
+	old := standalone
+	standalone = true
+	t.Cleanup(func() { standalone = old })
+	tenant := marketTenant("example", true)
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenantNamespace(&tenant), Labels: map[string]string{"istio-injection": "enabled"}}}
+	c := fake.NewClientBuilder().WithScheme(NewScheme()).WithObjects(ns, &tenant).WithStatusSubresource(&KoraTenant{}).Build()
+	r := TenantReconciler{Client: c, Logger: logging.NewLoggerWithOutput(io.Discard)}
+	key := client.ObjectKeyFromObject(&tenant)
+	res, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	if err != nil || res.RequeueAfter == 0 {
+		t.Fatalf("reconcile: %v, %v", res, err)
+	}
+	if err := c.Get(t.Context(), key, &tenant); err != nil {
+		t.Fatal(err)
+	}
+	cond := meta.FindStatusCondition(tenant.Status.Conditions, ConditionNamespaceReady)
+	if tenant.Status.Phase != TenantPhaseDegraded || cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "CaptureConflict" {
+		t.Fatalf("unexpected conflict status: %+v", tenant.Status)
+	}
+	if err := c.Get(t.Context(), client.ObjectKeyFromObject(ns), ns); err != nil || ns.Labels["istio-injection"] != "enabled" {
+		t.Fatalf("mesh owner changed: %v, %v", ns.Labels, err)
 	}
 }
