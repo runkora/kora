@@ -1,0 +1,212 @@
+package operator
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+)
+
+const (
+	labelEnabled      = "enabled"
+	captureAnnotation = "runkora.io/capture"
+	workloadBundle    = "kora-workload-bundle"
+)
+
+// StandaloneInjection holds chart-rendered pod fragments. The webhook and
+// system Deployments use the same native sidecars and volume definitions.
+type StandaloneInjection struct {
+	Volumes     []corev1.Volume
+	Bootstrap   []corev1.Container
+	Agent       []corev1.Container
+	Service     []corev1.Container
+	ProxyEnv    []corev1.EnvVar
+	ProxyMounts []corev1.VolumeMount
+}
+
+func ParseStandaloneInjection(raw string) (*StandaloneInjection, error) {
+	var s StandaloneInjection
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		return nil, fmt.Errorf("decode pod fragments: %w", err)
+	}
+	for _, pair := range [][]corev1.Container{s.Agent, s.Service} {
+		if len(pair) != 2 || pair[0].Name != "kora-envoy-config" || pair[1].Name != "kora-envoy" {
+			return nil, fmt.Errorf("missing Envoy sidecars")
+		}
+	}
+	if len(s.Bootstrap) != 2 || s.Bootstrap[0].Name != "kora-capture-check" || s.Bootstrap[1].Name != "workload-identity" || len(s.Volumes) == 0 || len(s.ProxyEnv) == 0 || len(s.ProxyMounts) == 0 {
+		return nil, fmt.Errorf("missing capture or workload identity configuration")
+	}
+	return &s, nil
+}
+
+func (s *StandaloneInjection) inject(pod *corev1.Pod, service bool) error {
+	if pod.Spec.HostNetwork || (pod.Spec.ShareProcessNamespace != nil && *pod.Spec.ShareProcessNamespace) {
+		return fmt.Errorf("workload requires private network and process namespaces")
+	}
+	for _, v := range pod.Spec.Volumes {
+		if protectedVolume(v.Name) {
+			return fmt.Errorf("reserved volume %q", v.Name)
+		}
+	}
+	for _, c := range append(slices.Clone(pod.Spec.InitContainers), pod.Spec.Containers...) {
+		if reason := untrustedContainer(c, pod.Spec.SecurityContext); reason != "" {
+			return fmt.Errorf("container %q: %s", c.Name, reason)
+		}
+	}
+	delete(pod.Annotations, podAnnotationProxyConfig)
+	delete(pod.Annotations, "traffic.sidecar.istio.io/excludeOutboundPorts")
+	pod.Labels["sidecar.istio.io/inject"] = "false"
+	pod.Annotations[captureAnnotation] = "agent"
+	envoy := s.Agent
+	if service {
+		envoy = s.Service
+		pod.Annotations[captureAnnotation] = "service"
+	}
+	pod.Spec.Volumes = append(pod.Spec.Volumes, s.Volumes...)
+	pod.Spec.InitContainers = slices.Concat(s.Bootstrap, envoy, pod.Spec.InitContainers)
+	return nil
+}
+
+func protectedVolume(name string) bool {
+	switch name {
+	case "kora-proof", "kora-bundle", "kora-sds", "kora-svid", "kora-envoy-config", "kora-envoy-admin", volumeIdentityProxy, volumeOPAConfig:
+		return true
+	}
+	return false
+}
+
+func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext) string {
+	switch c.Name {
+	case "kora-capture-check", "workload-identity", "kora-envoy", "kora-envoy-config", containerIdentityProxy, containerOPA, "istio-proxy", "linkerd-proxy":
+		return "reserved sidecar name"
+	}
+	for _, mount := range c.VolumeMounts {
+		if protectedVolume(mount.Name) {
+			return "reserved workload volume"
+		}
+	}
+	var uid *int64
+	if podSC != nil {
+		uid = podSC.RunAsUser
+	}
+	if c.SecurityContext != nil && c.SecurityContext.RunAsUser != nil {
+		uid = c.SecurityContext.RunAsUser
+	}
+	if uid == nil {
+		return "an explicit non-root UID is required"
+	}
+	switch *uid {
+	case 0, 1200, 1350, 1351, 1370, opaRunAsUser:
+		return "reserved workload UID"
+	}
+	return ""
+}
+
+func (s *StandaloneInjection) validate(pod *corev1.Pod, ns *corev1.Namespace) string {
+	if competingCapture(pod, ns) {
+		return "competing mesh interception"
+	}
+	expected, mode := s.Agent, "agent"
+	if pod.Labels[podLabelMCPServer] != "" {
+		expected, mode = s.Service, "service"
+	}
+	if pod.Annotations[captureAnnotation] != mode || pod.Spec.HostNetwork || (pod.Spec.ShareProcessNamespace != nil && *pod.Spec.ShareProcessNamespace) {
+		return "invalid workload capture"
+	}
+	prefix := slices.Concat(s.Bootstrap, expected)
+	if len(pod.Spec.InitContainers) < len(prefix) {
+		return "missing workload initialization"
+	}
+	for i, want := range prefix {
+		got := pod.Spec.InitContainers[i]
+		if !matchesBootstrap(got, want) {
+			return "unexpected workload initialization"
+		}
+	}
+	return validateRemaining(pod, mode, len(prefix))
+}
+func validateRemaining(pod *corev1.Pod, mode string, n int) string {
+	for _, c := range pod.Spec.Containers {
+		if reason := untrustedContainer(c, pod.Spec.SecurityContext); reason != "" {
+			return reason
+		}
+	}
+	for _, c := range pod.Spec.InitContainers[n:] {
+		if mode == "agent" && (c.Name == containerIdentityProxy || c.Name == containerOPA) {
+			continue
+		}
+		if reason := untrustedContainer(c, pod.Spec.SecurityContext); reason != "" {
+			return reason
+		}
+	}
+	if mode == "agent" && (!hasContainer(pod, containerIdentityProxy) || !hasContainer(pod, containerOPA)) {
+		return "missing policy or identity proxy"
+	}
+	return ""
+}
+
+func (m *PodMutator) setMCPPort(ctx context.Context, pod *corev1.Pod, ns, name string) error {
+	srv := &MCPServer{}
+	if err := m.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, srv); err != nil {
+		return fmt.Errorf("get MCP server: %w", err)
+	}
+	port, err := srv.endpointPort()
+	if err != nil {
+		return fmt.Errorf("resolve MCP port: %w", err)
+	}
+	pod.Annotations["runkora.io/mcp-port"] = strconv.Itoa(int(port))
+	return nil
+}
+
+func (r *TenantReconciler) ensureWorkloadIdentity(ctx context.Context, tenant *KoraTenant) error {
+	if !standalone {
+		return nil
+	}
+	ns := tenantNamespace(tenant)
+	source := &corev1.ConfigMap{}
+	if err := r.Get(ctx, client.ObjectKey{Name: workloadBundle, Namespace: systemNamespace}, source); err != nil {
+		return fmt.Errorf("read workload bundle: %w", err)
+	}
+	if source.Data["bundle.pem"] == "" {
+		return fmt.Errorf("missing public workload bundle")
+	}
+	dst := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: workloadBundle, Namespace: ns}}
+	_, err := controllerutil.CreateOrPatch(ctx, r.Client, dst, func() error {
+		if dst.Data == nil {
+			dst.Data = map[string]string{}
+		}
+		dst.Data["bundle.pem"] = source.Data["bundle.pem"]
+		return controllerutil.SetControllerReference(tenant, dst, r.Scheme)
+	})
+	if err != nil {
+		return fmt.Errorf("project tenant workload bundle: %w", err)
+	}
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: ns}}
+	_, err = controllerutil.CreateOrPatch(ctx, r.Client, sa, func() error {
+		sa.AutomountServiceAccountToken = new(false)
+		return controllerutil.SetControllerReference(tenant, sa, r.Scheme)
+	})
+	if err != nil {
+		return fmt.Errorf("create sandbox service account: %w", err)
+	}
+	return nil
+}
+
+func competingCapture(pod *corev1.Pod, ns *corev1.Namespace) bool {
+	return ns.Labels["istio.io/dataplane-mode"] == "ambient" || ns.Labels["istio-injection"] == labelEnabled || ns.Labels["istio.io/rev"] != "" || pod.Labels["istio.io/dataplane-mode"] == "ambient" || pod.Annotations["sidecar.istio.io/status"] != ""
+}
+
+func matchesBootstrap(got, want corev1.Container) bool {
+	return got.Name == want.Name && got.Image == want.Image &&
+		slices.Equal(got.Command, want.Command) && slices.Equal(got.Args, want.Args) &&
+		got.SecurityContext != nil && want.SecurityContext != nil &&
+		got.SecurityContext.RunAsUser != nil && want.SecurityContext.RunAsUser != nil &&
+		*got.SecurityContext.RunAsUser == *want.SecurityContext.RunAsUser
+}

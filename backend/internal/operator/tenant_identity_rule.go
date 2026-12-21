@@ -23,6 +23,9 @@ const agentIdentityRuleName = "agent-identity-exchange"
 // and a connection opened on the pool certificate keeps that identity
 // (docs/adr/2026-11-22-agent-cold-tier.md).
 func (r *TenantReconciler) ensureAgentIdentityRule(ctx context.Context, tenant *KoraTenant) error {
+	if standalone {
+		return nil
+	}
 	if trustDomain == "" {
 		return errNoTrustDomain
 	}

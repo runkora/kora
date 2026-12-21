@@ -86,6 +86,13 @@ func mcpServiceEntries(entries []mcpServerRegistryEntry, taken, namespaces map[s
 // syncServiceEntries applies the desired ServiceEntries and deletes labeled
 // ones no registered server uses.
 func (a *MCPServerAggregator) syncServiceEntries(ctx context.Context, entries []mcpServerRegistryEntry) error {
+	if standalone {
+		return nil
+	}
+	return a.syncMeshEntries(ctx, entries)
+}
+
+func (a *MCPServerAggregator) syncMeshEntries(ctx context.Context, entries []mcpServerRegistryEntry) error {
 	existing, taken, err := a.operatorServiceEntries(ctx)
 	if err != nil {
 		return err

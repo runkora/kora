@@ -55,6 +55,7 @@ func main() {
 		platformMCP = append(platformMCP, operator.PlatformMCPServer(p))
 	}
 	operator.Apply(operator.Settings{
+		Standalone:         oc.Current.Install.Standalone,
 		SystemNamespace:    oc.Current.Install.SystemNamespace,
 		IstioNamespace:     oc.Current.Install.IstioNamespace,
 		TrustDomain:        oc.Current.Install.TrustDomain,
@@ -142,7 +143,9 @@ func run(ctx context.Context, restCfg *rest.Config, logger logging.Logger) error
 	if err := initControllers(mgr, logger, checks, b); err != nil {
 		return fmt.Errorf("register controllers: %w", err)
 	}
-	initWebhooks(mgr)
+	if err := initWebhooks(mgr); err != nil {
+		return err
+	}
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err
@@ -180,6 +183,7 @@ func runPreflightOnce(ctx context.Context, restCfg *rest.Config, logger logging.
 func preflightConfig() preflight.Config {
 	install := oc.Current.Install
 	return preflight.Config{
+		Standalone: install.Standalone, CaptureNamespace: install.CaptureNamespace,
 		TrustDomain:          install.TrustDomain,
 		SystemNamespace:      install.SystemNamespace,
 		IstioNamespace:       install.IstioNamespace,
@@ -245,8 +249,7 @@ func initManager(restCfg *rest.Config) (ctrl.Manager, error) {
 			SyncPeriod: &syncPeriod,
 			// The operator's Role covers InferenceProviders and ServiceEntries in the system namespace only.
 			ByObject: map[client.Object]cache.ByObject{
-				&ip.InferenceProvider{}:    {Namespaces: map[string]cache.Config{install.SystemNamespace: {}}},
-				operator.NewServiceEntry(): {Namespaces: map[string]cache.Config{install.SystemNamespace: {}}},
+				&ip.InferenceProvider{}: {Namespaces: map[string]cache.Config{install.SystemNamespace: {}}},
 				// The operator caches only the sandbox image warmer DaemonSets.
 				&appsv1.DaemonSet{}: {Label: operator.WarmerSelector()},
 				// The operator caches only the Secrets a TriggerSource may reference.
@@ -256,7 +259,7 @@ func initManager(restCfg *rest.Config) (ctrl.Manager, error) {
 		// Bypass the cache to avoid a cluster-wide Secret informer.
 		Client: client.Options{
 			Cache: &client.CacheOptions{
-				DisableFor: []client.Object{&corev1.Secret{}, &corev1.ConfigMap{}},
+				DisableFor: []client.Object{&corev1.Secret{}, &corev1.ConfigMap{}, &corev1.ServiceAccount{}},
 			},
 		},
 		LeaderElection:          oc.Current.Operator.LeaderElection,
@@ -269,17 +272,29 @@ func initManager(restCfg *rest.Config) (ctrl.Manager, error) {
 		}),
 	}
 
+	if !install.Standalone {
+		opts.Cache.ByObject[operator.NewServiceEntry()] = cache.ByObject{Namespaces: map[string]cache.Config{install.SystemNamespace: {}}}
+	}
 	return ctrl.NewManager(restCfg, opts)
 }
 
-func initWebhooks(mgr ctrl.Manager) {
+func initWebhooks(mgr ctrl.Manager) error {
 	install := oc.Current.Install
+	var sidecars *operator.StandaloneInjection
+	if install.Standalone {
+		var err error
+		sidecars, err = operator.ParseStandaloneInjection(install.StandaloneInjection)
+		if err != nil {
+			return fmt.Errorf("load standalone injection: %w", err)
+		}
+	}
 	decoder := admission.NewDecoder(mgr.GetScheme())
 	mgr.GetWebhookServer().Register("/mutate-pod", &webhook.Admission{
 		Handler: &operator.PodMutator{
 			Client:  mgr.GetClient(),
 			Decoder: decoder,
 			Config: operator.InjectionConfig{
+				Standalone:              sidecars,
 				SystemNamespace:         install.SystemNamespace,
 				ImagePullSecrets:        install.ImagePullSecrets,
 				OTLPEndpoint:            observability.TenantOTLPEndpoint(),
@@ -303,6 +318,7 @@ func initWebhooks(mgr ctrl.Manager) {
 	})
 	mgr.GetWebhookServer().Register("/validate-pod", &webhook.Admission{
 		Handler: &operator.PodValidator{
+			Standalone:    sidecars,
 			Client:        mgr.GetClient(),
 			Decoder:       decoder,
 			IstioRevision: install.IstioRevision,
@@ -314,6 +330,7 @@ func initWebhooks(mgr ctrl.Manager) {
 			Decoder: decoder,
 		},
 	})
+	return nil
 }
 
 func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.Runner, b brand.Brand) error {
@@ -362,28 +379,7 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 		return fmt.Errorf("add tenant registry seed: %w", err)
 	}
 
-	providerReconciler := &operator.InferenceProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}
-	if err := providerReconciler.SetupWithManager(mgr); err != nil {
-		return err
-	}
-
-	sandboxImageReconciler := &operator.SandboxImageReconciler{
-		Client:      mgr.GetClient(),
-		Scheme:      mgr.GetScheme(),
-		Registry:    operator.NewRemoteRegistry(install.SandboxImages.RegistryMirrors),
-		Logger:      logger,
-		PullSecrets: install.ImagePullSecrets,
-		Placement:   operator.WarmerPlacement(install.SandboxImages.WarmerPlacement),
-		Sidecars: operator.WarmerSidecars{
-			IdentityProxy: install.Injection.IdentityProxyImage,
-			OPA:           install.Injection.OPAImage,
-			Istio: func(ctx context.Context) (preflight.ProxyImage, error) {
-				return preflight.IstioProxyImage(ctx, mgr.GetClient(), install.IstioNamespace, install.IstioRevision)
-			},
-		},
-		Resync: oc.Current.SyncPeriod(),
-	}
-	if err := sandboxImageReconciler.SetupWithManager(mgr); err != nil {
+	if err := initNetworkControllers(mgr, logger); err != nil {
 		return err
 	}
 
@@ -527,4 +523,37 @@ func bundledSandboxImages(in map[string]oc.BundledSandboxImage) map[string]opera
 		out[key] = operator.BundledSandboxImage{Image: img.Image, Enabled: img.Enabled, Warm: img.Warm}
 	}
 	return out
+}
+
+func initNetworkControllers(mgr ctrl.Manager, logger logging.Logger) error {
+	install := oc.Current.Install
+	if !install.Standalone {
+		providerReconciler := &operator.InferenceProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}
+		if err := providerReconciler.SetupWithManager(mgr); err != nil {
+			return err
+		}
+	}
+	sandboxImageReconciler := &operator.SandboxImageReconciler{
+		Client:      mgr.GetClient(),
+		Scheme:      mgr.GetScheme(),
+		Registry:    operator.NewRemoteRegistry(install.SandboxImages.RegistryMirrors),
+		Logger:      logger,
+		PullSecrets: install.ImagePullSecrets,
+		Placement:   operator.WarmerPlacement(install.SandboxImages.WarmerPlacement),
+		Sidecars: operator.WarmerSidecars{
+			IdentityProxy: install.Injection.IdentityProxyImage,
+			OPA:           install.Injection.OPAImage,
+			Istio: func(ctx context.Context) (preflight.ProxyImage, error) {
+				if install.Standalone {
+					return preflight.ProxyImage{Ref: install.EnvoyImage, PullSecrets: install.ImagePullSecrets}, nil
+				}
+				return preflight.IstioProxyImage(ctx, mgr.GetClient(), install.IstioNamespace, install.IstioRevision)
+			},
+		},
+		Resync: oc.Current.SyncPeriod(),
+	}
+	if err := sandboxImageReconciler.SetupWithManager(mgr); err != nil {
+		return err
+	}
+	return nil
 }

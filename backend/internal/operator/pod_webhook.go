@@ -72,6 +72,7 @@ const (
 // InjectionConfig describes the containers the webhook adds to every tenant pod.
 // Fixed at install time from the chart's identityProxy and opaGateway values.
 type InjectionConfig struct {
+	Standalone       *StandaloneInjection
 	SystemNamespace  string
 	ImagePullSecrets []string
 
@@ -149,8 +150,8 @@ func (m *PodMutator) Handle(ctx context.Context, req admission.Request) admissio
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
-		if err = m.mutate(mutated, tenantName, server); err != nil {
-			return admission.Errored(http.StatusInternalServerError, err)
+		if err = m.injectTenant(ctx, mutated, tenantName, server, req.Namespace); err != nil {
+			return admission.Denied(err.Error())
 		}
 	}
 
@@ -216,8 +217,8 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 		delete(pod.Labels, podLabelIdentityProxy)
 		delete(pod.Labels, podLabelOPAPolicy)
 	} else {
-		pod.Labels[podLabelOPAPolicy] = "enabled"
-		pod.Labels[podLabelIdentityProxy] = "enabled"
+		pod.Labels[podLabelOPAPolicy] = labelEnabled
+		pod.Labels[podLabelIdentityProxy] = labelEnabled
 		pod.Annotations[podAnnotationTenantID] = tenantName
 	}
 
@@ -228,36 +229,18 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 		return fmt.Errorf("pod declares its own %q container; Istio injects that", name)
 	}
 
-	proxyCfg, err := mergeProxyConfig(pod.Annotations[podAnnotationProxyConfig])
-	if err != nil {
-		return fmt.Errorf("merge %s: %w", podAnnotationProxyConfig, err)
-	}
-	pod.Annotations[podAnnotationProxyConfig] = proxyCfg
-
 	for _, name := range m.Config.ImagePullSecrets {
 		if !hasPullSecret(pod.Spec.ImagePullSecrets, name) {
 			pod.Spec.ImagePullSecrets = append(pod.Spec.ImagePullSecrets, corev1.LocalObjectReference{Name: name})
 		}
 	}
 
-	// istio-proxy mounts a volume of this name, which is how the sidecar reaches
-	// the SPIFFE socket for its certificate. Both classes need it.
-	ensureVolume(&pod.Spec, corev1.Volume{
-		Name: volumeSpireSocket,
-		VolumeSource: corev1.VolumeSource{
-			CSI: &corev1.CSIVolumeSource{Driver: "csi.spiffe.io", ReadOnly: new(true)},
-		},
-	})
-
+	if err := m.injectNetwork(pod, mcpServer); err != nil {
+		return err
+	}
 	if mcpServer != "" {
 		return nil
 	}
-
-	mounts, err := mergeUserVolumeMounts(pod.Annotations[podAnnotationUserVolumeMount])
-	if err != nil {
-		return fmt.Errorf("merge %s: %w", podAnnotationUserVolumeMount, err)
-	}
-	pod.Annotations[podAnnotationUserVolumeMount] = mounts
 
 	ensureVolume(&pod.Spec, corev1.Volume{
 		Name:         volumeIdentityProxy,
@@ -283,8 +266,21 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 	if pod.Labels[podLabelRole] == podRoleSandbox {
 		m.pinSandboxSidecars(pod, &idProxy, &opa)
 	}
+	if s := m.Config.Standalone; s != nil {
+		idProxy.SecurityContext = restrictedContainerSecurityContext(1351)
+		idProxy.VolumeMounts = append(idProxy.VolumeMounts[:1], s.ProxyMounts...)
+		idProxy.Env = append(slices.DeleteFunc(idProxy.Env, func(e corev1.EnvVar) bool {
+			return e.Name == "KORA_IDENTITY_SERVICE_URL" || e.Name == "SPIFFE_ENDPOINT_SOCKET"
+		}), s.ProxyEnv...)
+	}
 	setGoMemLimit(&idProxy)
 	setGoMemLimit(&opa)
+	if m.Config.Standalone != nil {
+		idProxy.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
+		opa.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
+		pod.Spec.InitContainers = slices.Insert(pod.Spec.InitContainers, 4, idProxy, opa)
+		return nil
+	}
 	ensureNativeSidecar(&pod.Spec, idProxy)
 	ensureNativeSidecar(&pod.Spec, opa)
 	return nil
@@ -553,4 +549,50 @@ func restrictedContainerSecurityContext(uid int64) *corev1.SecurityContext {
 		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 		SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 	}
+}
+
+func (m *PodMutator) injectTenant(ctx context.Context, mutated *corev1.Pod, tenantName, server, ns string) error {
+	if m.Config.Standalone != nil && server == "" && mutated.Labels[podLabelMCPServer] != "" {
+		return fmt.Errorf("unregistered MCP workload")
+	}
+	if err := m.mutate(mutated, tenantName, server); err != nil {
+		return err
+	}
+	if m.Config.Standalone != nil && server != "" {
+		if err := m.setMCPPort(ctx, mutated, ns, server); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (m *PodMutator) injectNetwork(pod *corev1.Pod, mcpServer string) error {
+	if s := m.Config.Standalone; s != nil {
+		return s.inject(pod, mcpServer != "")
+	}
+	proxyCfg, err := mergeProxyConfig(pod.Annotations[podAnnotationProxyConfig])
+	if err != nil {
+		return fmt.Errorf("merge %s: %w", podAnnotationProxyConfig, err)
+	}
+	pod.Annotations[podAnnotationProxyConfig] = proxyCfg
+
+	// istio-proxy mounts a volume of this name, which is how the sidecar reaches
+	// the SPIFFE socket for its certificate. Both classes need it.
+	ensureVolume(&pod.Spec, corev1.Volume{
+		Name: volumeSpireSocket,
+		VolumeSource: corev1.VolumeSource{
+			CSI: &corev1.CSIVolumeSource{Driver: "csi.spiffe.io", ReadOnly: new(true)},
+		},
+	})
+
+	if mcpServer == "" {
+		mounts, err := mergeUserVolumeMounts(pod.Annotations[podAnnotationUserVolumeMount])
+		if err != nil {
+			return fmt.Errorf("merge %s: %w", podAnnotationUserVolumeMount, err)
+		}
+		pod.Annotations[podAnnotationUserVolumeMount] = mounts
+	}
+
+	return nil
 }

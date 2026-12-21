@@ -186,6 +186,9 @@ func (r *MCPServerReconciler) reconcilePolicies(ctx context.Context, srv *MCPSer
 		return mcpPolicyResult{}, fmt.Errorf(
 			"MCPServer %q needs a trust domain to name the tool-gateway's identity: set global.trustDomain", srv.Name)
 	}
+	if standalone {
+		return mcpPolicyResult{applies: true, pods: len(pods.Items)}, nil
+	}
 	authz := srv.authorizationPolicy(port)
 	if err := controllerutil.SetControllerReference(srv, authz, r.Scheme); err != nil {
 		return mcpPolicyResult{}, fmt.Errorf("own authorization policy for %q: %w", srv.Name, err)

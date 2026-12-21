@@ -4,6 +4,7 @@ package operator
 // the life of the process. Read by every aggregator and reconciler that
 // names the system namespace.
 var (
+	standalone bool
 	// systemNamespace is where kora's services and the aggregated registries live.
 	systemNamespace = "kora-system"
 
@@ -32,6 +33,7 @@ type PlatformMCPServer struct {
 
 // Settings are the install-time values main wires in before starting the manager.
 type Settings struct {
+	Standalone         bool
 	SystemNamespace    string
 	IstioNamespace     string
 	TrustDomain        string
@@ -41,6 +43,7 @@ type Settings struct {
 // Apply sets the package-level install settings. Call once, before any
 // reconciler or aggregator is constructed.
 func Apply(s Settings) {
+	standalone = s.Standalone
 	if s.SystemNamespace != "" {
 		systemNamespace = s.SystemNamespace
 	}

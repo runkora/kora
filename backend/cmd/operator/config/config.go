@@ -55,12 +55,16 @@ type Declared struct {
 
 // Install contains chart-supplied settings.
 type Install struct {
-	TrustDomain      string   `yaml:"trustDomain"`
-	SystemNamespace  string   `yaml:"systemNamespace"`
-	IstioNamespace   string   `yaml:"istioNamespace"`
-	IstioRevision    string   `yaml:"istioRevision"`
-	SPIREClassName   string   `yaml:"spireClassName"`
-	ImagePullSecrets []string `yaml:"imagePullSecrets"`
+	Standalone          bool     `yaml:"standalone"`
+	CaptureNamespace    string   `yaml:"captureNamespace"`
+	StandaloneInjection string   `yaml:"standaloneInjection"`
+	EnvoyImage          string   `yaml:"envoyImage"`
+	TrustDomain         string   `yaml:"trustDomain"`
+	SystemNamespace     string   `yaml:"systemNamespace"`
+	IstioNamespace      string   `yaml:"istioNamespace"`
+	IstioRevision       string   `yaml:"istioRevision"`
+	SPIREClassName      string   `yaml:"spireClassName"`
+	ImagePullSecrets    []string `yaml:"imagePullSecrets"`
 
 	// CollectorNamespace is the in-cluster namespace of the OTLP collector
 	// agent pods may export to.
