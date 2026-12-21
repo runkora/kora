@@ -38,6 +38,12 @@ Inbound listeners will select the application by original destination port. Plai
 
 Known internal authorities will resolve through explicit service clusters. Direct pod connections will use original destinations only for declared workload ports and peer identities. The proxy will send explicit CONNECT requests and intercepted TLS with a server name to the egress gateway. Neither path will give the caller a direct external route. Providers, tool registrations and connection removals take effect in the owning gateways and policy bundles. Changes to the service graph require a new pod revision.
 
+### Dynamic destinations
+
+The scheduler will dial a pod address with the tenant namespace and bound agent slug in the HTTP authority. Envoy will derive the exact agent SPIFFE URI from this authority and require it in the server certificate. A pool identity cannot receive session traffic.
+
+For tenant MCP workloads the operator will publish the workload URI with the server registration. The tool gateway will validate the Service name and any Integration address pin before sending the resolved address and expected URI over a private Unix socket to its Envoy. This keeps registration changes live without distributing endpoint credentials. Only the tool gateway and its publisher will have this socket. Each dynamic request requires a fresh TLS connection to verify the requested peer before sending the request.
+
 ## Consequences
 
 ### Positive

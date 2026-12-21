@@ -153,7 +153,7 @@ The selected Linux workers must support a privileged installer and compatible CN
 
 *   A missing chained binary blocked a new unrelated pod on the same test node. The installer will stage the binary before registration and verify deregistration before removal.
 *   Adding or removing a plugin file did not reliably change capture for new pods. The operator will test the data path after registration and rollback and withhold scheduling on drift.
-*   The projected token experiment established pod identity without proving which process held the token. Security review will assess the required evidence before the issuer design is selected.
+*   The projected token experiment established pod identity without proving which process held the token. Admission restricts access to the projected proof. Operators must restrict pod creation, exec and debugging.
 *   A test client resumed TLS after certificate expiry. Acceptance tests will cover expiration and identity changes on new, resumed and long-lived connections.
 
 ## Alternatives Considered
@@ -164,11 +164,13 @@ The selected Linux workers must support a privileged installer and compatible CN
 *   A separate RuntimeClass isolated a missing plugin in the lab. It requires customer control over runtime configuration and a second provider configuration to maintain.
 *   A service account per agent or run would scale Kubernetes objects with workload cardinality. A fixed identity at pod creation would miss the later pool bind.
 
-## Open Questions
+## Architecture decisions
 
-1.  Must the workload identity issuer prove the requesting process as SPIRE does? What evidence will bind an authorized workload to its key, and how will operators rotate or recover signing authority?
-2.  Which provider-supported registration and rollback mechanism will keep the primary CNI intact? How will kora verify coverage before startup and contain a failure during a run?
-3.  How will standalone Envoy proxies receive scoped updates and retire stale access? How will existing installations transition ingress, trust and active connections and recover from a partial upgrade?
+1.  [Workload identity](../adr/2026-12-21-standalone-workload-identity.md) binds a helper key to the live pod and controller assignment. Process attestation is outside this trust model.
+2.  [Chained capture](../adr/2026-12-21-chained-workload-capture.md) registers with the primary provider and verifies redirection before application startup.
+3.  [Standalone Envoy](../adr/2026-12-21-standalone-envoy.md) uses local configuration, file-based secret discovery and exact peer identities for dynamic destinations.
+
+Qualification still needs to cover signing authority recovery, long-lived connections and rollback during active runs.
 
 ## Timeline and Milestones
 
@@ -181,7 +183,7 @@ The selected Linux workers must support a privileged installer and compatible CN
 ### Key Milestones
 
 *   [x] PRD agreement
-*   [ ] Architecture decisions for identity, interception and standalone Envoy
+*   [x] Architecture decisions for identity, interception and standalone Envoy
 *   [ ] End-to-end validation and compatibility results
 *   [ ] Release
 
