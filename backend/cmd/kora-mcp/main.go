@@ -75,6 +75,7 @@ func realMain() error {
 		Triggers:    omc.Current.Backends.Triggers,
 		ToolGateway: omc.Current.Backends.ToolGateway,
 		Events:      omc.Current.Backends.Events,
+		Skills:      omc.Current.Backends.Skills,
 	}, jc, b)
 
 	controller := mcpkit.NewController("/mcp", srv)
