@@ -2,8 +2,9 @@ apiVersion: v2
 name: kora
 description: >
   kora's control plane runs the operator, the cluster-scoped identity and
-  gateway resources, and the platform services. Install kora-crds first, and
-  have Istio and SPIRE already running on the cluster.
+  gateway resources, and the platform services. Install kora-crds first.
+  The default profile uses Istio and SPIRE. Standalone enforcement uses
+  the kora capture installer and workload issuer.
 type: application
 version: 0.0.0
 appVersion: "0.0.0"
