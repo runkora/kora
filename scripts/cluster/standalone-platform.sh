@@ -209,7 +209,7 @@ if tenant patch pod "$pool" "$actor" --type=merge -p '{"metadata":{"labels":{"sp
   echo 'second bind unexpectedly allowed' >&2
   exit 1
 fi
-grep 'kora-agent-bind' denied || { cat denied >&2; exit 1; }
+grep -E "ValidatingAdmissionPolicy '(kora-agent-bind|kora-agents-pod-updates)'.*denied request" denied || { cat denied >&2; exit 1; }
 cat >sandbox.yaml <<YAML
 apiVersion: v1
 kind: Pod
