@@ -1,6 +1,7 @@
 # Enforcement Sidecar Injection, Preflight and Restricted Pod Security
 
 **Status:** Accepted (Amended 2026-10-02, 2026-10-12)
+**Amended by:** [Chained workload traffic capture](2026-12-21-chained-workload-capture.md) for standalone deployments.
 **Date:** 2026-09-04
 **Deciders:** Justin Wilkin
 **Technical Story:** Companion to [Install and Distribution Model](2026-09-04-install-and-distribution-model.md). That ADR removes the operator's installation of Istio, which is the only place kora's three sidecar injection templates were delivered. This ADR decides how the identity-proxy, the tenant OPA sidecar and the SPIRE proxy wiring reach pods in a mesh kora did not install, how the prerequisites contract is verified, and what changes so every kora pod admits under the Kubernetes restricted pod security profile. Implements the mesh-portability, fail-closed and restricted-profile requirements of the [Install and Distribution PRD](../prd/install-and-distribution.md).

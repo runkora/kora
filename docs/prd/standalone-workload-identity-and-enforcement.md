@@ -1,10 +1,12 @@
 # Standalone workload identity and enforcement - Product Requirements Document
 
-*   **Status** Approved
-*   **Created** 2026-12-21
-*   **Last Updated** 2026-12-21
-*   **Owner** kora Core Team
-*   **Stakeholders** Platform operators, security reviewers and agent developers
+**Status:** Approved
+**Created:** 2026-12-21
+**Last Updated:** 2026-12-21
+**Owner:** kora Core Team
+**Stakeholders:** Platform operators, security reviewers and agent developers
+
+---
 
 ## Executive Summary
 
@@ -116,6 +118,7 @@ Each additional provider and runtime combination will need its own compatibility
 *   [ ] Rotate workload certificates and trust roots independently of the tenant TLS interception CA. Cover expiry, revocation, resumed sessions and established streams.
 *   [ ] Verify caller and destination identity on internal connections. Reject plaintext access to protected listeners and untrusted forwarded identity headers.
 *   [ ] Preserve dashboard, API, webhook, streaming, gRPC and run-scoped routes. Keep internal management paths private.
+*   [ ] Require tenant MCP workloads to use an HTTP Service in their own namespace. Reserve ports `15021` and `15022` for Envoy and workload identity readiness probes.
 *   [ ] Apply additions, changes and removals of providers, MCP servers and tenant destinations to running proxies. Report stale or rejected updates.
 *   [ ] Test literal IPs, alternate ports, DNS, IPv4, IPv6, UDP, QUIC and secondary interfaces. Deny ungoverned traffic and reject unsupported network configurations.
 *   [ ] Keep independent network policies in place. Prevent untrusted processes from using proxy exemptions or changing interception rules.
