@@ -23,11 +23,14 @@ spec:
         # resources into, with its SPIFFE identity /system/operator.
         {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
         {{- if not .Values.standalone.enabled }}
+        # The API server calls the webhook (9443), the kubelet probes 8081
+        # and Prometheus scrapes 8080. None presents a mesh certificate.
         traffic.sidecar.istio.io/excludeInboundPorts: "9443,8081,8080"
         # Only the calls to kora services go through the mesh. The kube-apiserver
         # and the image registries the operator reads stay direct. The mesh's
         # outbound policy may not list them.
         traffic.sidecar.istio.io/excludeOutboundPorts: {{ $ports := list "443" "6443" }}{{ range .Values.agents.sandboxImages.registryPorts }}{{ $ports = append $ports (toString .) }}{{ end }}{{ $ports | uniq | join "," | quote }}
+        # Keep Prometheus on controller-runtime's own listener.
         prometheus.istio.io/merge-metrics: "false"
         {{- end }}
         checksum/config: {{ include (print $.Template.BasePath "/operator/config.yaml") . | sha256sum }}

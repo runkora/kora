@@ -82,6 +82,11 @@ seccompProfile:
   command: ["/usr/local/bin/envoy"]
   args: ["-c", "/etc/kora/envoy/bootstrap.json", "--concurrency", {{ $r.Values.standalone.envoy.concurrency | quote }}, "--log-level", "warning"]
   {{- if .edge }}
+  # Keep serving in-flight requests while the Service removes this endpoint.
+  lifecycle:
+    preStop:
+      sleep:
+        seconds: 5
   ports:
     - name: edge-http
       containerPort: 8180

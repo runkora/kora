@@ -124,7 +124,7 @@ spec:
       {{- include "kora.imagePullSecrets" . | nindent 6 }}
       nodeSelector:
         {{- mustMergeOverwrite (deepCopy $c.nodeSelector) (dict "kubernetes.io/os" "linux") | toYaml | nindent 8 }}
-      {{- with $c.tolerations }}
+      {{- with ($c.tolerations | default .Values.global.tolerations) }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}

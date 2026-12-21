@@ -17,7 +17,8 @@ must carry the SPIRE wiring in deploy/reference/values/gateway-byo.yaml.
 The issuer reads Secret kora-workload-issuer and ConfigMap kora-workload-bundle
 in {{ include "kora.systemNamespace" . }}.
 
-{{ end -}}
+{{- end }}
+
 Prerequisites are verified by the operator's preflight. Check it with:
 
   kubectl get koratenants -A

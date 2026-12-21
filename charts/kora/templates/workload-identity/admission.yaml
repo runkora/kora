@@ -47,6 +47,15 @@ spec:
         (!(has(object.metadata.annotations) && k in object.metadata.annotations) ||
         oldObject.metadata.annotations[k] == object.metadata.annotations[k]))
       message: Capture mode, MCP port and tenant cannot change on a protected pod.
+    # kora-agent-bind protects SPIFFE labels and the pool bind. The issuer
+    # also checks the MCPServer selected by the webhook at creation.
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        (has(oldObject.metadata.labels) && 'runkora.io/mcp-server' in oldObject.metadata.labels ?
+          [oldObject.metadata.labels['runkora.io/mcp-server']] : []) ==
+        (has(object.metadata.labels) && 'runkora.io/mcp-server' in object.metadata.labels ?
+          [object.metadata.labels['runkora.io/mcp-server']] : [])
+      message: The MCPServer assigned to a protected pod cannot change.
     - expression: >-
         (!has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0) &&
         (!has(object.spec.shareProcessNamespace) || !object.spec.shareProcessNamespace)

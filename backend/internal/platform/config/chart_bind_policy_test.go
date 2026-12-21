@@ -393,7 +393,7 @@ func TestChartKoraAgentsDeletePolicyMatch(t *testing.T) {
 }
 
 func TestChartWorkloadIdentityPolicy(t *testing.T) {
-	docs := renderDocsWithValues(t, standaloneValues+"global: {imageRegistry: test.local, imageTag: test}\n", "templates/workload-identity/admission.yaml")
+	docs := renderDocsWithValues(t, standaloneValues+"global: {imageRegistry: test.local, imageTag: test}\n", "templates/workload-identity/admission.yaml", "templates/agents/bind-policy.yaml")
 	allowed := admissionPolicyFrom(t, docs, "kora-workload-identity")
 	const image = "test.local/kora-workload-identity:test"
 	helper := func(img, action string, uid int) map[string]any {
@@ -432,6 +432,38 @@ func TestChartWorkloadIdentityPolicy(t *testing.T) {
 	pod := func(notes map[string]string) map[string]any {
 		return map[string]any{"metadata": map[string]any{"annotations": notes}, "spec": map[string]any{"serviceAccountName": "session-manager-pool", "initContainers": []any{}, "containers": []any{}}}
 	}
+	for key, value := range map[string]any{"shareProcessNamespace": true, "ephemeralContainers": []any{map[string]any{"name": "debug"}}} {
+		changed := pod(nil)
+		changed["spec"].(map[string]any)[key] = value
+		if allowed(admission{op: "UPDATE", obj: changed, oldObj: pod(nil)}) {
+			t.Errorf("admitted %s", key)
+		}
+	}
+	bind := admissionPolicyFrom(t, docs, "kora-agent-bind")
+	updates := admissionPolicyFrom(t, docs, "kora-agents-pod-updates")
+	workload := func(account string, labels map[string]string) map[string]any {
+		spec := map[string]any{"serviceAccountName": account, "initContainers": []any{valid}, "containers": []any{}}
+		return map[string]any{"metadata": map[string]any{"labels": labels}, "spec": spec}
+	}
+	pool := workload("session-manager-pool", map[string]string{"runkora.io/pool": "true"})
+	agent := workload("session-manager-pool", map[string]string{"spiffe.io/agent": "reviewer", "app": "reviewer"})
+	mcp := workload("default", map[string]string{"spiffe.io/service": "git", "runkora.io/mcp-server": "git"})
+	for _, tc := range []struct {
+		user      string
+		old, next map[string]any
+		want      bool
+	}{
+		{koraAgents, pool, agent, true},
+		{"tenant", pool, agent, false},
+		{"tenant", mcp, mcp, true},
+		{"tenant", mcp, workload("default", map[string]string{"spiffe.io/service": "git", "runkora.io/mcp-server": "other"}), false},
+		{"tenant", mcp, workload("default", map[string]string{"spiffe.io/service": "git"}), false},
+	} {
+		req := admission{op: "UPDATE", namespaceRole: "tenant", user: tc.user, oldObj: tc.old, obj: tc.next}
+		if got := allowed(req) && bind(req) && updates(req); got != tc.want {
+			t.Errorf("%s updating labels to %v allowed = %v", tc.user, field(tc.next, "metadata", "labels"), got)
+		}
+	}
 	original := map[string]string{"runkora.io/capture": "agent", "runkora.io/tenant-id": "acme"}
 	for _, tc := range []struct {
 		name, key, value string
@@ -454,5 +486,20 @@ func TestChartWorkloadIdentityPolicy(t *testing.T) {
 				t.Fatalf("allowed = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestChartWorkloadBundlePolicy(t *testing.T) {
+	const name = "kora-workload-bundle"
+	const operator = "system:serviceaccount:kora-system:kora-operator"
+	allowed := admissionPolicyFrom(t, renderDocsWithValues(t, standaloneValues, "templates/workload-identity/admission.yaml"), name)
+	for _, op := range []string{"CREATE", "UPDATE"} {
+		write := func(user, config string) bool {
+			obj := map[string]any{"metadata": map[string]any{"name": config}}
+			return allowed(admission{op: op, user: user, kind: "ConfigMap", obj: obj})
+		}
+		if !write(operator, name) || write(koraAgents, name) || !write(koraAgents, "unrelated") {
+			t.Errorf("%s must restrict only the trust bundle to the operator", op)
+		}
 	}
 }

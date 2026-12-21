@@ -546,10 +546,11 @@ Kubernetes: `>=1.34.0-0`
 | slackMcp.replicas | int | `1` | Replicas while a Slack Integration uses the server. Above 1 the chart adds a PodDisruptionBudget with minAvailable 1. |
 | slackMcp.resources.limits.memory | string | `"128Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | spire.className | string | `"spire-system-spire"` |  |
+| standalone.affinity | object | `{}` |  |
 | standalone.capture.binDir | string | `"/opt/cni/bin"` |  |
 | standalone.capture.ciliumNamespace | string | `"kube-system"` |  |
 | standalone.capture.confDir | string | `"/etc/cni/net.d"` |  |
-| standalone.capture.conflist | string | `"05-cilium.conflist"` | Existing CNI provider list to chain. For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`. |
+| standalone.capture.conflist | string | `"05-cilium.conflist"` | Existing CNI provider list to chain. |
 | standalone.capture.dnsIP | string | `""` |  |
 | standalone.capture.image.digest | string | `""` |  |
 | standalone.capture.image.repository | string | `"kora-cni"` |  |
@@ -560,7 +561,7 @@ Kubernetes: `>=1.34.0-0`
 | standalone.capture.resources.requests.cpu | string | `"20m"` |  |
 | standalone.capture.resources.requests.memory | string | `"32Mi"` |  |
 | standalone.capture.tolerations | list | `[]` |  |
-| standalone.enabled | bool | `false` | Use standalone capture with gateway.create=false. In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem). |
+| standalone.enabled | bool | `false` | Require networkPolicy.enabled=true, gateway.create=false and frontend.ingress.enabled=false. Keep the egress gateway ports at 8085 and 8086 and the triggers.authorizationPolicy values as shipped. For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`. The operator serves metrics on port 9465. In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem). |
 | standalone.envoy.concurrency | int | `2` | Worker threads per Envoy process. |
 | standalone.envoy.image.digest | string | `"sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566"` |  |
 | standalone.envoy.image.registry | string | `"docker.io"` |  |
@@ -576,9 +577,13 @@ Kubernetes: `>=1.34.0-0`
 | standalone.identity.resources.limits.memory | string | `"256Mi"` |  |
 | standalone.identity.resources.requests.cpu | string | `"25m"` |  |
 | standalone.identity.resources.requests.memory | string | `"64Mi"` |  |
+| standalone.nodeSelector | object | `{}` |  |
+| standalone.priorityClassName | string | `""` |  |
 | standalone.renderer.image.digest | string | `""` |  |
 | standalone.renderer.image.repository | string | `"kora-envoy-config"` |  |
 | standalone.renderer.image.tag | string | `""` |  |
+| standalone.tolerations | list | `[]` |  |
+| standalone.topologySpreadConstraints | list | `[]` |  |
 | theme.document | string | `""` | The full theme.yaml as one string, passed with `--set-file theme.document=theme.yaml` or Argo CD `fileParameters`. Slot URLs must be https and a font host must send Access-Control-Allow-Origin. The chart also reads productName for the backend and fails the render if it is outside the Hades product-name bounds. |
 | toolGateway.affinity | object | `{}` |  |
 | toolGateway.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |

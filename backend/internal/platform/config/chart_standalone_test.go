@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	operatorConfig "github.com/runkora/kora/backend/cmd/operator/config"
+	"github.com/runkora/kora/backend/internal/operator"
 	"github.com/runkora/kora/backend/internal/platform/envoyconfig"
 	"github.com/runkora/kora/backend/internal/platform/ports"
 )
@@ -15,6 +17,7 @@ const standaloneValues = "standalone: {enabled: true}\ngateway: {create: false}\
 func TestChartStandalone(t *testing.T) {
 	docs := renderDocsWithValues(t, standaloneValues+`global:
   nodeSelector: {pool: kora}
+  tolerations: [{key: workloads, operator: Exists}]
   imagePullPolicy: Always
   metrics: {scraperNamespace: monitoring}
 ingressGateway: {replicaCount: 2}
@@ -51,6 +54,9 @@ ingressGateway: {replicaCount: 2}
 			t.Error("operator scrape annotation differs from the metrics listener")
 		}
 		if name == "kora-cni" {
+			if ts, _ := field(template, "spec", "tolerations").([]any); len(ts) != 1 || field(ts[0], "key") != "workloads" {
+				t.Error("installer ignores global tolerations")
+			}
 			containers, _ := field(template, "spec", "containers").([]any)
 			if len(containers) != 1 {
 				t.Fatal("expected one capture installer")
@@ -102,7 +108,7 @@ ingressGateway: {replicaCount: 2}
 func checkHTTPProbe(t *testing.T, container any, kind string) {
 	t.Helper()
 	probe := field(container, kind)
-	if field(probe, "exec") != nil || field(probe, "httpGet", "path") != "/readyz" || field(probe, "httpGet", "port") != float64(15022) {
+	if field(probe, "exec") != nil || field(probe, "httpGet", "path") != "/readyz" || field(probe, "httpGet", "port") != float64(ports.WorkloadReadiness) {
 		t.Errorf("%v %s must use the in-process readiness listener, got %v", field(container, "name"), kind, probe)
 	}
 }
@@ -124,12 +130,29 @@ func TestChartStandaloneGuards(t *testing.T) {
 	renderChart(t, "egressGateway: {connectPort: 9085, adminPort: 9086}\n")
 }
 
+func TestChartStandaloneEndpoints(t *testing.T) {
+	tls := renderChart(t, standaloneValues, "--set", "gateway.tls.enabled=true")
+	cfg := loadRendered[operatorConfig.Config](t, tls, "cmd/operator")
+	if _, err := operator.ParseStandaloneInjection(cfg.Install.StandaloneInjection); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"targetPort: edge-https", "port: edge-https", "secretName: \"kora-gateway-tls\"", "containerPort: " + strconv.Itoa(ports.StandaloneOperatorMetrics)} {
+		if !strings.Contains(tls, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	ingress := renderChart(t, standaloneValues, "--set", "gateway.ingress.enabled=true,gateway.ports.http=8888", "-s", "templates/platform/gateway-ingress.yaml")
+	if strings.Count(ingress, "number: 8888") != 2 {
+		t.Error("ingress does not route both hosts to the gateway Service port")
+	}
+}
+
 func TestChartStandaloneCiliumWebhook(t *testing.T) {
 	const capability = "cilium.io/v2/CiliumNetworkPolicy"
-	policy := renderChart(t, standaloneValues, "--api-versions", capability, "-s", "templates/capture/api-policy.yaml")
-	for _, rule := range []string{"app: kora-operator", "fromEntities:\n        - kube-apiserver", "port: \"9443\""} {
+	policy := renderChart(t, standaloneValues, "--api-versions", capability, "-s", "templates/capture/api-policy.yaml", "-s", "templates/workload-identity/networkpolicy.yaml")
+	for _, rule := range []string{"name: workload-kube-api", "toEntities:\n        - kube-apiserver", "port: \"6443\"", "name: workload-enrollment", "name: workload-issuer-egress", "port: " + strconv.Itoa(ports.WorkloadIssuer), "app: kora-operator", "fromEntities:\n        - kube-apiserver", "port: \"9443\""} {
 		if !strings.Contains(policy, rule) {
-			t.Errorf("missing webhook rule %q in %s", rule, policy)
+			t.Errorf("missing API or issuer rule %q in %s", rule, policy)
 		}
 	}
 	for _, other := range []string{renderChart(t, standaloneValues), renderChart(t, "", "--api-versions", capability)} {

@@ -1294,8 +1294,16 @@ opaGateway:
   podLabels: {}
 
 standalone:
-  # -- Use standalone capture with gateway.create=false. In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem).
+  # -- Require networkPolicy.enabled=true, gateway.create=false and frontend.ingress.enabled=false.
+  # Keep the egress gateway ports at 8085 and 8086 and the triggers.authorizationPolicy values as shipped.
+  # For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`. The operator serves metrics on port 9465.
+  # In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem).
   enabled: false
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
   identity:
     # -- Issuer replicas. Two or more enable a disruption budget.
     replicas: 2
@@ -1340,7 +1348,6 @@ standalone:
     binDir: /opt/cni/bin
     confDir: /etc/cni/net.d
     # -- Existing CNI provider list to chain.
-    # For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`.
     conflist: 05-cilium.conflist
     ciliumNamespace: kube-system
     dnsIP: ""

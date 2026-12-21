@@ -31,7 +31,7 @@ spec:
               service:
                 name: {{ $.Values.ingressGateway.name }}
                 port:
-                  number: 80
+                  number: {{ ternary $.Values.gateway.ports.http 80 $.Values.standalone.enabled }}
     {{- end }}
   {{- with .Values.gateway.ingress.tls }}
   tls:
