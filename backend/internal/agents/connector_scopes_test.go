@@ -111,6 +111,25 @@ func TestEffectiveScopes_BaselineActions(t *testing.T) {
 	}
 }
 
+// A Kubernetes attachment gets cluster:read, which kubectl discovery and
+// events need, with whatever categories it grants (#1369).
+func TestEffectiveScopes_KubernetesBaseline(t *testing.T) {
+	r := NewScopeResolver(nil, stubConnResolver{adapter: "kubernetes", baseHost: "k8s.example.com"})
+	at := AgentType{
+		TenantID:   "acme",
+		Connectors: []Connector{{Connection: "kubernetes", Actions: []string{"workloads:read"}}},
+	}
+	scopes, err := r.EffectiveScopes(context.Background(), at)
+	if err != nil {
+		t.Fatalf("EffectiveScopes: %v", err)
+	}
+	for _, want := range []string{"connection:kubernetes:workloads:read", "connection:kubernetes:cluster:read"} {
+		if !slices.Contains(scopes, want) {
+			t.Errorf("EffectiveScopes missing %q (got %v)", want, scopes)
+		}
+	}
+}
+
 // TestValidateConnectors_Resources locks the resource rule against the
 // qualifier grammar the policy service accepts: one segment, no separators
 // (docs/adr/2026-07-22-connection-scope-qualifiers.md). The rule applies to

@@ -60,6 +60,25 @@ func TestActions_NonNil(t *testing.T) {
 }
 
 // TestEgressHosts_GitHub locks the host family a GitHub connector auto-allows.
+// TestBaselineActions locks the scopes every attachment of an adapter gets
+// unqualified: the probes its clients make before any real request. A
+// Kubernetes agent without cluster:read cannot run kubectl discovery, and
+// cannot read events (#1369).
+func TestBaselineActions(t *testing.T) {
+	cases := map[string][]string{
+		AdapterGitHubApp:        {ActionGitHubMetadataRead},
+		AdapterKubernetesBearer: {ActionClusterRead},
+		AdapterAPIKey:           {},
+		AdapterSlackBot:         {},
+		"unknown":               {},
+	}
+	for adapter, want := range cases {
+		if got := BaselineActions(adapter); !slices.Equal(got, want) {
+			t.Errorf("BaselineActions(%q) = %v, want %v", adapter, got, want)
+		}
+	}
+}
+
 func TestEgressHosts_GitHub(t *testing.T) {
 	saas := []string{"github.com", "api.github.com", "uploads.github.com", "codeload.github.com", "*.githubusercontent.com"}
 
