@@ -11,7 +11,7 @@ scripts/cluster/test-chained-capture.sh flannel
 scripts/cluster/test-chained-capture.sh cilium
 ```
 
-The Cilium test uses native routing, Kubernetes IPAM, kube-proxy replacement, host-only socket load balancing and a nonexclusive CNI configuration. Set `CILIUM_CHART` to an absolute path to a local chart archive for offline installation. The test checks capture again after a Cilium restart. Cloud IPAM, multi-node routing and other kernel configurations need separate qualification.
+The Cilium test uses native routing, Kubernetes IPAM, kube-proxy replacement, host-only socket load balancing and a nonexclusive CNI configuration. Set `CILIUM_CHART` to an absolute path to a local chart archive for offline installation. The test checks capture again after a Cilium restart. Cloud IPAM and other kernel configurations need separate qualification.
 
 Both tests check DNS, interception of a literal IPv4 destination, failure when the listener stops, isolation of another pod and restoration of the original provider list. A fresh protected pod must stay in initialization after removal. A fresh unrelated pod must start.
 
@@ -31,6 +31,8 @@ do
 done
 scripts/cluster/test-chained-capture.sh cilium --platform
 ```
+
+Set `KORA_TEST_AGENTS=2` to add two workers and exercise cross-node routing. On Cilium, the operator webhook accepts TCP 9443 from the API server identity even when the operator runs on a worker.
 
 The platform test creates its own signing material, Postgres, Redis and Dex. It stages the capture installer before creating application pods. The chart takes ownership of those fresh test resources. Only use this procedure in the disposable test environment. A pod whose network namespace predates registration needs replacement after the installer becomes ready.
 

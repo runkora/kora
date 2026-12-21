@@ -2,7 +2,6 @@
 # Invoked inside test-chained-capture.sh with a fresh k3d context.
 set -euo pipefail
 cluster=$1
-node=k3d-$cluster-server-0
 root=$(cd "$(dirname "$0")/../.." && pwd)
 [[ $cluster == kora-capture-* && $(kubectl config current-context) == "k3d-$cluster" ]]
 tag=${KORA_TEST_TAG:?Build the platform images and set KORA_TEST_TAG}
@@ -19,7 +18,7 @@ for svc in agents egress-gateway envoy-config events frontend identity identity-
   mcp migrate operator policy-service session-manager skills-service slack-mcp tool-gateway triggers workload-identity; do
   images+=("kora-$svc:$tag")
 done
-docker save "${images[@]}" | docker exec -i "$node" ctr images import - --platform linux/amd64
+import_test_images "${images[@]}"
 p=$(openssl rand -hex 24)
 docker run --rm -d --name "$cluster-db" --network "k3d-$cluster" -e POSTGRES_DB=kora -e POSTGRES_USER=kora -e POSTGRES_PASSWORD="$p" postgres:18-alpine
 docker run --rm -d --name "$cluster-cache" --network "k3d-$cluster" redis:8-alpine redis-server --requirepass "$p"

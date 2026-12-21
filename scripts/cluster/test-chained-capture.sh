@@ -46,8 +46,12 @@ for img in "${images[@]}"; do
   docker image inspect "$img" >/dev/null 2>&1 || docker pull "$img"
 done
 
+# Keep provider rollback tests on the single node whose conflist they inspect.
+workers=0
+if [[ ${2:-} == --platform ]]; then workers=${KORA_TEST_AGENTS:-0}; fi
+[[ $workers =~ ^[0-9]+$ ]] || { echo 'expected a worker count' >&2; exit 2; }
 created=true
-k3d cluster create "$cluster" --image rancher/k3s:v1.34.6-k3s1 --api-port 127.0.0.1:0 --no-lb \
+k3d cluster create "$cluster" --agents "$workers" --image rancher/k3s:v1.34.6-k3s1 --api-port 127.0.0.1:0 --no-lb \
   --kubeconfig-update-default=false --kubeconfig-switch-context=false \
   --k3s-arg '--disable=traefik,servicelb,metrics-server,local-storage@server:0' \
   "${args[@]}" --wait --timeout 90s
@@ -55,7 +59,22 @@ addr=$(docker port "$node" 6443/tcp)
 [[ $addr == 127.0.0.1:* ]]
 k3d kubeconfig get "$cluster" | sed "s/127.0.0.1:0/$addr/g" > "$KUBECONFIG"
 [[ $(kubectl config current-context) == "k3d-$cluster" ]]
-docker save "${images[@]}" "$image" | docker exec -i "$node" ctr images import - --platform linux/amd64
+# Both the provider and the platform need their local images on every worker.
+import_test_images() {
+  local target pid i
+  local -a pids=() targets=("k3d-$cluster-server-0")
+  for ((i=0; i<workers; i++)); do targets+=("k3d-$cluster-agent-$i"); done
+  docker save "$@" > images.tar
+  for target in "${targets[@]}"; do
+    docker exec -i "$target" ctr images import - --platform linux/amd64 < images.tar &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do wait "$pid"; done
+  rm images.tar
+}
+export workers
+export -f import_test_images
+import_test_images "${images[@]}" "$image"
 if [[ $provider == cilium ]]; then
   [[ $(docker inspect "$node" -f '{{.HostConfig.CgroupnsMode}}') == private ]]
   ip=$(docker inspect "$node" -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
