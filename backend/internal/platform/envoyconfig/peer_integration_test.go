@@ -25,8 +25,8 @@ import (
 	"time"
 )
 
-// Run with KORA_ENVOY_BIN pointing to the packaged Envoy binary. This tests
-// URI matching in Envoy's TLS validator, which a bootstrap parse cannot check.
+// CI extracts Envoy from the image pinned by the chart. Set KORA_ENVOY_BIN
+// to exercise Envoy's peer certificate validation locally.
 func TestEnvoyDynamicPeerTLS(t *testing.T) {
 	binary := os.Getenv("KORA_ENVOY_BIN")
 	if binary == "" {
@@ -77,8 +77,8 @@ func TestEnvoyDynamicPeerTLS(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
-		req.Header.Set(peerHeader, tc.peer)
-		req.Header.Set("X-Kora-Mcp-Address", s.Listener.Addr().String())
+		req.Header.Set(PeerHeader, tc.peer)
+		req.Header.Set(MCPAddressHeader, s.Listener.Addr().String())
 		resp, err := transport.RoundTrip(req)
 		cancel()
 		if err != nil {

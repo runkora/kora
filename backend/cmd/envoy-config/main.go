@@ -18,8 +18,6 @@ func main() {
 	var c envoyconfig.Config
 	flag.StringVar(&c.SystemNamespace, "system-namespace", "", "namespace of platform services")
 	flag.StringVar(&c.TrustDomain, "trust-domain", "", "SPIFFE trust domain")
-	flag.IntVar(&c.ConnectPort, "connect-port", 8085, "egress gateway CONNECT port")
-	flag.IntVar(&c.AdminPort, "admin-port", 8086, "egress gateway administration port")
 	dst := flag.String("output", "/etc/kora/envoy/bootstrap.json", "bootstrap file")
 	flag.Parse()
 	if err := render(c, *dst); err != nil {
@@ -31,26 +29,28 @@ func main() {
 func render(c envoyconfig.Config, dst string) error {
 	switch {
 	case os.Getenv("COMPONENT") != "" && os.Getenv("MCP_SERVICE") != "":
-		return errors.New("ambiguous proxy role")
+		return errors.New("ambiguous proxy role: both COMPONENT and MCP_SERVICE are set")
 	case os.Getenv("COMPONENT") != "":
 		c.Component = os.Getenv("COMPONENT")
 		if c.Component == "ingress-gateway" {
 			c.Edge = new(envoyconfig.Edge)
 			if err := json.Unmarshal([]byte(os.Getenv("EDGE_CONFIG")), c.Edge); err != nil {
-				return fmt.Errorf("edge config: %w", err)
+				return fmt.Errorf("parse EDGE_CONFIG: %w", err)
 			}
 		}
 	case os.Getenv("MCP_SERVICE") != "":
 		c.Component = envoyconfig.TenantService
 		port, err := strconv.Atoi(os.Getenv("MCP_PORT"))
 		if err != nil {
-			return fmt.Errorf("parse MCP port: %w", err)
+			return fmt.Errorf("parse MCP_PORT: %w", err)
 		}
 		c.MCPPort = port
 	case os.Getenv("WORKLOAD_ROLE") == "sandbox":
 		c.Component = envoyconfig.Sandbox
 	case os.Getenv("POOL") != "" || os.Getenv("AGENT") != "":
 		c.Component = envoyconfig.SessionManager
+	default:
+		return errors.New("missing proxy role: set COMPONENT, MCP_SERVICE, WORKLOAD_ROLE=sandbox, POOL or AGENT")
 	}
 	data, err := envoyconfig.Render(c)
 	if err != nil {

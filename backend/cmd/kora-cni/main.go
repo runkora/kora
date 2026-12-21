@@ -12,10 +12,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/ports"
 	"github.com/runkora/kora/backend/internal/platform/probes"
 )
 
@@ -42,11 +45,10 @@ func run(ctx context.Context) error {
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
 		case "install":
-			return probes.WithReadiness(ctx, 5*time.Second, func(ctx context.Context) (time.Time, error) {
-				return time.Time{}, ready(ctx)
+			var provider providerCheck
+			return probes.WithReadiness(ctx, logging.NewLogger(), 5*time.Second, func(ctx context.Context) (time.Time, error) {
+				return time.Time{}, provider.ready(ctx)
 			}, install)
-		case "ready":
-			return ready(ctx)
 		case "check":
 			return probe(ctx)
 		}
@@ -61,7 +63,7 @@ func run(ctx context.Context) error {
 	case "ADD", "CHECK":
 		return configure(ctx, os.Stdin, os.Stdout)
 	default:
-		return errors.New("expected install, ready, check or a CNI command")
+		return errors.New("expected install, check or a CNI command")
 	}
 }
 
@@ -130,7 +132,7 @@ func lookup(ctx context.Context, args string) (selection, error) {
 // temporary listener. No probe packet can leave the pod during startup.
 func probe(ctx context.Context) error {
 	var lc net.ListenConfig
-	l, err := lc.Listen(ctx, "tcp4", "127.0.0.1:16001")
+	l, err := lc.Listen(ctx, "tcp4", "127.0.0.1:"+strconv.Itoa(ports.CaptureHTTP))
 	if err != nil {
 		return fmt.Errorf("bind capture check: %w", err)
 	}

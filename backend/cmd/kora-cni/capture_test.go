@@ -3,11 +3,20 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"net"
+
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/metadata/fake"
 )
 
 func TestRewrite(t *testing.T) {
@@ -141,6 +150,44 @@ func TestCiliumPreflight(t *testing.T) {
 	}
 }
 
+func TestAdoptedRegistrationRecovery(t *testing.T) {
+	r := registration{path: filepath.Join(t.TempDir(), "primary.conflist")}
+	data := []byte(`{"name":"primary","cniVersion":"0.4.0","plugins":[{"type":"flannel"}]}`)
+	put := func(content []byte) {
+		if err := os.WriteFile(r.path, content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(data)
+	if err := r.update(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	r = registration{path: r.path}
+	if err := r.update(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if r.restoreProvider(t.Context()) {
+		t.Fatal("unchanged list consumed the repair")
+	}
+	put(bytes.Replace(data, []byte("primary"), []byte("changed"), 1))
+	if r.restoreProvider(t.Context()) {
+		t.Fatal("overwrote changed provider after installer restart")
+	}
+	put(data)
+	if !r.restoreProvider(t.Context()) {
+		t.Fatal("failed to recover after installer and provider restarted")
+	}
+	done := make(chan error, 1)
+	stopped := errors.New("socket closed")
+	done <- stopped
+	if err := r.watch(t.Context(), done, nil); !errors.Is(err, stopped) {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(r.path); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("rollback got %s, %v", got, err)
+	}
+}
+
 func TestProviderRestart(t *testing.T) {
 	reg := registration{path: filepath.Join(t.TempDir(), "primary.conflist")}
 	data := []byte(`{"name":"primary","cniVersion":"0.4.0","plugins":[{"type":"flannel"}]}`)
@@ -168,5 +215,66 @@ func TestProviderRestart(t *testing.T) {
 	detached, err := os.ReadFile(reg.path)
 	if err != nil || !bytes.Contains(detached, []byte("changed")) || bytes.Contains(detached, []byte(plugin)) {
 		t.Fatalf("provider config=%s, err=%v", detached, err)
+	}
+}
+
+func TestAgentOutputRedirects(t *testing.T) {
+	for _, sandbox := range []bool{false, true} {
+		rs, err := rules(selection{Mode: agentMode, Sandbox: sandbox, DNS: "10.43.0.10"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// apply inserts each rule at position one. Read the effective order.
+		var got []string
+		for _, r := range slices.Backward(rs) {
+			if r.tool == "iptables" && r.table == "nat" && r.chain == "OUTPUT" {
+				got = append(got, r.match)
+			}
+		}
+		want := []string{"-o lo ! -d 127.0.0.2 -j RETURN", "-m owner --uid-owner 1200 -j RETURN"}
+		if !sandbox {
+			want = append(want, "-p tcp --dport 50051 -m owner --uid-owner 100 -j RETURN")
+		}
+		// The catch-all must include direct addresses on arbitrary TCP ports.
+		want = append(want,
+			"-p tcp --dport 8443 -m owner --uid-owner 1350 -j RETURN",
+			"-p tcp -d 10.43.0.10 --dport 53 -j RETURN",
+			"-p tcp --dport 443 -j REDIRECT --to-ports 16003",
+			"-p tcp -j REDIRECT --to-ports 16001")
+		if !slices.Equal(got, want) {
+			t.Errorf("sandbox=%t: OUTPUT got %q, want %q", sandbox, got, want)
+		}
+	}
+}
+
+func TestSelector(t *testing.T) {
+	for _, tc := range []struct{ role, mode, uid, want string }{
+		{"sandbox", agentMode, "id", agentMode},
+		{"sandbox", serviceMode, "id", "invalid"},
+		{"mcp", serviceMode, "id", serviceMode},
+		{"", "", "id", ""},
+		{"", agentMode, "stale", "reject"},
+	} {
+		pod := &metav1.PartialObjectMetadata{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"}, ObjectMeta: metav1.ObjectMeta{
+			Name: "pod", Namespace: "ns", UID: "id", Labels: map[string]string{"runkora.io/role": tc.role},
+			Annotations: map[string]string{"runkora.io/capture": tc.mode},
+		}}
+		scheme := runtime.NewScheme()
+		scheme.AddKnownTypeWithName(pod.GroupVersionKind(), pod)
+		client := fake.NewSimpleMetadataClient(scheme, pod)
+		a, b := net.Pipe()
+		go handle(t.Context(), a, client.Resource(schema.GroupVersionResource{Version: "v1", Resource: "pods"}), "10.43.0.10")
+		if err := json.NewEncoder(b).Encode("K8S_POD_NAMESPACE=ns;K8S_POD_NAME=pod;K8S_POD_UID=" + tc.uid); err != nil {
+			t.Fatal(err)
+		}
+		var got selection
+		err := json.NewDecoder(b).Decode(&got)
+		b.Close()
+		if tc.want == "reject" && err != nil {
+			continue
+		}
+		if err != nil || got.Mode != tc.want || got.Sandbox != (tc.role == "sandbox") || got.DNS != "10.43.0.10" {
+			t.Errorf("%v: %+v, %v", tc, got, err)
+		}
 	}
 }

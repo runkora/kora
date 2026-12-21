@@ -14,6 +14,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	auth "k8s.io/api/authentication/v1"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -43,6 +44,19 @@ type attestor struct {
 	gateway string
 }
 
+// A missing object invalidates the assignment. Transport and API errors
+// remain distinguishable from a negative attestation.
+func (a attestor) read(ctx context.Context, key client.ObjectKey, obj client.Object) error {
+	err := a.api.Get(ctx, key, obj)
+	if apierrors.IsNotFound(err) {
+		return errDenied
+	}
+	if err != nil {
+		return fmt.Errorf("read %T: %w", obj, err)
+	}
+	return nil
+}
+
 func (a attestor) authenticate(ctx context.Context, proof string) (*v1.Pod, error) {
 	review := &auth.TokenReview{Spec: auth.TokenReviewSpec{Token: proof, Audiences: []string{audience}}}
 	if err := a.api.Create(ctx, review); err != nil {
@@ -59,7 +73,7 @@ func (a attestor) authenticate(ctx context.Context, proof string) (*v1.Pod, erro
 		return nil, errDenied
 	}
 	p := &v1.Pod{}
-	if err := a.api.Get(ctx, client.ObjectKey{Namespace: parts[2], Name: names[0]}, p); err != nil {
+	if err := a.read(ctx, client.ObjectKey{Namespace: parts[2], Name: names[0]}, p); err != nil {
 		return nil, fmt.Errorf("read workload: %w", err)
 	}
 	if !live(p, types.UID(uid[0])) || p.Spec.ServiceAccountName != parts[3] || !isolated(p) {
@@ -70,23 +84,27 @@ func (a attestor) authenticate(ctx context.Context, proof string) (*v1.Pod, erro
 
 // Wait only for an already issued pool identity. A watch event wakes the
 // request but never authorizes issuance: the proof and assignment are read again.
-func (a attestor) attest(ctx context.Context, proof string, wait bool) (spiffeid.ID, error) {
+func (a attestor) attest(ctx context.Context, proof string, wait time.Duration) (spiffeid.ID, error) {
 	p, err := a.authenticate(ctx, proof)
 	if err != nil {
 		return spiffeid.ID{}, err
 	}
 	id, err := a.assignment(ctx, p)
-	if err != nil || !wait || p.Labels[poolLabel] != "true" {
+	if err != nil || wait <= 0 || p.Labels[poolLabel] != "true" {
 		return id, err
 	}
-	if err = a.awaitChange(ctx, p); err != nil {
+	err = a.awaitChange(ctx, p, wait)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return spiffeid.ID{}, nil
+	}
+	if err != nil {
 		return spiffeid.ID{}, err
 	}
-	return a.attest(ctx, proof, false)
+	return a.attest(ctx, proof, 0)
 }
 
-func (a attestor) awaitChange(ctx context.Context, p *v1.Pod) error {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+func (a attestor) awaitChange(ctx context.Context, p *v1.Pod, wait time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	w, err := a.api.Watch(ctx, &v1.PodList{}, client.InNamespace(p.Namespace), client.MatchingFields{"metadata.name": p.Name},
 		&client.ListOptions{Raw: &meta.ListOptions{ResourceVersion: p.ResourceVersion}})
@@ -97,10 +115,16 @@ func (a attestor) awaitChange(ctx context.Context, p *v1.Pod) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return ctx.Err()
 		case e, ok := <-w.ResultChan():
-			if !ok || e.Type == watch.Error || e.Type == watch.Deleted {
-				return nil
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if !ok || e.Type == watch.Error {
+				return errors.New("pool watch interrupted")
+			}
+			if e.Type == watch.Deleted {
+				return errDenied
 			}
 			if obj, ok := e.Object.(*v1.Pod); ok && (obj.UID != p.UID || obj.Labels[poolLabel] != "true") {
 				return nil
@@ -170,8 +194,11 @@ func (a attestor) assignment(ctx context.Context, p *v1.Pod) (spiffeid.ID, error
 			account = "kora-gateway"
 			deployment = a.gateway
 		}
-		if c == "" || p.Spec.ServiceAccountName != account || !a.deployment(ctx, p, deployment) {
+		if c == "" || p.Spec.ServiceAccountName != account {
 			return empty, errDenied
+		}
+		if err := a.deployment(ctx, p, deployment); err != nil {
+			return empty, err
 		}
 		return spiffeid.FromSegments(a.domain, "system", c)
 	}
@@ -184,7 +211,7 @@ func (a attestor) assignment(ctx context.Context, p *v1.Pod) (spiffeid.ID, error
 
 func (a attestor) tenant(ctx context.Context, namespace string) (*unstructured.Unstructured, error) {
 	ns := &v1.Namespace{}
-	if err := a.api.Get(ctx, client.ObjectKey{Name: namespace}, ns); err != nil {
+	if err := a.read(ctx, client.ObjectKey{Name: namespace}, ns); err != nil {
 		return nil, fmt.Errorf("read namespace: %w", err)
 	}
 	name := ns.Labels["runkora.io/tenant"]
@@ -193,7 +220,7 @@ func (a attestor) tenant(ctx context.Context, namespace string) (*unstructured.U
 	}
 	t := &unstructured.Unstructured{}
 	t.SetGroupVersionKind(schema.GroupVersionKind{Group: "runkora.io", Version: "v1alpha1", Kind: "KoraTenant"})
-	if err := a.api.Get(ctx, client.ObjectKey{Name: name}, t); err != nil {
+	if err := a.read(ctx, client.ObjectKey{Name: name}, t); err != nil {
 		return nil, fmt.Errorf("read tenant: %w", err)
 	}
 	nsName, _, err := unstructured.NestedString(t.Object, "spec", "namespace")
@@ -216,13 +243,22 @@ func (a attestor) tenantID(ctx context.Context, p *v1.Pod, t meta.Object) (spiff
 		return spiffeid.FromSegments(a.domain, append([]string{"tenant", p.Namespace}, path...)...)
 	}
 	switch {
-	case l[poolLabel] == "true" && account == poolName && a.deployment(ctx, p, poolName):
+	case l[poolLabel] == "true" && account == poolName:
+		if err := a.deployment(ctx, p, poolName); err != nil {
+			return spiffeid.ID{}, err
+		}
 		return id("pool", p.Name)
 	case boundTo(p, l[agentLabel], t):
 		return id("agent", l[agentLabel])
-	case l[serviceLabel] != "" && a.mcpDeployment(ctx, p, l[serviceLabel]):
+	case l[serviceLabel] != "":
+		if err := a.mcpDeployment(ctx, p, l[serviceLabel]); err != nil {
+			return spiffeid.ID{}, err
+		}
 		return id("service", l[serviceLabel])
-	case l[roleLabel] == sandbox && account == sandbox && a.validParent(ctx, p, t):
+	case l[roleLabel] == sandbox && account == sandbox:
+		if err := a.validParent(ctx, p, t); err != nil {
+			return spiffeid.ID{}, err
+		}
 		return id("agent", l["runkora.io/agent-slug"], sandbox, l["runkora.io/run-id"])
 	}
 	return spiffeid.ID{}, errDenied
@@ -230,27 +266,35 @@ func (a attestor) tenantID(ctx context.Context, p *v1.Pod, t meta.Object) (spiff
 
 // The registered selector, not a naming convention, binds a tenant service
 // to its Deployment. Require the live controller templates to match as well.
-func (a attestor) mcpDeployment(ctx context.Context, p *v1.Pod, name string) bool {
+func (a attestor) mcpDeployment(ctx context.Context, p *v1.Pod, name string) error {
 	account := p.Spec.ServiceAccountName
 	if account == sandbox || account == poolName || p.Labels["runkora.io/mcp-server"] != name {
-		return false
+		return errDenied
 	}
 	srv := &unstructured.Unstructured{}
 	srv.SetGroupVersionKind(schema.GroupVersionKind{Group: "runkora.io", Version: "v1alpha1", Kind: "MCPServer"})
-	if a.api.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: name}, srv) != nil || srv.GetDeletionTimestamp() != nil {
-		return false
+	if err := a.read(ctx, client.ObjectKey{Namespace: p.Namespace, Name: name}, srv); err != nil {
+		return err
+	}
+	if srv.GetDeletionTimestamp() != nil {
+		return errDenied
 	}
 	match, _, err := unstructured.NestedStringMap(srv.Object, "spec", "workload", "selector")
 	if err != nil || len(match) == 0 {
-		return false
+		return errDenied
 	}
 	selector := labels.SelectorFromSet(match)
 	matches := func(template v1.PodTemplateSpec) bool {
 		return selector.Matches(labels.Set(template.Labels)) && cmp.Or(template.Spec.ServiceAccountName, "default") == account
 	}
-	rs := &appsv1.ReplicaSet{}
-	dep := &appsv1.Deployment{}
-	return selector.Matches(labels.Set(p.Labels)) && a.controller(ctx, p, "ReplicaSet", rs) && matches(rs.Spec.Template) && a.controller(ctx, rs, "Deployment", dep) && matches(dep.Spec.Template)
+	rs, dep, err := a.owners(ctx, p)
+	if err != nil {
+		return err
+	}
+	if !selector.Matches(labels.Set(p.Labels)) || !matches(rs.Spec.Template) || !matches(dep.Spec.Template) {
+		return errDenied
+	}
+	return nil
 }
 
 func boundTo(p *v1.Pod, slug string, t meta.Object) bool {
@@ -259,33 +303,60 @@ func boundTo(p *v1.Pod, slug string, t meta.Object) bool {
 		ref != nil && ref.APIVersion == "runkora.io/v1alpha1" && ref.Kind == "KoraTenant" && ref.Name == t.GetName() && ref.UID == t.GetUID()
 }
 
-func (a attestor) validParent(ctx context.Context, p *v1.Pod, t meta.Object) bool {
+func (a attestor) validParent(ctx context.Context, p *v1.Pod, t meta.Object) error {
 	if run := p.Labels["runkora.io/run-id"]; run == "" || p.Name != "sandbox-"+run || len(p.OwnerReferences) != 1 {
-		return false
+		return errDenied
 	}
 	ref := p.OwnerReferences[0]
+	if ref.Kind != "Pod" || ref.APIVersion != "v1" {
+		return errDenied
+	}
 	parent := &v1.Pod{}
-	return ref.Kind == "Pod" && ref.APIVersion == "v1" && a.api.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: ref.Name}, parent) == nil &&
-		live(parent, ref.UID) && boundTo(parent, p.Labels["runkora.io/agent-slug"], t)
+	if err := a.read(ctx, client.ObjectKey{Namespace: p.Namespace, Name: ref.Name}, parent); err != nil {
+		return err
+	}
+	if !live(parent, ref.UID) || !boundTo(parent, p.Labels["runkora.io/agent-slug"], t) {
+		return errDenied
+	}
+	return nil
 }
 
-func (a attestor) deployment(ctx context.Context, p *v1.Pod, name string) bool {
+func (a attestor) deployment(ctx context.Context, p *v1.Pod, name string) error {
+	_, dep, err := a.owners(ctx, p)
+	if err != nil {
+		return err
+	}
+	matches := dep.Name == name || name == "kora-tool-gateway" && dep.Name == "kora-tool-gateway-publisher"
+	if !matches || dep.Spec.Template.Spec.ServiceAccountName != p.Spec.ServiceAccountName {
+		return errDenied
+	}
+	return nil
+}
+
+func (a attestor) owners(ctx context.Context, p *v1.Pod) (*appsv1.ReplicaSet, *appsv1.Deployment, error) {
 	rs := &appsv1.ReplicaSet{}
 	dep := &appsv1.Deployment{}
-	if !a.controller(ctx, p, "ReplicaSet", rs) || !a.controller(ctx, rs, "Deployment", dep) {
-		return false
+	if err := a.controller(ctx, p, "ReplicaSet", rs); err != nil {
+		return nil, nil, err
 	}
-	return (dep.Name == name || name == "kora-tool-gateway" && dep.Name == "kora-tool-gateway-publisher") &&
-		dep.Spec.Template.Spec.ServiceAccountName == p.Spec.ServiceAccountName
+	if err := a.controller(ctx, rs, "Deployment", dep); err != nil {
+		return nil, nil, err
+	}
+	return rs, dep, nil
 }
 
-func (a attestor) controller(ctx context.Context, obj meta.Object, kind string, out client.Object) bool {
+func (a attestor) controller(ctx context.Context, obj meta.Object, kind string, out client.Object) error {
 	ref := meta.GetControllerOf(obj)
 	if ref == nil || ref.APIVersion != "apps/v1" || ref.Kind != kind {
-		return false
+		return errDenied
 	}
-	return a.api.Get(ctx, client.ObjectKey{Namespace: obj.GetNamespace(), Name: ref.Name}, out) == nil &&
-		out.GetUID() == ref.UID && out.GetDeletionTimestamp() == nil
+	if err := a.read(ctx, client.ObjectKey{Namespace: obj.GetNamespace(), Name: ref.Name}, out); err != nil {
+		return err
+	}
+	if out.GetUID() != ref.UID || out.GetDeletionTimestamp() != nil {
+		return errDenied
+	}
+	return nil
 }
 
 func isHelper(c v1.Container) bool {

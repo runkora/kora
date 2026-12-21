@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -32,8 +33,8 @@ func TestWorkloadEndpoint(t *testing.T) {
 		"http://user@" + workloadService + "/mcp", "http://" + workloadService + ":65536/mcp",
 	} {
 		s.Endpoint = u
-		if !errors.Is(s.checkEndpoint(t.Context()), ErrUpstreamFailed) {
-			t.Errorf("unexpectedly accepted %s", u)
+		if err := s.checkEndpoint(t.Context()); !errors.Is(err, ErrUpstreamFailed) || err == ErrUpstreamFailed || strings.Contains(err.Error(), u) {
+			t.Errorf("expected a reason without echoing the endpoint, got %v", err)
 		}
 	}
 	s.Endpoint = workloadURL
@@ -43,8 +44,8 @@ func TestWorkloadEndpoint(t *testing.T) {
 		"spiffe://test.local/tenant/kora-tenant-a/service/other",
 	} {
 		s.WorkloadID = id
-		if !errors.Is(s.checkEndpoint(t.Context()), ErrUpstreamFailed) {
-			t.Errorf("unexpectedly accepted %s", id)
+		if err := s.checkEndpoint(t.Context()); !errors.Is(err, ErrUpstreamFailed) || err == ErrUpstreamFailed {
+			t.Errorf("expected a workload identity error for %s, got %v", id, err)
 		}
 	}
 }

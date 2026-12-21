@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/ports"
 )
 
 const (
@@ -40,6 +42,8 @@ func rules(t selection) ([]rule, error) {
 		}
 		inbound += "," + strconv.FormatUint(port, 10)
 	}
+	httpPort, tlsPort := strconv.Itoa(ports.CaptureHTTP), strconv.Itoa(ports.CaptureTLS)
+	exchange := "--dport " + strconv.Itoa(ports.IdentityExchange) + " -m owner ! --uid-owner 1351 -j REJECT"
 	var r []rule
 	// Add rules in reverse order at position one. No jump or policy changes in
 	// the host namespace. The last OUTPUT redirect also proves installation.
@@ -49,31 +53,31 @@ func rules(t selection) ([]rule, error) {
 	r = append(r,
 		rule{"ip6tables", "filter", "OUTPUT", "! -o lo -j REJECT"},
 		rule{"ip6tables", "filter", "INPUT", "! -i lo -j DROP"},
-		rule{"ip6tables", "filter", "OUTPUT", "-p tcp --dport 16002 -m owner ! --uid-owner 1351 -j REJECT"})
+		rule{"ip6tables", "filter", "OUTPUT", "-p tcp " + exchange})
 	if t.Mode == agentMode {
 		filter("-j REJECT")
 		filter("-p tcp -o lo -j ACCEPT")
-		filter("-p tcp -d 127.0.0.1 -m multiport --dports 16001,16003 -j ACCEPT")
+		filter("-p tcp -d 127.0.0.1 -m multiport --dports " + httpPort + "," + tlsPort + " -j ACCEPT")
 		filter("-p udp -d " + dns.String() + " --dport 53 -j ACCEPT")
 		filter("-p tcp -d " + dns.String() + " --dport 53 -j ACCEPT")
 		filter("-p tcp --dport 8443 -m owner --uid-owner 1350 -j ACCEPT")
 		if !t.Sandbox {
-			filter("-p tcp --dport 50051 -m owner --uid-owner 100 -j ACCEPT")
+			filter("-p tcp --dport " + strconv.Itoa(ports.SandboxExecGRPC) + " -m owner --uid-owner 100 -j ACCEPT")
 		}
 		filter("-m owner --uid-owner 1200 -j ACCEPT")
 		filter("-m conntrack --ctdir REPLY --ctstate ESTABLISHED,RELATED -j ACCEPT")
 	}
-	filter("-p tcp -o lo --dport 16002 -m owner ! --uid-owner 1351 -j REJECT")
-	r = append(r, rule{"iptables", "nat", "PREROUTING", "-p tcp -m multiport --dports " + inbound + " -j REDIRECT --to-ports 16006"})
+	filter("-p tcp -o lo " + exchange)
+	r = append(r, rule{"iptables", "nat", "PREROUTING", "-p tcp -m multiport --dports " + inbound + " -j REDIRECT --to-ports " + strconv.Itoa(ports.CaptureInbound)})
 	if t.Mode == serviceMode {
-		nat("-p tcp -m multiport --dports 80,8080:8100,9191 -j REDIRECT --to-ports 16001")
+		nat("-p tcp -m multiport --dports 80,8080:8100,9191 -j REDIRECT --to-ports " + httpPort)
 	} else {
-		nat("-p tcp -j REDIRECT --to-ports 16001")
-		nat("-p tcp --dport 443 -j REDIRECT --to-ports 16003")
+		nat("-p tcp -j REDIRECT --to-ports " + httpPort)
+		nat("-p tcp --dport 443 -j REDIRECT --to-ports " + tlsPort)
 		nat("-p tcp -d " + dns.String() + " --dport 53 -j RETURN")
 		nat("-p tcp --dport 8443 -m owner --uid-owner 1350 -j RETURN")
 		if !t.Sandbox {
-			nat("-p tcp --dport 50051 -m owner --uid-owner 100 -j RETURN")
+			nat("-p tcp --dport " + strconv.Itoa(ports.SandboxExecGRPC) + " -m owner --uid-owner 100 -j RETURN")
 		}
 	}
 	nat("-m owner --uid-owner 1200 -j RETURN")

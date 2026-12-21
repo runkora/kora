@@ -220,6 +220,14 @@ target "kora-session-manager" {
 target "kora-cni" {
   context    = "."
   dockerfile = "Dockerfile.cni"
+  pull       = true
+  labels = {
+    "org.opencontainers.image.title" = "kora-cni"
+    "org.opencontainers.image.description" = "Chained CNI plugin and installer for workload traffic capture"
+    "org.opencontainers.image.source" = REPOSITORY_URL
+    "org.opencontainers.image.url" = REPOSITORY_URL
+    "org.opencontainers.image.licenses" = "Apache-2.0"
+  }
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/kora-cni:${IMAGE_TAG}"]
 }
 

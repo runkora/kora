@@ -1,5 +1,7 @@
 package envoyconfig
 
+import "github.com/runkora/kora/backend/internal/platform/ports"
+
 func (c Config) permitted(s service) bool {
 	if !c.agent() {
 		return true
@@ -8,7 +10,7 @@ func (c Config) permitted(s service) bool {
 	case policy, identity:
 		return s.port == 80
 	case egress:
-		return s.port == c.ConnectPort
+		return s.port == ports.EgressGatewayCONNECT
 	case agents, "inference-gateway", "tool-gateway", "skills-service":
 		return c.Component == SessionManager
 	}
@@ -53,12 +55,12 @@ func (b *builder) outbound() {
 	}
 	primary := chain(manager("outbound", vhosts, filters, false))
 	if b.Component != agents {
-		b.listeners = append(b.listeners, listener("outbound", loopback, 16001, objects{primary}))
+		b.listeners = append(b.listeners, listener("outbound", loopback, ports.CaptureHTTP, objects{primary}))
 		return
 	}
 	session := b.sessionChain()
 	session["filter_chain_match"] = object{"destination_port": 8090}
-	b.listeners = append(b.listeners, listener("outbound", loopback, 16001, objects{primary, session}, "original_dst"))
+	b.listeners = append(b.listeners, listener("outbound", loopback, ports.CaptureHTTP, objects{primary, session}, "original_dst"))
 }
 
 func (b *builder) credentials(issuer string) {
@@ -67,7 +69,7 @@ func (b *builder) credentials(issuer string) {
 	// CNI permits this listener only for the identity-proxy UID.
 	r := fallback("issuer", route(object{"path": exchange}, issuer), route(object{"prefix": delegation}, issuer))
 	h := manager("issuer", objects{r}, nil, false)
-	b.listeners = append(b.listeners, listener("issuer", loopback, 16002, objects{chain(h)}))
+	b.listeners = append(b.listeners, listener("issuer", loopback, ports.IdentityExchange, objects{chain(h)}))
 }
 
 // The internal HTTP listener applies the same identity and policy filters to
@@ -82,5 +84,5 @@ func (b *builder) tunnel(broker string) {
 		"max_downstream_connection_duration": "3600s",
 	}))
 	tcp["filter_chain_match"] = object{"transport_protocol": "tls"}
-	b.listeners = append(b.listeners, encap, listener("https", loopback, 16003, objects{tcp}, "tls_inspector"))
+	b.listeners = append(b.listeners, encap, listener("https", loopback, ports.CaptureTLS, objects{tcp}, "tls_inspector"))
 }

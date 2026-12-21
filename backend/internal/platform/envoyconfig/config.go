@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
+
+	"github.com/runkora/kora/backend/internal/platform/ports"
 )
 
 // Config is the trusted workload classification from admission and the chart.
@@ -19,8 +21,6 @@ type Config struct {
 	TrustDomain     string
 	Component       string
 	MCPPort         int
-	ConnectPort     int
-	AdminPort       int
 }
 
 const (
@@ -53,8 +53,8 @@ func (c Config) services() []service {
 		{"inference-gateway", "kora-inference-gateway", 80, 8081},
 		{policy, "kora-policy-service", 80, 8083},
 		{policy, "kora-policy-service", 8084, 8084},
-		{egress, "kora-egress-gateway", c.ConnectPort, c.ConnectPort},
-		{egress, "kora-egress-gateway", c.AdminPort, c.AdminPort},
+		{egress, "kora-egress-gateway", ports.EgressGatewayCONNECT, ports.EgressGatewayCONNECT},
+		{egress, "kora-egress-gateway", ports.EgressGatewayAdmin, ports.EgressGatewayAdmin},
 		{"kora-mcp", "kora-mcp", 8095, 8095},
 		{"tool-gateway", "kora-tool-gateway", 80, 8096},
 		{"kora-triggers", "kora-triggers", 80, 8097},
@@ -68,6 +68,8 @@ func (c Config) services() []service {
 
 func (s service) id() string { return s.name + "-" + strconv.Itoa(s.port) }
 
+// The chart, sessionmanager.PodAt and MCP registration use the same
+// cluster.local DNS suffix. The SPIFFE trust domain is independent of DNS.
 func (s service) host(ns string) string { return s.name + "." + ns + ".svc.cluster.local" }
 
 func (s service) domains(ns string) []string {
@@ -95,11 +97,7 @@ func (c Config) check() error {
 		return errors.New("invalid system namespace or trust domain")
 	}
 	if c.Component == TenantService && (c.MCPPort < 1 || c.MCPPort > 65535) {
-		return errors.New("invalid MCP port")
-	}
-	// These ports are also part of the CNI service capture contract.
-	if c.ConnectPort != 8085 || c.AdminPort != 8086 {
-		return errors.New("unsupported egress gateway ports")
+		return errors.New("MCP_PORT must be between 1 and 65535")
 	}
 	switch c.Component {
 	case SessionManager, Sandbox, TenantService, "ingress-gateway", "operator":

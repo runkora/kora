@@ -184,7 +184,7 @@ func TestLiveIdentity(t *testing.T) {
 			}
 			store := fake.NewClientBuilder().WithObjects(ns, tenant, agent, pod).Build()
 			a := attestor{api: reviewer{WithWatch: store, status: *r}, domain: spiffeid.RequireTrustDomainFromString("example.test"), system: "system"}
-			got, err := a.attest(t.Context(), "valid", false)
+			got, err := a.attest(t.Context(), "valid", 0)
 			if tc.change == nil {
 				if err != nil || got.String() != "spiffe://example.test/tenant/demo/agent/example/sandbox/run" {
 					t.Fatalf("attest: %s %v", got, err)

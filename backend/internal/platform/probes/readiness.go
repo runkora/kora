@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // Check may return an earlier expiry for a successful result, such as
@@ -16,13 +18,21 @@ type Check func(context.Context) (time.Time, error)
 
 // WithReadiness keeps probe traffic out of the check loop. An HTTP request
 // can only read the latest result, never trigger filesystem or API access.
-func WithReadiness(ctx context.Context, period time.Duration, check Check, run func(context.Context) error) error {
+func WithReadiness(ctx context.Context, logger logging.Logger, period time.Duration, check Check, run func(context.Context) error) error {
 	var lc net.ListenConfig
 	l, err := lc.Listen(ctx, "tcp4", ":15022")
 	if err != nil {
 		return fmt.Errorf("bind readiness listener: %w", err)
 	}
-	return serve(ctx, l, period, check, run)
+	failed := false
+	return serve(ctx, l, period, func(ctx context.Context) (time.Time, error) {
+		expiry, err := check(ctx)
+		if err != nil && !failed {
+			logger.Warn(ctx, "readiness check failed", logging.Field{Key: "error", Value: err.Error()})
+		}
+		failed = err != nil
+		return expiry, err
+	}, run)
 }
 
 func serve(ctx context.Context, l net.Listener, period time.Duration, check Check, run func(context.Context) error) error {

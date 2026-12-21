@@ -11,6 +11,8 @@
 //	KORA_IDENTITY_SERVICE_URL  Full base URL of the identity service
 //	                            e.g. http://kora-identity.kora-system.svc.cluster.local
 //	                            Plain HTTP — Istio handles mTLS transparently.
+//	KORA_SVID_FILE             Public certificate path from the standalone helper.
+//	                           When set it takes precedence over the SPIRE socket.
 //	SPIFFE_ENDPOINT_SOCKET      Path to SPIRE Agent workload API socket (optional;
 //	                            defaults to the value in config/base.yaml)
 //

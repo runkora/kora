@@ -10,16 +10,15 @@ import (
 
 func workload(role string) Config {
 	return Config{
-		Component: role, TrustDomain: "test.internal", SystemNamespace: "platform", ConnectPort: 8085, AdminPort: 8086,
+		Component: role, TrustDomain: "test.internal", SystemNamespace: "platform",
 	}
 }
 
 func TestInvalidWorkloads(t *testing.T) {
 	for _, c := range []Config{
 		workload(""), workload("other-service"), workload("ingress-gateway"), workload(TenantService),
-		{Component: agents, TrustDomain: "wrong.domain/tenant", SystemNamespace: "kora-system", ConnectPort: 8085, AdminPort: 8086},
-		{Component: agents, TrustDomain: "test.internal", SystemNamespace: "bad namespace", ConnectPort: 8085, AdminPort: 8086},
-		{Component: agents, TrustDomain: "test.internal", SystemNamespace: "platform", ConnectPort: 80, AdminPort: 8086},
+		{Component: agents, TrustDomain: "wrong.domain/tenant", SystemNamespace: "kora-system"},
+		{Component: agents, TrustDomain: "test.internal", SystemNamespace: "bad namespace"},
 	} {
 		if b, err := Render(c); err == nil || len(b) != 0 {
 			t.Errorf("accepted invalid config %#v", c)

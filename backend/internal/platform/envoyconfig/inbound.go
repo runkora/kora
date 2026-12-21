@@ -1,6 +1,10 @@
 package envoyconfig
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/runkora/kora/backend/internal/platform/ports"
+)
 
 func (b *builder) inbound() {
 	var chains objects
@@ -19,7 +23,7 @@ func (b *builder) inbound() {
 		}
 	}
 	if len(chains) > 0 {
-		b.listeners = append(b.listeners, listener("inbound", anyIP, 16006, chains, "original_dst", "tls_inspector"))
+		b.listeners = append(b.listeners, listener("inbound", anyIP, ports.CaptureInbound, chains, "original_dst", "tls_inspector"))
 	}
 }
 
@@ -63,7 +67,7 @@ func (b *builder) application(port int) objects {
 		return objects{health}
 	}
 	routes := objects{through(target)}
-	if port == b.ConnectPort && b.Component == egress {
+	if port == ports.EgressGatewayCONNECT && b.Component == egress {
 		routes = objects{connectRoute(target)}
 	}
 	restrictions := b.restrictions()
@@ -78,67 +82,61 @@ func (b *builder) application(port int) objects {
 	return objects{inbound, health}
 }
 
+func pathRule(pattern string) object {
+	return object{"url_path": object{"path": matcher(pattern)}}
+}
+
+func notPath(pattern string) object {
+	return object{"not_rule": pathRule(pattern)}
+}
+
+func pathExcept(pattern, exception string) object {
+	return object{"and_rules": object{"rules": objects{pathRule(pattern), notPath(exception)}}}
+}
+
 // Each rule denies a path to all identities except its explicit callers.
 // The matcher uses the authenticated principal from TLS and the request path.
 func (c Config) restrictions() objects {
 	policies := object{}
-	deny := func(key, path string, allow ...string) {
-		var callers objects
-		for _, principal := range allow {
-			callers = append(callers, object{"authenticated": object{"principal_name": object{"exact": c.principal(principal)}}})
+	deny := func(key string, permission object, allow ...string) {
+		principal := object{"any": true}
+		if len(allow) > 0 {
+			var callers objects
+			for _, component := range allow {
+				callers = append(callers, object{"authenticated": object{"principal_name": object{"exact": c.principal(component)}}})
+			}
+			principal = object{"not_id": object{"or_ids": object{"ids": callers}}}
 		}
-		policies[key] = object{
-			"principals":  objects{{"not_id": object{"or_ids": object{"ids": callers}}}},
-			"permissions": objects{{"url_path": object{"path": matcher(path)}}},
-		}
+		policies[key] = object{"principals": objects{principal}, "permissions": objects{permission}}
 	}
 	const run = "/run/.*"
-	const declared = "(/api/v1|/v1)?/internal/declared(/.*)?"
 	switch c.Component {
 	case agents, policy, "kora-triggers", "inference-gateway", "skills-service":
-		deny("declared", declared, "operator")
+		deny("declared", pathRule("(/api/v1|/v1)?/internal/declared(/.*)?"), "operator")
 	}
 	switch c.Component {
 	case agents, policy, "kora-triggers", identity, "kora-events":
-		deny("run", run, "kora-mcp")
+		deny("run", pathRule(run), "kora-mcp")
 	case "inference-gateway":
-		deny("run", run, "kora-mcp")
-		policies["run"].(object)["permissions"] = objects{{"and_rules": object{"rules": objects{
-			{"url_path": object{"path": matcher(run)}},
-			{"not_rule": object{"url_path": object{"path": matcher("/run/[^/]+/v1/(messages|chat/completions|responses|embeddings|systemone|models)")}}},
-		}}}}
+		deny("run", pathExcept(run, "/run/[^/]+/v1/(messages|chat/completions|responses|embeddings|systemone|models)"), "kora-mcp")
 	}
 	switch c.Component {
 	case policy:
-		deny("gateway-bundle", "(.*/)?api/v1/policy/bundles/gateway/?", opa)
+		deny("gateway-bundle", pathRule("(.*/)?api/v1/policy/bundles/gateway/?"), opa)
 	case "kora-events":
-		deny("event-stream", "/internal/.*", agents, "kora-triggers")
+		deny("event-stream", pathRule("/internal/.*"), agents, "kora-triggers")
 	case "skills-service":
-		policies["run"] = object{
-			"principals": objects{{"any": true}},
-			"permissions": objects{{"and_rules": object{"rules": objects{
-				{"url_path": object{"path": matcher(run)}},
-				{"not_rule": object{"url_path": object{"path": matcher("/run/[^/]+/internal/v1/blobs")}}},
-			}}}},
-		}
-		deny("skills", "/internal/v1/.*", agents)
-		policies["skills"].(object)["permissions"] = objects{{"and_rules": object{"rules": objects{
-			{"url_path": object{"path": matcher("/internal/v1/.*")}},
-			{"not_rule": object{"url_path": object{"path": object{"exact": "/internal/v1/blobs"}}}},
-		}}}}
+		deny("run", pathExcept(run, "/run/[^/]+/internal/v1/blobs"))
+		deny("skills", pathExcept("/internal/v1/.*", "/internal/v1/blobs"), agents)
 	case egress:
-		deny("mint", "/api/v1/internal/.*", "tool-gateway", "kora-triggers")
+		deny("mint", pathRule("/api/v1/internal/.*"), "tool-gateway", "kora-triggers")
 	case "kora-triggers":
-		deny("trigger-api", "/.*", "frontend", "kora-mcp", "ingress-gateway")
-		policies["trigger-api"].(object)["permissions"] = objects{{"not_rule": object{"url_path": object{"path": matcher("/api/v1/internal/declared/.*")}}}}
+		deny("trigger-api", notPath("/api/v1/internal/declared/.*"), "frontend", "kora-mcp", "ingress-gateway")
 	}
 	if len(policies) == 0 {
 		return nil
 	}
 	// Reject escapes, backslashes and dot segments before service dispatch.
-	policies["encoded"] = object{
-		"principals":  objects{{"any": true}},
-		"permissions": objects{{"url_path": object{"path": matcher(`/.*[%\\].*|/(.*/)?[.]{1,2}(/.*)?`)}}},
-	}
+	deny("encoded", pathRule(`/.*[%\\].*|/(.*/)?[.]{1,2}(/.*)?`))
 	return objects{filter("rbac", "RBAC", object{"rules": object{"action": "DENY", "policies": policies}})}
 }

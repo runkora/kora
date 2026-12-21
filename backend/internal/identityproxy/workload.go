@@ -17,15 +17,24 @@ func WatchCertificate(ctx context.Context, path string, watcher workloadapi.X509
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var previous []byte
+	var expiry time.Time
+	failures := 0
 	for {
 		svid, err := workloadsvid.Read(path)
 		if err != nil {
-			return err
-		}
-		der := svid.Certificates[0].Raw
-		if !bytes.Equal(der, previous) {
-			watcher.OnX509ContextUpdate(&workloadapi.X509Context{SVIDs: []*x509svid.SVID{svid}})
-			previous = der
+			// Retry a short publication gap only while the last leaf remains valid.
+			failures++
+			if failures >= 3 || !time.Now().Before(expiry) {
+				return err
+			}
+		} else {
+			failures = 0
+			expiry = svid.Certificates[0].NotAfter
+			der := svid.Certificates[0].Raw
+			if !bytes.Equal(der, previous) {
+				watcher.OnX509ContextUpdate(&workloadapi.X509Context{SVIDs: []*x509svid.SVID{svid}})
+				previous = der
+			}
 		}
 		select {
 		case <-ctx.Done():

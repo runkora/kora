@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/runkora/kora/backend/internal/platform/atomicfile"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
 	"github.com/runkora/kora/backend/internal/platform/workloadsvid"
@@ -68,11 +69,12 @@ func readyUntil(domain spiffeid.TrustDomain, leafPath, rootsPath string) (time.T
 }
 
 type helper struct {
-	domain   spiffeid.TrustDomain
-	address  string
-	roots    []byte
-	previous spiffeid.ID
-	renew    time.Time
+	domain                   spiffeid.TrustDomain
+	address                  string
+	roots                    []byte
+	previous                 spiffeid.ID
+	renew                    time.Time
+	bundle, proof, sds, leaf string
 }
 
 // RunHelper republishes roots independently of leaf rotation. A warm pool
@@ -81,7 +83,7 @@ func RunHelper(ctx context.Context, domain spiffeid.TrustDomain, address string,
 	if address == "" {
 		return errors.New("missing issuer address")
 	}
-	h := helper{domain: domain, address: address}
+	h := helper{domain: domain, address: address, bundle: bundlePath, proof: tokenPath, sds: sdsDir, leaf: publicLeaf}
 	if previous, err := workloadsvid.Read(publicLeaf); err == nil {
 		h.previous = previous.ID
 	}
@@ -103,7 +105,7 @@ func RunHelper(ctx context.Context, domain spiffeid.TrustDomain, address string,
 }
 
 func (h *helper) refresh(ctx context.Context) error {
-	roots, err := os.ReadFile(bundlePath)
+	roots, err := os.ReadFile(h.bundle)
 	if err != nil {
 		return fmt.Errorf("read public bundle: %w", err)
 	}
@@ -111,15 +113,17 @@ func (h *helper) refresh(ctx context.Context) error {
 		if _, err = x509bundle.Parse(h.domain, roots); err != nil {
 			return fmt.Errorf("parse public bundle: %w", err)
 		}
-		if err = publishRoots(sdsDir, roots); err != nil {
+		if err = publishRoots(h.sds, roots); err != nil {
 			return fmt.Errorf("publish trust: %w", err)
 		}
 		h.roots = roots
 	}
-	if time.Now().Before(h.renew) {
+	_, pool := token.PoolNamespace(h.previous.String())
+	wait := min(time.Until(h.renew), 45*time.Second)
+	if !pool && wait > 0 {
 		return nil
 	}
-	proof, err := os.ReadFile(tokenPath)
+	proof, err := os.ReadFile(h.proof)
 	if err != nil {
 		return fmt.Errorf("read workload proof: %w", err)
 	}
@@ -127,10 +131,12 @@ func (h *helper) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, pool := token.PoolNamespace(h.previous.String())
-	chain, err := enroll(ctx, h.address, h.roots, string(proof), csr, pool)
+	chain, err := enroll(ctx, h.address, h.roots, string(proof), csr, wait)
 	if err != nil {
 		return err
+	}
+	if wait > 0 && len(chain) == 0 {
+		return nil
 	}
 	svid, err := verify(h.domain, h.roots, chain, key)
 	if err != nil {
@@ -139,13 +145,11 @@ func (h *helper) refresh(ctx context.Context) error {
 	if !validChange(h.previous, svid.ID) {
 		return errors.New("workload changed after bind")
 	}
-	if err = publishLeaf(sdsDir, publicLeaf, chain, key); err != nil {
+	if err = publishLeaf(h.sds, h.leaf, chain, key); err != nil {
 		return fmt.Errorf("publish leaf: %w", err)
 	}
 	h.previous = svid.ID
-	if _, pool = token.PoolNamespace(svid.ID.String()); !pool {
-		h.renew = time.Now().Add(time.Until(svid.Certificates[0].NotAfter) / 2)
-	}
+	h.renew = time.Now().Add(time.Until(svid.Certificates[0].NotAfter) / 2)
 	return nil
 }
 
@@ -158,7 +162,7 @@ func validChange(previous, next spiffeid.ID) bool {
 	return pool && previous.TrustDomain() == next.TrustDomain() && ok && suffix != "" && !strings.Contains(suffix, "/")
 }
 
-func enroll(ctx context.Context, address string, roots []byte, proof string, csr []byte, wait bool) ([]byte, error) {
+func enroll(ctx context.Context, address string, roots []byte, proof string, csr []byte, wait time.Duration) ([]byte, error) {
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(roots) {
 		return nil, errors.New("missing issuer root")
@@ -170,8 +174,8 @@ func enroll(ctx context.Context, address string, roots []byte, proof string, csr
 	}
 	defer conn.Close()
 	timeout := 10 * time.Second
-	if wait {
-		ctx = metadata.AppendToOutgoingContext(ctx, "wait-for-bind", "true")
+	if wait > 0 {
+		ctx = metadata.AppendToOutgoingContext(ctx, "wait-for-bind", wait.String())
 		timeout = time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -239,22 +243,7 @@ func secret(path, name, kind string, data map[string]any) error {
 	return replace(path, raw)
 }
 
+// Only the intended reader mounts each volume, under a distinct UID.
 func replace(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".next-")
-	if err != nil {
-		return fmt.Errorf("stage: %w", err)
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(data); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("write: %w", err)
-	}
-	if err = f.Close(); err != nil {
-		return fmt.Errorf("close: %w", err)
-	}
-	// The two readers use different UIDs. Only the intended container mounts each volume.
-	if err = os.Chmod(f.Name(), 0444); err != nil {
-		return fmt.Errorf("share: %w", err)
-	}
-	return os.Rename(f.Name(), path)
+	return atomicfile.Replace(path, data, 0444)
 }

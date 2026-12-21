@@ -36,9 +36,10 @@ const (
 )
 
 type issuer struct {
-	attestor attestor
-	log      logging.Logger
-	lifetime time.Duration
+	attestor  attestor
+	log       logging.Logger
+	lifetime  time.Duration
+	authority func() (*tls.Certificate, error)
 }
 
 // Serve runs a TLS-only gRPC service. Each request carries a DER CSR and
@@ -57,7 +58,7 @@ func Serve(ctx context.Context, domain spiffeid.TrustDomain, system, gateway str
 	if err != nil {
 		return fmt.Errorf("create attestation client: %w", err)
 	}
-	i := &issuer{attestor: attestor{api: api, domain: domain, system: system, gateway: gateway}, lifetime: lifetime, log: log}
+	i := &issuer{attestor: attestor{api: api, domain: domain, system: system, gateway: gateway}, lifetime: lifetime, log: log, authority: loadAuthority}
 	if _, err = loadAuthority(); err != nil {
 		return err
 	}
@@ -66,13 +67,7 @@ func Serve(ctx context.Context, domain spiffeid.TrustDomain, system, gateway str
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: loadServerCertificate, SessionTicketsDisabled: true}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsCfg)), grpc.MaxRecvMsgSize(8192), grpc.MaxConcurrentStreams(32))
-	server.RegisterService(&grpc.ServiceDesc{
-		ServiceName: service,
-		HandlerType: (*interface {
-			issue(context.Context, *wrapperspb.BytesValue) (*wrapperspb.BytesValue, error)
-		})(nil),
-		Methods: []grpc.MethodDesc{{MethodName: "Issue", Handler: i.handle}},
-	}, i)
+	i.register(server)
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp", ":8443")
 	if err != nil {
@@ -81,6 +76,16 @@ func Serve(ctx context.Context, domain spiffeid.TrustDomain, system, gateway str
 	stop := context.AfterFunc(ctx, server.GracefulStop)
 	defer stop()
 	return server.Serve(listener)
+}
+
+func (i *issuer) register(server *grpc.Server) {
+	server.RegisterService(&grpc.ServiceDesc{
+		ServiceName: service,
+		HandlerType: (*interface {
+			issue(context.Context, *wrapperspb.BytesValue) (*wrapperspb.BytesValue, error)
+		})(nil),
+		Methods: []grpc.MethodDesc{{MethodName: "Issue", Handler: i.handle}},
+	}, i)
 }
 
 func loadServerCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -134,20 +139,36 @@ func (i *issuer) issue(ctx context.Context, req *wrapperspb.BytesValue) (*wrappe
 	if err != nil {
 		return deny()
 	}
-	id, err := i.attestor.attest(ctx, proof, len(metadata.ValueFromIncomingContext(ctx, "wait-for-bind")) != 0)
-	if err != nil {
-		if !errors.Is(err, errDenied) {
-			i.log.Warn(ctx, "attestation API failed", logging.Field{Key: "error_type", Value: fmt.Sprintf("%T", err)})
+	var wait time.Duration
+	if values := metadata.ValueFromIncomingContext(ctx, "wait-for-bind"); len(values) > 0 {
+		wait, err = time.ParseDuration(values[0])
+		if err != nil || wait <= 0 || wait > 45*time.Second {
+			return deny()
 		}
+	}
+	unavailable := func(operation string, cause error) (*wrapperspb.BytesValue, error) {
+		// Kubernetes API errors can echo submitted TokenReview data.
+		i.log.Error(ctx, operation, logging.Field{Key: "error", Value: strings.ReplaceAll(cause.Error(), proof, "[redacted]")})
+		return nil, status.Error(codes.Unavailable, "workload issuer unavailable")
+	}
+	id, err := i.attestor.attest(ctx, proof, wait)
+	if errors.Is(err, errDenied) {
 		return deny()
 	}
-	ca, err := loadAuthority()
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "issuer unavailable")
+		return unavailable("attestation API failed", err)
+	}
+	// No assignment change before the watch deadline. Retain the existing leaf.
+	if id.IsZero() {
+		return wrapperspb.Bytes(nil), nil
+	}
+	ca, err := i.authority()
+	if err != nil {
+		return unavailable("load workload authority", err)
 	}
 	chain, err := issueLeaf(ca, id, key, time.Now(), i.lifetime)
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "signing unavailable")
+		return unavailable("sign workload certificate", err)
 	}
 	i.log.Info(ctx, "workload certificate issued", logging.Field{Key: "spiffe_id", Value: id.String()})
 	return wrapperspb.Bytes(chain), nil
@@ -155,6 +176,7 @@ func (i *issuer) issue(ctx context.Context, req *wrapperspb.BytesValue) (*wrappe
 
 func parseCSR(der []byte) (*ecdsa.PublicKey, error) {
 	req, err := x509.ParseCertificateRequest(der)
+	// An empty DER subject is exactly the two-byte sequence 30 00.
 	if err != nil || len(req.RawSubject) != 2 || len(req.Extensions) != 0 {
 		return nil, errDenied
 	}

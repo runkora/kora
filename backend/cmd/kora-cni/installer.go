@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/runkora/kora/backend/internal/platform/atomicfile"
 )
 
 const (
@@ -24,47 +26,47 @@ const (
 func install(ctx context.Context) error {
 	path, err := conflist()
 	if err != nil {
-		return err
+		return fmt.Errorf("locate provider configuration: %w", err)
 	}
 	dns, err := resolver()
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve cluster DNS: %w", err)
 	}
 	// A lock serializes upgrades. A crash may leave a stale socket inode.
 	lock, err := os.Open(binDir)
 	if err != nil {
-		return err
+		return fmt.Errorf("open CNI binary directory: %w", err)
 	}
 	defer lock.Close()
 	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return err
+		return fmt.Errorf("lock CNI binary directory: %w", err)
 	}
 	socketPath := filepath.Join(binDir, socket)
 	if st, e := os.Lstat(socketPath); e == nil && st.Mode()&os.ModeSocket != 0 {
 		if err = os.Remove(socketPath); err != nil {
-			return err
+			return fmt.Errorf("remove stale selector socket: %w", err)
 		}
 	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(binDir, socket), Net: "unix"})
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
 	if err != nil {
-		return err
+		return fmt.Errorf("listen on selector socket: %w", err)
 	}
 	defer listener.Close()
-	if err = os.Chmod(filepath.Join(binDir, socket), 0600); err != nil {
-		return err
+	if err = os.Chmod(socketPath, 0600); err != nil {
+		return fmt.Errorf("secure selector socket: %w", err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, listener, dns) }()
 	binary, err := os.ReadFile("/proc/self/exe")
 	if err != nil {
-		return err
+		return fmt.Errorf("read installer binary: %w", err)
 	}
-	if err = replace(filepath.Join(binDir, plugin), binary, 0755); err != nil {
-		return err
+	if err = atomicfile.Replace(filepath.Join(binDir, plugin), binary, 0755); err != nil {
+		return fmt.Errorf("install capture binary: %w", err)
 	}
 	reg := registration{path: path}
 	if err = reg.update(ctx, true); err != nil {
-		return err
+		return fmt.Errorf("register capture plugin: %w", err)
 	}
 	return reg.watch(ctx, done, binary)
 }
@@ -85,10 +87,10 @@ func (r *registration) watch(ctx context.Context, done <-chan error, binary []by
 		case <-ctx.Done():
 			return r.update(ctx, false)
 		case err := <-done:
-			return err
+			return errors.Join(err, r.update(ctx, false))
 		case <-tick.C:
 			if _, err := os.Stat(filepath.Join(binDir, plugin)); errors.Is(err, os.ErrNotExist) {
-				if err = replace(filepath.Join(binDir, plugin), binary, 0755); err != nil {
+				if err = atomicfile.Replace(filepath.Join(binDir, plugin), binary, 0755); err != nil {
 					return err
 				}
 			}
@@ -103,10 +105,35 @@ func (r *registration) watch(ctx context.Context, done <-chan error, binary []by
 // case once. Repeated conflicts or a new provider config fail readiness.
 func (r *registration) restoreProvider(ctx context.Context) bool {
 	current, err := os.ReadFile(r.path)
-	if err != nil || !bytes.Equal(current, r.before) {
+	if err != nil || bytes.Equal(current, r.installed) {
 		return false
 	}
-	return r.update(ctx, true) == nil
+	if !r.matchesProvider(current) || preflight(ctx, current) != nil {
+		return false
+	}
+	info, err := os.Lstat(r.path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if err := replaceProvider(r.path, current, r.installed, info.Mode().Perm()); err != nil {
+		return false
+	}
+	r.before = current
+	return true
+}
+
+func (r *registration) matchesProvider(current []byte) bool {
+	if r.before != nil {
+		return bytes.Equal(current, r.before)
+	}
+	// After an installer restart only the installed bytes are known.
+	// Reattaching to the provider's list must reproduce them exactly.
+	detached, err := rewrite(current, false)
+	if err != nil || !bytes.Equal(current, detached) {
+		return false
+	}
+	restored, err := rewrite(current, true)
+	return err == nil && bytes.Equal(restored, r.installed)
 }
 
 func resolver() (string, error) {
@@ -138,7 +165,14 @@ func conflist() (string, error) {
 	return filepath.Join(confDir, file), nil
 }
 
-func ready(ctx context.Context) error {
+// A file change invalidates the snapshot immediately. Recheck live Cilium
+// settings even when the provider has not rewritten the file.
+type providerCheck struct {
+	validated []byte
+	until     time.Time
+}
+
+func (p *providerCheck) ready(ctx context.Context) error {
 	path, err := conflist()
 	if err != nil {
 		return err
@@ -150,15 +184,18 @@ func ready(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err = preflight(ctx, data); err != nil {
-		return err
-	}
-	next, err := rewrite(data, true)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(next, data) {
-		return errors.New("capture plugin missing from primary list")
+	if !bytes.Equal(p.validated, data) || !time.Now().Before(p.until) {
+		if err = preflight(ctx, data); err != nil {
+			return err
+		}
+		next, rewriteErr := rewrite(data, true)
+		if rewriteErr != nil {
+			return rewriteErr
+		}
+		if !bytes.Equal(next, data) {
+			return errors.New("capture plugin missing from primary list")
+		}
+		p.validated, p.until = data, time.Now().Add(30*time.Second)
 	}
 	d := net.Dialer{Timeout: time.Second}
 	c, err := d.DialContext(ctx, "unix", filepath.Join(binDir, socket))
@@ -194,6 +231,9 @@ func (r *registration) update(ctx context.Context, add bool) error {
 		data = r.before
 	}
 	if bytes.Equal(old, data) {
+		if add {
+			r.installed = old
+		}
 		return nil
 	}
 	if add {
@@ -220,7 +260,7 @@ func replaceProvider(path string, old, data []byte, mode os.FileMode) error {
 	if !bytes.Equal(old, current) {
 		return errors.New("primary CNI configuration changed")
 	}
-	return replace(path, data, mode)
+	return atomicfile.Replace(path, data, mode)
 }
 
 func rewrite(data []byte, add bool) ([]byte, error) {
@@ -265,26 +305,4 @@ func rewrite(data []byte, add bool) ([]byte, error) {
 		return nil, err
 	}
 	return json.MarshalIndent(list, "", "  ")
-}
-
-func replace(path string, contents []byte, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".kora-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(contents); err == nil {
-		err = f.Chmod(mode)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(f.Name(), path)
 }

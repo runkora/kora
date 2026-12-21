@@ -31,7 +31,7 @@ func main() {
 
 func run(logger logging.Logger) error {
 	if len(os.Args) != 2 {
-		return errors.New("expected serve, helper or ready")
+		return errors.New("expected serve or helper")
 	}
 	domain, err := spiffeid.TrustDomainFromString(os.Getenv("TRUST_DOMAIN"))
 	if err != nil {
@@ -44,14 +44,11 @@ func run(logger logging.Logger) error {
 		cfg := config.MustLoadService[settings]("cmd/workload-identity", config.Environment())
 		return workloadidentity.Serve(ctx, domain, os.Getenv("SYSTEM_NAMESPACE"), os.Getenv("GATEWAY_NAME"), time.Duration(cfg.LifetimeSeconds)*time.Second, logger)
 	case "helper":
-		return probes.WithReadiness(ctx, 2*time.Second, func(context.Context) (time.Time, error) {
+		return probes.WithReadiness(ctx, logger, 2*time.Second, func(context.Context) (time.Time, error) {
 			return workloadidentity.Ready(domain)
 		}, func(ctx context.Context) error {
 			return workloadidentity.RunHelper(ctx, domain, os.Getenv("ISSUER_ADDR"), logger)
 		})
-	case "ready":
-		_, err = workloadidentity.Ready(domain)
-		return err
 	default:
 		return errors.New("unknown mode")
 	}
