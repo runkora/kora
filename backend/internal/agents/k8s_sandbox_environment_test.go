@@ -27,6 +27,17 @@ func testSandboxSpec() SandboxSpec {
 
 // The sandbox runs the environment's pinned image and size with sandbox-exec as
 // its command. Its local disk sits at the run's local dir.
+func TestSandboxPod_Standalone(t *testing.T) {
+	p := podSecurityProvisioner()
+	p.cfg.Standalone = true
+	pod := buildTestSandboxPod(p, Run{ID: "run-1"}, "coder", "kora-tenant-acme", testSandboxSpec(), "token")
+	_, proxy := pod.Annotations["proxy.istio.io/config"]
+	_, exclude := pod.Annotations["traffic.sidecar.istio.io/excludeInboundPorts"]
+	if pod.Spec.ServiceAccountName != "sandbox" || proxy || exclude {
+		t.Fatalf("account %q, annotations %v", pod.Spec.ServiceAccountName, pod.Annotations)
+	}
+}
+
 func TestSandboxPod_FromEnvironment(t *testing.T) {
 	spec := SandboxSpec{
 		EnvironmentID: "env-go",

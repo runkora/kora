@@ -33,6 +33,7 @@ import (
 	ip "github.com/runkora/kora/backend/internal/platform/inferenceproviders/v1alpha1"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
+	"github.com/runkora/kora/backend/internal/platform/ports"
 )
 
 const (
@@ -272,7 +273,9 @@ func initManager(restCfg *rest.Config) (ctrl.Manager, error) {
 		}),
 	}
 
-	if !install.Standalone {
+	if install.Standalone {
+		opts.Metrics.BindAddress = ":" + strconv.Itoa(ports.StandaloneOperatorMetrics)
+	} else {
 		opts.Cache.ByObject[operator.NewServiceEntry()] = cache.ByObject{Namespaces: map[string]cache.Config{install.SystemNamespace: {}}}
 	}
 	return ctrl.NewManager(restCfg, opts)

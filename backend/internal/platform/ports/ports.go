@@ -13,3 +13,6 @@ const EgressGatewayCONNECT = 8085
 // rather than configuration, because a pod and a policy disagreeing on it makes
 // the sandbox unreachable with nothing to show for it.
 const SandboxExecGRPC = 50051
+
+// StandaloneOperatorMetrics keeps Prometheus scrapes outside service capture.
+const StandaloneOperatorMetrics = 9465

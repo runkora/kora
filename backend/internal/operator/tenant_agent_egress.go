@@ -68,6 +68,7 @@ func (r *TenantReconciler) ensureAgentEgressPolicy(ctx context.Context, tenant *
 	return r.ensureNetworkPolicy(ctx, tenant, agentEgressPolicy(tenantNamespace(tenant), tenant.Name, r.Collector))
 }
 
+// Agent and sandbox sidecars need an identity or mesh configuration before they can serve.
 func bootstrapEgress() networkingv1.NetworkPolicyEgressRule {
 	if standalone {
 		return networkingv1.NetworkPolicyEgressRule{To: namespacePeer(systemNamespace, map[string]string{"app.kubernetes.io/name": "kora-workload-identity"}), Ports: tcpPort(8443)}

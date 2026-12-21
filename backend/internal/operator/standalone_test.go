@@ -58,6 +58,7 @@ func TestStandaloneAdmission(t *testing.T) {
 		}
 	}
 	p := sandboxLikePod()
+	p.Spec.Containers[0].SecurityContext = &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
 	p.Spec.ServiceAccountName = "sandbox"
 	p.Spec.AutomountServiceAccountToken = new(false)
 	p.Spec.SecurityContext = &corev1.PodSecurityContext{RunAsUser: new(int64(100))}
@@ -121,6 +122,11 @@ func TestStandaloneAdmission(t *testing.T) {
 		}
 	}
 	for name, change := range map[string]func(*corev1.Pod){
+		"privileged":  func(p *corev1.Pod) { p.Spec.Containers[0].SecurityContext.Privileged = new(true) },
+		"raw sockets": func(p *corev1.Pod) { p.Spec.Containers[0].SecurityContext.Capabilities.Drop = nil },
+		"network admin": func(p *corev1.Pod) {
+			p.Spec.Containers[0].SecurityContext.Capabilities.Add = []corev1.Capability{"NET_ADMIN"}
+		},
 		"foreign capture":  func(p *corev1.Pod) { p.Annotations["sidecar.istio.io/status"] = "{}" },
 		"reserved UID":     func(p *corev1.Pod) { p.Spec.SecurityContext.RunAsUser = new(int64(1200)) },
 		"missing check":    func(p *corev1.Pod) { p.Spec.InitContainers = p.Spec.InitContainers[1:] },

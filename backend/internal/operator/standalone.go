@@ -95,6 +95,21 @@ func protectedVolume(name string) bool {
 	return false
 }
 
+func workloadCapabilities(sc *corev1.SecurityContext) string {
+	if sc == nil || sc.Capabilities == nil || !slices.Contains(sc.Capabilities.Drop, "ALL") {
+		return "workload containers must drop all capabilities"
+	}
+	if sc.Privileged != nil && *sc.Privileged {
+		return "privileged workload container"
+	}
+	for _, capability := range sc.Capabilities.Add {
+		if capability != "NET_BIND_SERVICE" {
+			return "reserved workload capability"
+		}
+	}
+	return ""
+}
+
 func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext, allowWorkloadUID bool) string {
 	switch c.Name {
 	case "kora-capture-check", "workload-identity", "kora-envoy", "kora-envoy-config", containerIdentityProxy, containerOPA, "istio-proxy", "linkerd-proxy":
@@ -105,12 +120,16 @@ func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext, al
 			return "reserved workload volume"
 		}
 	}
+	sc := c.SecurityContext
+	if reason := workloadCapabilities(sc); reason != "" {
+		return reason
+	}
 	var uid *int64
 	if podSC != nil {
 		uid = podSC.RunAsUser
 	}
-	if c.SecurityContext != nil && c.SecurityContext.RunAsUser != nil {
-		uid = c.SecurityContext.RunAsUser
+	if sc.RunAsUser != nil {
+		uid = sc.RunAsUser
 	}
 	if uid == nil {
 		return "an explicit non-root UID is required"
