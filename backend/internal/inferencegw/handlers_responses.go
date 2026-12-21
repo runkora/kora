@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -558,80 +559,52 @@ func (c *Controller) handleResponsesStream(
 	c.writeResponsesSSE(ctx, w, events)
 }
 
+// streamProviderError makes sure a connector error read off a provider
+// stream maps to the provider-error response carrying the provider's message.
+// Connectors send their *ConnectorError unwrapped, which would otherwise fall
+// through to the generic internal error and hide the message from the client.
+// Any other error is returned as is, so its own sentinel mapping applies.
+func streamProviderError(err error) error {
+	var connErr *ConnectorError
+	if errors.Is(err, ErrProviderError) || !errors.As(err, &connErr) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrProviderError, err)
+}
+
 // writeResponsesSSE forwards a Responses event channel to the client as SSE.
 // Split from handleResponsesStream so the wire output can be exercised from a
 // channel the test supplies.
 func (c *Controller) writeResponsesSSE(ctx context.Context, w http.ResponseWriter, events <-chan ResponsesStreamResult) {
+	// Peek at the first event before committing to a 200 stream. A provider
+	// that fails before emitting anything is answered with the mapped HTTP
+	// status and error body, so the client sees the failure instead of a
+	// stream that drops.
+	first, hasFirst := <-events
+	if hasFirst && first.Err != nil {
+		c.logger.Error(ctx, "responses stream error",
+			logging.Field{Key: "error", Value: first.Err.Error()},
+		)
+		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(streamProviderError(first.Err)), first.Err)
+		return
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	flusher, canFlush := w.(http.Flusher)
-
-	writeSSERaw := func(eventType string, data []byte) error {
-		if _, writeErr := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventType, data); writeErr != nil {
-			return fmt.Errorf("write sse frame: %w", writeErr)
-		}
-		if canFlush {
-			flusher.Flush()
-		}
-		return nil
-	}
-
-	writeSSEEvent := func(eventType string, payload any) error {
-		data, jsonErr := json.Marshal(payload)
-		if jsonErr != nil {
-			return fmt.Errorf("marshal sse frame: %w", jsonErr)
-		}
-		return writeSSERaw(eventType, data)
-	}
-
-	// -1, not 0: a provider that fails before emitting anything must still
-	// produce the stream's first event at sequence 0, which is where a
-	// Responses stream starts.
+	// lastSeq is the sequence number of the last forwarded event. An error
+	// event takes the next one.
 	lastSeq := int64(-1)
-	for result := range events {
-		if result.Err != nil {
-			c.logger.Error(ctx, "responses stream error",
-				logging.Field{Key: "error", Value: result.Err.Error()},
-			)
-			apiErr := inferenceErrorResponse(result.Err)
-			// The Responses API "error" event is a flat object, not the
-			// chat-completions {"error":{...}} envelope; ai-sdk (OpenCode's
-			// runtime) validates streamed events against the Responses schema
-			// and raises AI_TypeValidationError on a mismatch, masking the
-			// real upstream message with a client-side schema error.
-			_ = writeSSEEvent("error", responsesErrorEventPayload(apiErr, lastSeq+1))
+	if hasFirst {
+		if !c.forwardResponsesResult(ctx, w, first, &lastSeq) {
 			return
 		}
-		lastSeq = result.Event.SequenceNumber
-		// Use the provider's original JSON when available (e.g. Mantle pass-through)
-		// to avoid re-serializing the SDK's union types which don't round-trip cleanly.
-		if raw := result.Event.RawJSON(); raw != "" {
-			if err := writeSSERaw(result.Event.Type, []byte(raw)); err != nil {
-				c.logger.Error(ctx, "sse write error",
-					logging.Field{Key: "error", Value: err.Error()},
-				)
+		for result := range events {
+			if !c.forwardResponsesResult(ctx, w, result, &lastSeq) {
 				return
 			}
-		} else {
-			raw, marshalErr := marshalResponsesEvent(result.Event)
-			if marshalErr != nil {
-				c.logger.Error(ctx, "sse marshal error",
-					logging.Field{Key: "error", Value: marshalErr.Error()},
-				)
-				return
-			}
-			if err := writeSSERaw(result.Event.Type, raw); err != nil {
-				c.logger.Error(ctx, "sse write error",
-					logging.Field{Key: "error", Value: err.Error()},
-				)
-				return
-			}
-		}
-		if result.Event.Type == "response.failed" || result.Event.Type == "error" {
-			return
 		}
 	}
 
@@ -640,9 +613,63 @@ func (c *Controller) writeResponsesSSE(ctx context.Context, w http.ResponseWrite
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 	}
-	if canFlush {
+	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
+}
+
+// forwardResponsesResult writes one stream result to the client as an SSE
+// frame and records its sequence number in lastSeq. It reports false when the
+// stream must end: the result was an error, or the frame could not be written.
+func (c *Controller) forwardResponsesResult(ctx context.Context, w http.ResponseWriter, result ResponsesStreamResult, lastSeq *int64) bool {
+	if result.Err != nil {
+		c.logger.Error(ctx, "responses stream error",
+			logging.Field{Key: "error", Value: result.Err.Error()},
+		)
+		apiErr := inferenceErrorResponse(streamProviderError(result.Err))
+		// The Responses API "error" event is a flat object, not the
+		// chat-completions {"error":{...}} envelope; ai-sdk (OpenCode's
+		// runtime) validates streamed events against the Responses schema
+		// and raises AI_TypeValidationError on a mismatch, masking the
+		// real upstream message with a client-side schema error.
+		data, err := json.Marshal(responsesErrorEventPayload(apiErr, *lastSeq+1))
+		if err == nil {
+			_ = writeSSEFrame(w, "error", data)
+		}
+		return false
+	}
+	*lastSeq = result.Event.SequenceNumber
+	// Use the provider's original JSON when available (e.g. Mantle pass-through)
+	// to avoid re-serializing the SDK's union types which don't round-trip cleanly.
+	data := []byte(result.Event.RawJSON())
+	if len(data) == 0 {
+		raw, err := marshalResponsesEvent(result.Event)
+		if err != nil {
+			c.logger.Error(ctx, "sse marshal error",
+				logging.Field{Key: "error", Value: err.Error()},
+			)
+			return false
+		}
+		data = raw
+	}
+	if err := writeSSEFrame(w, result.Event.Type, data); err != nil {
+		c.logger.Error(ctx, "sse write error",
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return false
+	}
+	return result.Event.Type != "response.failed" && result.Event.Type != "error"
+}
+
+// writeSSEFrame writes one named SSE event and flushes it to the client.
+func writeSSEFrame(w http.ResponseWriter, eventType string, data []byte) error {
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventType, data); err != nil {
+		return fmt.Errorf("write sse frame: %w", err)
+	}
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	return nil
 }
 
 func marshalContentPart(ev responses.ResponseStreamEventUnion, m map[string]json.RawMessage) {
