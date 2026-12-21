@@ -1473,3 +1473,77 @@ func TestGraderToolsForwardToRESTPaths(t *testing.T) {
 		}
 	}
 }
+
+// TestAgentBundlesForwarded proves agents.create forwards bundles and
+// agents.update sends them with replace semantics: a list replaces, an empty
+// list clears, and omitted sends no key.
+func TestAgentBundlesForwarded(t *testing.T) {
+	var gotBody map[string]any
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"at-1"}`))
+	}))
+	defer backend.Close()
+
+	srv := NewServer(Backends{Agents: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	call("tools/call", map[string]any{"name": "agents.create", "arguments": map[string]any{"name": "R", "slug": "r", "model_id": "m", "bundles": []any{"a", "b"}}})
+	if got, _ := gotBody["bundles"].([]any); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("create forwarded bundles %v", gotBody["bundles"])
+	}
+
+	call("tools/call", map[string]any{"name": "agents.update", "arguments": map[string]any{"agent_type_id": "at-1", "bundles": []any{"a"}}})
+	if got, _ := gotBody["bundles"].([]any); len(got) != 1 || got[0] != "a" {
+		t.Errorf("update forwarded bundles %v", gotBody["bundles"])
+	}
+
+	call("tools/call", map[string]any{"name": "agents.update", "arguments": map[string]any{"agent_type_id": "at-1", "bundles": []any{}}})
+	if got, ok := gotBody["bundles"].([]any); !ok || len(got) != 0 {
+		t.Errorf("update with [] forwarded bundles %v, want []", gotBody["bundles"])
+	}
+
+	call("tools/call", map[string]any{"name": "agents.update", "arguments": map[string]any{"agent_type_id": "at-1", "description": "d"}})
+	if _, ok := gotBody["bundles"]; ok {
+		t.Errorf("update without bundles sent the key: %v", gotBody["bundles"])
+	}
+}
+
+// TestAgentBundlesForbidden locks that a 403 on a write carrying bundles gives
+// the access-denied result.
+func TestAgentBundlesForbidden(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"forbidden","message":"deny:no_matching_grant"}`))
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Agents: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"agents.create", map[string]any{"name": "R", "slug": "r", "model_id": "m", "bundles": []any{"a"}}},
+		{"agents.update", map[string]any{"agent_type_id": "at-1", "bundles": []any{"a"}}},
+	} {
+		resp := call("tools/call", map[string]any{"name": tc.tool, "arguments": tc.args})
+		result, _ := resp["result"].(map[string]any)
+		if result["isError"] != true {
+			t.Errorf("%s: result = %v, want access-denied error", tc.tool, result)
+		}
+		raw, _ := json.Marshal(result)
+		if !strings.Contains(string(raw), "do not have access") {
+			t.Errorf("%s: result lacks access-denied text: %s", tc.tool, raw)
+		}
+	}
+}
