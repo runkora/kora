@@ -48,13 +48,11 @@ func TestWriteCodexHome_OnlyTheRunModel(t *testing.T) {
 	}
 	cfg := codexConfigKeys(t, workDir)
 	want := `"openai/gpt-5-5"`
-	for table, key := range map[string]string{"memories": "extract_model"} {
-		if got := cfg[table][key]; got != want {
-			t.Errorf("[%s] %s = %q, want %s", table, key, got, want)
-		}
+	if _, ok := cfg["memories"]; ok {
+		t.Error("disabled memories should have no model settings")
 	}
-	if got := cfg["memories"]["consolidation_model"]; got != want {
-		t.Errorf("memories.consolidation_model = %q, want %s", got, want)
+	if got := cfg[""]["model"]; got != want {
+		t.Errorf("model = %s, want %s", got, want)
 	}
 	// A subagent model outside Codex's catalog fails every spawn.
 	if _, ok := cfg["agents"]; ok {
@@ -91,12 +89,7 @@ func TestWriteCodexHome_NoModelNoModelKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := codexConfigKeys(t, workDir)
-	for table, key := range map[string]string{"memories": "extract_model"} {
-		if v, ok := cfg[table][key]; ok {
-			t.Errorf("[%s] %s = %s written without a model", table, key, v)
-		}
-	}
-	if _, ok := cfg["memories"]["consolidation_model"]; ok {
-		t.Error("memories.consolidation_model written without a model")
+	if _, ok := cfg["memories"]; ok {
+		t.Error("memory settings written without a model")
 	}
 }

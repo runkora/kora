@@ -440,24 +440,6 @@ func codexErrorClass(raw json.RawMessage) (string, *int) {
 // codexProvider is Codex's config-table key for the inference gateway, not the product name.
 const codexProvider = "kora"
 
-// codexModelTablesTOML points the memory models at the run's model: Codex
-// otherwise names models the grant does not hold. Empty when no model is set.
-// Subagents and /review need no key: each runs on the parent turn's model when
-// none is named. For subagents a key would also break spawning:
-// agents.default_subagent_model must name a slug in Codex's own catalog, which
-// the run's gateway model id is not.
-func codexModelTablesTOML(model string) string {
-	if model == "" {
-		return ""
-	}
-	return fmt.Sprintf(`
-# Memory extraction and consolidation each name a model.
-[memories]
-extract_model = %[1]q
-consolidation_model = %[1]q
-`, model)
-}
-
 // writeCodexHome writes the run's config.toml into CODEX_HOME (workDir/.codex)
 // and returns that directory.
 func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
@@ -512,7 +494,7 @@ approvals_reviewer = "user"
 # hosted web search tool, as for Claude Code.
 check_for_update_on_startup = false
 web_search = "disabled"
-%s%s
+%s
 [analytics]
 enabled = false
 
@@ -550,7 +532,7 @@ guardianv2 = false
 guardianv3 = false
 # Memories run background extraction and consolidation model calls.
 memories = false
-%s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexModelTablesTOML(cfg.Model), codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
+%s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)
