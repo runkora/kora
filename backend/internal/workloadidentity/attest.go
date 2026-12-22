@@ -70,7 +70,7 @@ func (a attestor) attest(ctx context.Context, proof string, wait time.Duration) 
 		return spiffeid.ID{}, err
 	}
 	id, err := a.resolver().Resolve(ctx, p)
-	if err != nil || wait <= 0 || p.Labels["runkora.io/pool"] != "true" {
+	if err != nil || wait <= 0 || p.Labels[workloadassignment.PoolLabel] != "true" {
 		return id, err
 	}
 	err = a.awaitChange(ctx, p, wait)
@@ -106,7 +106,7 @@ func (a attestor) awaitChange(ctx context.Context, p *v1.Pod, wait time.Duration
 			if e.Type == watch.Deleted {
 				return errDenied
 			}
-			if obj, ok := e.Object.(*v1.Pod); ok && (obj.UID != p.UID || obj.Labels["runkora.io/pool"] != "true") {
+			if obj, ok := e.Object.(*v1.Pod); ok && (obj.UID != p.UID || obj.Labels[workloadassignment.PoolLabel] != "true") {
 				return nil
 			}
 		}

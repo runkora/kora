@@ -105,14 +105,14 @@ func (r *Runner) Run(ctx context.Context) Result {
 const svidRegistrationGrace = 45 * time.Second
 
 // spireWorkloadAPI verifies that this pod can fetch an SVID.
-func (r *Runner) spireWorkloadAPI(ctx context.Context) Check {
+func (r *Runner) spireWorkloadAPI(ctx context.Context, fetch func(context.Context, ...workloadapi.ClientOption) ([]*x509svid.SVID, error)) Check {
 	const name = "spire-workload-api"
 	deadline := time.Now().Add(svidRegistrationGrace)
 	var svids []*x509svid.SVID
 	for {
 		fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		var err error
-		svids, err = workloadapi.FetchX509SVIDs(fetchCtx, workloadapi.WithAddr(r.Config.SPIFFESocket))
+		svids, err = fetch(fetchCtx, workloadapi.WithAddr(r.Config.SPIFFESocket))
 		cancel()
 		if err == nil {
 			break
@@ -134,6 +134,11 @@ func (r *Runner) spireWorkloadAPI(ctx context.Context) Check {
 
 var clusterSPIFFEIDGVK = schema.GroupVersionKind{Group: "spire.spiffe.io", Version: "v1alpha1", Kind: "ClusterSPIFFEIDList"}
 
+// SPIRERegistrations names the ClusterSPIFFEIDs that the chart installs.
+func SPIRERegistrations() []string {
+	return []string{"kora-system-component", "kora-tenant-agent", "kora-tenant-pool", "kora-tenant-service", "kora-tenant-sandbox"}
+}
+
 // clusterSPIFFEIDs checks only the registrations kora installs. Other workloads
 // in the cluster may share this controller.
 func (r *Runner) clusterSPIFFEIDs(ctx context.Context) Check {
@@ -150,7 +155,7 @@ func (r *Runner) clusterSPIFFEIDs(ctx context.Context) Check {
 	if err := r.Client.List(ctx, &ns, client.MatchingLabels{"runkora.io/role": "tenant"}); err != nil {
 		return Check{Name: name, Message: err.Error()}
 	}
-	for _, expected := range []string{"kora-system-component", "kora-tenant-agent", "kora-tenant-pool", "kora-tenant-service", "kora-tenant-sandbox"} {
+	for _, expected := range SPIRERegistrations() {
 		i := slices.IndexFunc(list.Items, func(item unstructured.Unstructured) bool { return item.GetName() == expected })
 		if i < 0 {
 			return Check{Name: name, Message: "missing SPIRE registration " + expected}
@@ -299,7 +304,7 @@ func (r *Runner) workloadChecks(ctx context.Context) []Check {
 		mesh.Message = "workload capture"
 	}
 	if r.Config.SPIRE {
-		return []Check{capture, mesh, r.spireWorkloadAPI(ctx), r.clusterSPIFFEIDs(ctx), r.webhooks(ctx)}
+		return []Check{capture, mesh, r.spireWorkloadAPI(ctx, workloadapi.FetchX509SVIDs), r.clusterSPIFFEIDs(ctx), r.webhooks(ctx)}
 	}
 	issuer := Check{Name: "workload-identity", Message: "workload issuer unavailable"}
 	deployment := &appsv1.Deployment{}

@@ -2,6 +2,7 @@
 
 *   **Status** Accepted
 *   **Date** 2026-12-22
+*   **Deciders** kora Core Team
 *   **Technical Story** [Workload identity and enforcement](../prd/standalone-workload-identity-and-enforcement.md)
 
 ## Context
@@ -24,6 +25,6 @@ The pool and sandbox service accounts are shared within a tenant. A pool pod can
 
 ## Consequences
 
-Each worker needs the SPIFFE CSI driver and access to SPIRE in the configured trust domain and registration class. SPIRE selects pods by namespace and labels, so admission checks the tenant and pod owners at creation and RBAC restricts who can change the labels. SPIRE does not repeat the kora issuer's live ownership checks on renewal.
+Each worker needs the SPIFFE CSI driver and access to SPIRE in the configured trust domain and registration class. Admission checks the tenant and pod owners at creation. In the system namespace, only the ReplicaSet controller can create a labelled component pod. The Helm preflight also accepts an installer who can update the operator Deployment. Admission checks the component service account and prevents relabelling. Access to create or change system controllers remains privileged. SPIRE does not repeat the kora issuer's live ownership checks on renewal.
 
 Withdrawing a registration stops renewal. An issued certificate remains usable until expiry. The helper reports unready when it expires and never falls back to the kora issuer. New connections fail until SPIRE issues a valid certificate. Existing streams and issued platform tokens have separate lifetimes.

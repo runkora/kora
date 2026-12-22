@@ -99,3 +99,53 @@ spec:
   policyName: kora-workload-bundle
   validationActions: ["Deny"]
 {{- end }}
+{{- if eq .Values.workloadIdentity.provider "spire" }}
+---
+# SPIRE registers system pods by component label. Only a trusted controller
+# can assign one. The Helm test runs under the operator's identity.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kora-system-component
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ include "kora.systemNamespace" . }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  variables:
+    - name: component
+      expression: >-
+        has(object.metadata.labels) && 'spiffe.io/component' in object.metadata.labels ?
+        [object.metadata.labels['spiffe.io/component']] : []
+  validations:
+    - expression: >-
+        request.operation != 'UPDATE' || variables.component ==
+        (has(oldObject.metadata.labels) && 'spiffe.io/component' in oldObject.metadata.labels ?
+        [oldObject.metadata.labels['spiffe.io/component']] : [])
+      message: A system pod's SPIFFE component cannot change.
+    - expression: >-
+        request.operation != 'CREATE' || size(variables.component) == 0 ||
+        request.userInfo.username == 'system:serviceaccount:kube-system:replicaset-controller' ||
+        (variables.component[0] == 'operator' && object.metadata.name == 'kora-preflight-test' &&
+        authorizer.group('apps').resource('deployments').namespace(request.namespace).name('kora-operator').check('update').allowed())
+      message: Only the ReplicaSet controller or the operator installer can assign a SPIFFE component.
+    - expression: >-
+        size(variables.component) == 0 || (variables.component[0] != '' && object.spec.serviceAccountName ==
+        (variables.component[0] == 'ingress-gateway' ? 'kora-gateway' :
+        variables.component[0].startsWith('kora-') ? variables.component[0] : 'kora-' + variables.component[0]))
+      message: A SPIFFE component must use its own service account.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kora-system-component
+spec:
+  policyName: kora-system-component
+  validationActions: ["Deny"]
+{{- end }}

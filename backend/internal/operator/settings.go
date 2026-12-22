@@ -4,6 +4,7 @@ package operator
 // the life of the process. Read by every aggregator and reconciler that
 // names the system namespace.
 var (
+	// spireIdentity skips projection of the issuer bundle into tenant namespaces.
 	spireIdentity bool
 	// systemNamespace is where kora's services and the aggregated registries live.
 	systemNamespace = "kora-system"

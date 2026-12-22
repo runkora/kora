@@ -11,6 +11,7 @@ import (
 
 	operatorConfig "github.com/runkora/kora/backend/cmd/operator/config"
 	"github.com/runkora/kora/backend/internal/operator"
+	"github.com/runkora/kora/backend/internal/operator/preflight"
 	"github.com/runkora/kora/backend/internal/platform/envoyconfig"
 	"github.com/runkora/kora/backend/internal/platform/ports"
 )
@@ -194,7 +195,19 @@ func TestChartWorkloadSPIRE(t *testing.T) {
 	if !mounted || strings.Contains(raw, "name: kora-proof") {
 		t.Fatal("expected the SPIFFE socket in place of a projected token")
 	}
-	if strings.Count(raw, "kind: ClusterSPIFFEID") != 5 || !strings.Contains(raw, "name: kora-cni") {
+	var registrations []string
+	for _, doc := range renderDocsWithValues(t, values, "templates/platform/clusterspiffeids.yaml") {
+		if doc["kind"] == "ClusterSPIFFEID" {
+			registrations = append(registrations, field(doc, "metadata", "name").(string))
+		}
+	}
+	want := preflight.SPIRERegistrations()
+	slices.Sort(registrations)
+	slices.Sort(want)
+	if !slices.Equal(registrations, want) {
+		t.Errorf("chart registers %v, preflight expects %v", registrations, want)
+	}
+	if !strings.Contains(raw, "name: kora-cni") || !strings.Contains(raw, "policyName: kora-system-component") {
 		t.Fatal("missing workload registrations or capture")
 	}
 	for _, unwanted := range []string{"kora-workload-issuer", "kora-workload-bundle", "runkora.io/workload-identity", "kind: VirtualService", "kind: EnvoyFilter", "name: workload-enrollment"} {

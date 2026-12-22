@@ -1,6 +1,8 @@
 package workloadidentity
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -67,5 +69,48 @@ func TestSPIREAssignment(t *testing.T) {
 		if err != nil || !got.Certificates[0].Equal(next.Certificates[0]) || got.PrivateKey != nil {
 			t.Fatalf("unexpected published certificate after rejected update: %v", err)
 		}
+	}
+
+	ca, roots = testAuthority(t)
+	bundle, err = x509bundle.Parse(domain, roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if update(agent) == nil {
+		t.Fatal("accepted the old leaf against the replacement bundle")
+	}
+	if err := update(issue(agent.ID.String())); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(h.sds, bundleFile)
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, roots) {
+		t.Fatalf("replacement bundle was not published: %v", err)
+	}
+	if _, err := readyUntil(domain, h.leaf, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInitialSPIREPath(t *testing.T) {
+	t.Setenv("POD_NAMESPACE", "demo")
+	t.Setenv("POD_NAME", "pod")
+	t.Setenv("POD_SLUG", "a")
+	for _, key := range []string{"COMPONENT", "SERVICE", "AGENT", "POOL", "RUN"} {
+		t.Setenv("POD_"+key, "")
+	}
+	for _, tc := range []struct{ key, value, want string }{
+		{"COMPONENT", "operator", "/system/operator"},
+		{"SERVICE", "mcp", "/tenant/demo/service/mcp"},
+		{"AGENT", "a", "/tenant/demo/agent/a"},
+		{"POOL", "true", "/tenant/demo/pool/pod"},
+		{"RUN", "r", "/tenant/demo/agent/a/sandbox/r"},
+		{"POOL", "false", ""},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			t.Setenv("POD_"+tc.key, tc.value)
+			if got := initialSPIREPath(); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

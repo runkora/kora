@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/workloadassignment"
 )
 
 func deployedPod(namespace, name, account string, labels map[string]string) (*v1.Pod, *appsv1.ReplicaSet, *appsv1.Deployment) {
@@ -95,7 +96,7 @@ func (r *bindingReviewer) Watch(ctx context.Context, list client.ObjectList, opt
 }
 
 func TestPoolEnrollment(t *testing.T) {
-	p, rs, dep := deployedPod("demo", poolName, poolName, map[string]string{poolLabel: "true"})
+	p, rs, dep := deployedPod("demo", poolName, poolName, map[string]string{workloadassignment.PoolLabel: "true"})
 	ns := &v1.Namespace{ObjectMeta: meta.ObjectMeta{Name: "demo", Labels: map[string]string{"runkora.io/tenant": "acme", roleLabel: "tenant"}}}
 	tenant := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "runkora.io/v1alpha1", "kind": "KoraTenant", "metadata": map[string]any{"name": "acme", "uid": "tenant-uid"}, "spec": map[string]any{"namespace": "demo", "active": true}}}
 	store := fake.NewClientBuilder().WithObjects(ns, tenant, p, rs, dep).Build()

@@ -29,7 +29,6 @@ const (
 	agentLabel = "spiffe.io/agent"
 
 	roleLabel      = "runkora.io/role"
-	poolLabel      = "runkora.io/pool"
 	componentLabel = "spiffe.io/component"
 )
 

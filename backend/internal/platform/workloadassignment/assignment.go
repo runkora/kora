@@ -21,12 +21,13 @@ import (
 )
 
 const (
-	poolName       = "session-manager-pool"
-	sandbox        = "sandbox"
-	agentLabel     = "spiffe.io/agent"
-	serviceLabel   = "spiffe.io/service"
-	roleLabel      = "runkora.io/role"
-	poolLabel      = "runkora.io/pool"
+	poolName     = "session-manager-pool"
+	sandbox      = "sandbox"
+	agentLabel   = "spiffe.io/agent"
+	serviceLabel = "spiffe.io/service"
+	roleLabel    = "runkora.io/role"
+	// PoolLabel marks an unbound session manager.
+	PoolLabel      = "runkora.io/pool"
 	componentLabel = "spiffe.io/component"
 )
 
@@ -72,7 +73,7 @@ func (a Resolver) Resolve(ctx context.Context, p *v1.Pod) (spiffeid.ID, error) {
 	var empty spiffeid.ID
 	l := p.Labels
 	n := 0
-	for _, key := range []string{componentLabel, agentLabel, serviceLabel, poolLabel} {
+	for _, key := range []string{componentLabel, agentLabel, serviceLabel, PoolLabel} {
 		if _, ok := l[key]; ok {
 			n++
 		}
@@ -140,7 +141,7 @@ func (a Resolver) tenantID(ctx context.Context, p *v1.Pod, t meta.Object) (spiff
 		return spiffeid.FromSegments(a.Domain, append([]string{"tenant", p.Namespace}, path...)...)
 	}
 	switch {
-	case l[poolLabel] == "true" && account == poolName:
+	case l[PoolLabel] == "true" && account == poolName:
 		if err := a.deployment(ctx, p, poolName); err != nil {
 			return spiffeid.ID{}, err
 		}

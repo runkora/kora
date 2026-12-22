@@ -1,10 +1,17 @@
 package preflight
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
+	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
+	"github.com/spiffe/go-spiffe/v2/workloadapi"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -85,22 +92,47 @@ func TestWorkloadPreflight(t *testing.T) {
 	}
 }
 
+func TestSPIREWorkloadAPI(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := Runner{Config: Config{TrustDomain: "example.test"}}
+		registered := false
+		uri := "spiffe://example.test/system/operator"
+		fetch := func(context.Context, ...workloadapi.ClientOption) ([]*x509svid.SVID, error) {
+			if !registered {
+				registered = true
+				return nil, status.Error(codes.PermissionDenied, "awaiting registration")
+			}
+			return []*x509svid.SVID{{ID: spiffeid.RequireFromString(uri)}}, nil
+		}
+		if got := r.spireWorkloadAPI(t.Context(), fetch); !got.OK {
+			t.Fatalf("registration retry failed: %+v", got)
+		}
+		for _, uri = range []string{"spiffe://other.test/system/operator", "spiffe://example.test/system/identity"} {
+			if r.spireWorkloadAPI(t.Context(), fetch).OK {
+				t.Fatalf("accepted %s", uri)
+			}
+		}
+	})
+}
+
 func TestWorkloadSPIRERegistrations(t *testing.T) {
 	for _, tc := range []struct {
 		name                        string
+		class                       string
 		tenant, missing, failed, ok bool
 	}{
-		{"before tenant creation", false, false, false, true},
-		{"registration absent", false, true, false, false},
-		{"tenant awaiting reconciliation", true, false, false, false},
-		{"controller error", false, false, true, false},
+		{"before tenant creation", "spire", false, false, false, true},
+		{"registration absent", "spire", false, true, false, false},
+		{"tenant awaiting reconciliation", "spire", true, false, false, false},
+		{"different class", "other", false, false, false, false},
+		{"controller error", "spire", false, false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := fake.NewClientBuilder()
 			if tc.tenant {
 				b.WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "example", Labels: map[string]string{"runkora.io/role": "tenant"}}})
 			}
-			for _, name := range []string{"kora-system-component", "kora-tenant-agent", "kora-tenant-pool", "kora-tenant-service", "kora-tenant-sandbox"} {
+			for _, name := range SPIRERegistrations() {
 				if tc.missing && name == "kora-tenant-agent" {
 					continue
 				}
@@ -115,7 +147,7 @@ func TestWorkloadSPIRERegistrations(t *testing.T) {
 				}
 				b.WithObjects(obj)
 			}
-			r := Runner{Client: b.Build(), Config: Config{SPIRE: true, SPIREClassName: "spire"}}
+			r := Runner{Client: b.Build(), Config: Config{SPIRE: true, SPIREClassName: tc.class}}
 			if got := r.clusterSPIFFEIDs(t.Context()); got.OK != tc.ok {
 				t.Fatalf("check = %+v", got)
 			}
