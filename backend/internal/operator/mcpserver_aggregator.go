@@ -13,8 +13,6 @@
 //     metadata only.
 //   - Secret kora-mcp-server-secrets — the values auth_headers refer to,
 //     copied from Secrets in each MCPServer's namespace (mcpserver_auth.go).
-//   - ServiceEntries mcp-server-<host> — one per external endpoint host
-//     (mcpserver_serviceentry.go).
 //
 // This mirrors connection_aggregator.go: the egress gateway already receives its
 // per-tenant connection registry this way, so MCP servers take the same path
@@ -61,7 +59,7 @@ var (
 	// reach logs and errors. The message never repeats the endpoint. A query
 	// string is checked with the owning Integration in checkEndpointQuery.
 	ErrMCPServerBadEndpoint = errors.New("spec.endpoint must be a URL with no userinfo and no empty query")
-	// ErrMCPServerWorkloadEndpoint excludes endpoints the standalone gateway cannot dial.
+	// ErrMCPServerWorkloadEndpoint excludes endpoints the gateway cannot dial.
 	ErrMCPServerWorkloadEndpoint = errors.New("spec.endpoint must use HTTP to a Service in the same namespace with a valid port")
 	// ErrMCPServerBadTransport is returned for an unsupported transport.
 	ErrMCPServerBadTransport = errors.New("unsupported transport (only streamable-http)")
@@ -161,9 +159,6 @@ func (a *MCPServerAggregator) Sync(ctx context.Context) error {
 	// not been given. A failed Secret read or write still lets the registry update.
 	secretErr := a.upsertMCPServerSecret(ctx, credentials)
 	if err := a.upsertConfigMap(ctx, entries); err != nil {
-		return err
-	}
-	if err := a.syncServiceEntries(ctx, entries); err != nil {
 		return err
 	}
 	return errors.Join(readErr, secretErr, a.scalePlatformServers(ctx, entries))
@@ -325,7 +320,7 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 			integrationNamespace = srv.Namespace
 		}
 		workloadID := ""
-		if standalone && tenantID != "" && srv.Spec.Workload != nil {
+		if tenantID != "" && srv.Spec.Workload != nil {
 			workloadID = srv.workloadSpiffeID()
 		}
 		entries = append(entries, mcpServerRegistryEntry{
@@ -416,8 +411,8 @@ func validateMCPServerEndpoint(spec MCPServerSpec, namespace string) error {
 	if spec.Endpoint == "" {
 		return ErrMCPServerNoEndpoint
 	}
-	if standalone && namespace != systemNamespace && spec.Workload != nil {
-		_, err := standaloneMCPPort(spec.Endpoint, namespace)
+	if namespace != systemNamespace && spec.Workload != nil {
+		_, err := mcpWorkloadPort(spec.Endpoint, namespace)
 		return err
 	}
 	if u, err := url.Parse(spec.Endpoint); err != nil || u.User != nil || u.ForceQuery {

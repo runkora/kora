@@ -1,49 +1,7 @@
 {{- if .Values.slackMcp.enabled }}
 {{- $ns := include "kora.systemNamespace" . }}
-{{- if and (not .Values.standalone.enabled) .Values.platform.spiffe.enabled }}
-# Client mTLS for callers of the Slack MCP server, as every in-mesh kora service has.
-apiVersion: networking.istio.io/v1beta1
-kind: DestinationRule
-metadata:
-  name: kora-slack-mcp-client-policy
-  namespace: {{ $ns }}
-  labels:
-    {{- include "kora.slackMcp.labels" . | nindent 4 }}
-spec:
-  host: kora-slack-mcp.{{ $ns }}.svc.cluster.local
-  exportTo: ["."]
-  trafficPolicy:
-    tls:
-      mode: ISTIO_MUTUAL
-      subjectAltNames:
-        - "spiffe://{{ include "kora.trustDomain" . }}/system/kora-slack-mcp"
 ---
-# Only the tool gateway calls the MCP port. Principals are written without
-# "spiffe://": Istio adds it.
-apiVersion: security.istio.io/v1beta1
-kind: AuthorizationPolicy
-metadata:
-  name: kora-slack-mcp
-  namespace: {{ $ns }}
-  labels:
-    {{- include "kora.slackMcp.labels" . | nindent 4 }}
-spec:
-  selector:
-    matchLabels:
-      {{- include "kora.slackMcp.selectorLabels" . | nindent 6 }}
-  action: DENY
-  rules:
-    - to:
-        - operation:
-            ports: ["8100"]
-      from:
-        - source:
-            notPrincipals:
-              - "{{ include "kora.trustDomain" . }}/system/tool-gateway"
-{{- end }}
-{{- if .Values.networkPolicy.enabled }}
----
-# The tool gateway reaches the MCP port. allow-mesh-sidecar does not open it.
+# The tool gateway reaches the MCP port. allow-platform-services does not open it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -87,26 +45,5 @@ spec:
       ports:
         - port: 8100
           protocol: TCP
-{{- end }}
 ---
-{{- if not .Values.standalone.enabled }}
-# The server calls the Slack Web API. Its Sidecar admits no other external host.
-apiVersion: networking.istio.io/v1beta1
-kind: ServiceEntry
-metadata:
-  name: kora-slack-api
-  namespace: {{ $ns }}
-  labels:
-    {{- include "kora.slackMcp.labels" . | nindent 4 }}
-spec:
-  exportTo: ["."]
-  hosts:
-    - slack.com
-  location: MESH_EXTERNAL
-  resolution: DNS
-  ports:
-    - number: 443
-      name: tls-443
-      protocol: TLS
-{{- end }}
 {{- end }}

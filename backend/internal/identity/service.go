@@ -690,7 +690,7 @@ func refuseIngressGateway(p *Principal) error {
 // ExchangeSVID extracts the caller's SPIFFE identity from the Envoy-injected
 // x-forwarded-client-cert (XFCC) header and issues a platform session token for
 // the attested agent. Agent sessions have no refresh token — their identity
-// lifecycle is managed by SPIRE workload attestation.
+// lifecycle is managed by SPIFFE workload attestation.
 //
 // The XFCC header is written by Envoy after mTLS termination and cannot be
 // forged by the calling workload (docs/adr/2026-03-05-spiffe-spire-workload-attestation.md, docs/adr/2026-03-05-universal-gateway-policy-enforcement.md, docs/adr/2026-03-05-service-mesh-and-network-enforcement-infrastructure.md).
@@ -736,7 +736,7 @@ func (s *Service) ExchangeSVID(ctx context.Context, r *http.Request) (*SessionRe
 	}
 
 	// tenant_id is extracted exclusively from the SPIFFE URI in the XFCC header —
-	// the value attested by SPIRE and injected by Envoy after mTLS termination.
+	// the value supplied by Envoy after mTLS termination.
 	// Agent-supplied request body values cannot override the attested identity.
 	return s.createAgentSession(ctx, principal)
 }
@@ -996,7 +996,7 @@ func (s *Service) createSession(ctx context.Context, principal *Principal, repla
 
 // createAgentSession creates an agent session with no refresh token and
 // records no session event: agents re-exchange every few minutes (Decision D10).
-// Agent identity lifecycle is managed entirely by SPIRE workload attestation.
+// Agent identity lifecycle is managed entirely by SPIFFE workload attestation.
 func (s *Service) createAgentSession(ctx context.Context, principal *Principal) (*SessionResponse, error) {
 	ctx, span := s.tracer.Start(ctx, "identity.createAgentSession",
 		trace.WithAttributes(

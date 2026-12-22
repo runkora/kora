@@ -322,9 +322,7 @@ _delegation_binding_failed if _delegation_unverified
 # These paths use mTLS workload identity (SPIFFE) for authentication — they
 # carry no user JWT and must not be evaluated against the grant/scope model.
 #
-# Security: this bypass relies on Istio PeerAuthentication STRICT mode enforcing
-# mTLS on all inbound traffic to these services. Without STRICT mode, requests
-# from outside the mesh reach these paths without any credential check.
+# Envoy authenticates the calling workload over mutual TLS before these paths reach the service.
 #
 # Each entry is an explicit, narrow bypass:
 #

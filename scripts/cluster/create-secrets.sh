@@ -1,21 +1,14 @@
 #!/usr/bin/env bash
 # =============================================================================
-# create-secrets.sh — Create per-namespace kora-secrets in the local cluster
+# create-secrets.sh — Create local cluster secrets
 #
 # Usage:
 #   bash create-secrets.sh                    # all namespaces
 #   bash create-secrets.sh kora-system       # platform secrets only
 #   bash create-secrets.sh kora-tenant-example  # tenant secrets only
 #
-# Each namespace block declares exactly the secrets it needs — no more.
-# To add a new tenant namespace: add a create_secret block in the tenant
-# section below.
-#
-# Secrets are applied via --dry-run=client | kubectl apply so the command is
-# idempotent: safe to re-run on every cluster-deploy.
-#
 # Required environment variables (loaded from .env by the Makefile):
-#   DB_PASSWORD              Postgres password
+#   DB_PASSWORD              Postgres password       (kora-system only)
 #   REDIS_PASSWORD           Redis password           (kora-system only)
 #   BFF_SESSION_SECRET       Frontend session secret  (kora-system only, min 32 chars)
 #   KORA_TRIGGERS_ENCRYPTION_KEY  At-rest key for webhook signing secrets (base64, 32 bytes)
@@ -54,29 +47,38 @@ should_run() {
 }
 
 # =============================================================================
-# create_secret <namespace> [kubectl secret flags...]
-#
-# Wraps kubectl create secret generic kora-secrets with --dry-run=client so
-# the apply is fully idempotent — creates on first run, patches on subsequent.
-# =============================================================================
-create_secret() {
-  local namespace="$1"
-  shift  # remaining args are --from-literal / --from-file flags
-
-  kubectl create secret generic kora-secrets \
-    --namespace "${namespace}" \
-    "$@" \
-    --dry-run=client -o yaml | kubectl apply -f -
-
-  ok "kora-secrets in ${namespace}"
-}
+# Keep one signing CA for the lifetime of the local cluster. Only its public
+# certificate goes into the trust bundle projected to workload pods.
+create_workload_trust() (
+  umask 077
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  cd "$dir"
+  ca=$(kubectl -n kora-system get secret kora-workload-issuer --ignore-not-found -o jsonpath='{.data.ca\.crt}')
+  if [[ -n "$ca" ]]; then
+    printf %s "$ca" | base64 -d > ca.crt
+    openssl x509 -in ca.crt -checkend 0 -noout
+  else
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+      -subj /CN=kora-local-workloads -keyout ca.key -out ca.crt \
+      -addext 'basicConstraints=critical,CA:true' -addext 'keyUsage=critical,keyCertSign,cRLSign'
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+      -subj /CN=kora-workload-identity -keyout tls.key -out tls.csr
+    openssl x509 -req -in tls.csr -days 365 -CA ca.crt -CAkey ca.key -CAcreateserial \
+      -extfile <(echo 'subjectAltName=DNS:kora-workload-identity.kora-system.svc') -out tls.crt
+    kubectl -n kora-system create secret generic kora-workload-issuer \
+      --from-file=ca.crt --from-file=ca.key --from-file=tls.crt --from-file=tls.key
+  fi
+  kubectl -n kora-system create configmap kora-workload-bundle \
+    --from-file=bundle.pem=ca.crt --dry-run=client -o yaml \
+    | kubectl apply -f -
+)
 
 # ── Preflight ─────────────────────────────────────────────────────────────────
 step "Checking prerequisites"
 
-[[ -n "${DB_PASSWORD:-}" ]] || fail "DB_PASSWORD is not set"
-
 if should_run "kora-system"; then
+  [[ -n "${DB_PASSWORD:-}" ]] || fail "DB_PASSWORD is not set"
   [[ -f "${SECRETS_DIR}/signing.key" ]] \
     || fail "secrets/signing.key not found — run 'make gen-signing-key' first"
   [[ -n "${REDIS_PASSWORD:-}" ]] \
@@ -134,7 +136,9 @@ if should_run "kora-system"; then
     warn "KORA_OIDC_CLIENT_SECRET is empty — skipping (public client mode)"
   fi
 
-  create_secret "kora-system" "${IDENTITY_SECRET_ARGS[@]}"
+  kubectl -n kora-system create secret generic kora-secrets "${IDENTITY_SECRET_ARGS[@]}" \
+    --dry-run=client -o yaml | kubectl apply -f -
+  create_workload_trust
 
   # kora-frontend-secrets — BFF iron-session cookie signing key.
   # The dashboard loads this Secret whole, named by the chart's frontend.existingSecret.
@@ -146,12 +150,8 @@ if should_run "kora-system"; then
   ok "kora-frontend-secrets in kora-system"
 fi
 
-# ── kora-tenant-example (example agent) ─────────────────────────────────────
-# Needs: Postgres only — no Redis, no OIDC client, no signing key.
 if should_run "kora-tenant-example"; then
   step "Creating secrets for kora-tenant-example"
-  create_secret "kora-tenant-example" \
-    --from-literal=DB_PASSWORD="${DB_PASSWORD}"
 
   # The example Marketplace (deploy/local/marketplace/) reads with this key.
   # Without the file it reports CredentialUnavailable and bring-up continues.
@@ -174,7 +174,7 @@ if [[ -z "${TARGET_NAMESPACE}" ]]; then
   echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
   echo ""
   echo "  kora-system         → kora-secrets (DB + Redis + signing key) + kora-frontend-secrets (BFF session)"
-  echo "  kora-tenant-example → DB + skills-github-app (when secrets/kora-github-app.pem exists)"
+  echo "  kora-tenant-example → skills-github-app (when secrets/kora-github-app.pem exists)"
 else
   echo -e "${GREEN}  Secrets applied to ${TARGET_NAMESPACE}${RESET}"
   echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"

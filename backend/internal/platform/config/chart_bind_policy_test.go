@@ -393,7 +393,7 @@ func TestChartKoraAgentsDeletePolicyMatch(t *testing.T) {
 }
 
 func TestChartWorkloadIdentityPolicy(t *testing.T) {
-	docs := renderDocsWithValues(t, standaloneValues+"global: {imageRegistry: test.local, imageTag: test}\n", "templates/workload-identity/admission.yaml", "templates/agents/bind-policy.yaml")
+	docs := renderDocsWithValues(t, "global: {imageRegistry: test.local, imageTag: test}\n", "templates/workload-identity/admission.yaml", "templates/agents/bind-policy.yaml")
 	allowed := admissionPolicyFrom(t, docs, "kora-workload-identity")
 	const image = "test.local/kora-workload-identity:test"
 	helper := func(img, action string, uid int) map[string]any {
@@ -492,7 +492,7 @@ func TestChartWorkloadIdentityPolicy(t *testing.T) {
 func TestChartWorkloadBundlePolicy(t *testing.T) {
 	const name = "kora-workload-bundle"
 	const operator = "system:serviceaccount:kora-system:kora-operator"
-	allowed := admissionPolicyFrom(t, renderDocsWithValues(t, standaloneValues, "templates/workload-identity/admission.yaml"), name)
+	allowed := admissionPolicyFrom(t, renderDocsWithValues(t, "", "templates/workload-identity/admission.yaml"), name)
 	for _, op := range []string{"CREATE", "UPDATE"} {
 		write := func(user, config string) bool {
 			obj := map[string]any{"metadata": map[string]any{"name": config}}

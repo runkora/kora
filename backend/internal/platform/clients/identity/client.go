@@ -76,15 +76,7 @@ type exchangeResponse struct {
 
 // Client is a typed HTTP client for the kora identity service.
 //
-// In the Istio mesh, Envoy intercepts outbound HTTP from the caller's pod and
-// upgrades it to mTLS using the pod's SPIRE-issued SVID automatically (via the
-// "spire" injection template). The identity service's Envoy terminates mTLS and
-// injects the x-forwarded-client-cert (XFCC) header from the validated peer
-// cert, which the identity service reads to establish the caller's principal
-// (docs/adr/2026-03-05-spiffe-spire-workload-attestation.md, docs/adr/2026-03-05-universal-gateway-policy-enforcement.md, docs/adr/2026-03-05-service-mesh-and-network-enforcement-infrastructure.md, docs/adr/2026-03-21-envoy-ext-proc-sidecar-token-injection.md).
-//
-// We do NOT perform manual mTLS here — doing so would produce a double-TLS
-// situation where Envoy sees an opaque TCP stream and never injects XFCC.
+// Envoy presents the workload certificate and sets XFCC on the receiving side.
 //
 // The zero value is not usable — construct with NewClient.
 type Client struct {
@@ -92,7 +84,6 @@ type Client struct {
 	// baseURL is the scheme+host base URL of the identity service,
 	// e.g. "http://kora-identity.kora-system.svc.cluster.local".
 	// Do NOT include a path suffix or trailing slash.
-	// Note: plain HTTP — Istio handles the mTLS upgrade transparently.
 	// Supplied via KORA_IDENTITY_SERVICE_URL environment variable.
 	baseURL string
 }
@@ -112,9 +103,7 @@ func NewClient(baseURL string, logger logging.Logger) *Client {
 
 // Exchange calls POST {baseURL}/api/v1/identity/exchange with no request body.
 //
-// Istio's Envoy sidecar presents the pod's SVID as the mTLS client certificate
-// on the outbound connection. No credential material passes through this
-// process — identity is asserted at the transport layer by SPIRE/Istio.
+// The Envoy sidecar presents the workload certificate to the identity service.
 //
 // Full URL example:
 //
@@ -390,10 +379,7 @@ type mintServiceTokenResponse struct {
 // MintServiceToken obtains a short-lived platform token for the named SERVICE
 // principal by calling identity, the platform's sole token authority.
 //
-// The caller is authenticated by its mesh identity: Istio's sidecar presents
-// this pod's SVID on the outbound connection and identity reads it from the
-// XFCC header. No credential material passes through this process, and nothing
-// here can be leaked or replayed.
+// The identity service authenticates the caller from the verified peer certificate.
 //
 // This satisfies the triggers package's TokenMinter interface, which
 // kora-triggers uses in place of the in-process identity service.

@@ -34,7 +34,7 @@ type IdentitySource string
 const (
 	// IdentitySourceFederated — OIDC/SAML via an external provider (Entra, Okta, …).
 	IdentitySourceFederated IdentitySource = "FEDERATED"
-	// IdentitySourceAttested — SPIFFE/SPIRE workload attestation.
+	// IdentitySourceAttested — SPIFFE workload attestation.
 	IdentitySourceAttested IdentitySource = "ATTESTED"
 	// IdentitySourcePlatform — internally issued (SYSTEM principals).
 	IdentitySourcePlatform IdentitySource = "PLATFORM"

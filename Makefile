@@ -472,7 +472,7 @@ install-tools-cluster: ## Install cluster tooling (k3d, kubectl, helm, helmfile,
 # The schema is applied by the kora chart's pre-install hook during
 # cluster-platform, before any service starts.
 .PHONY: up
-up: dev-cluster cluster-observability cluster-platform cluster-deploy ## Bring up everything: backing services, k3d cluster, LGTM, SPIRE + Istio + kora (schema applied by the chart's migrate hook), tenants. Idempotent.
+up: dev-cluster cluster-observability cluster-platform cluster-deploy ## Bring up everything: backing services, k3d cluster, LGTM, kora (schema applied by the chart's migrate hook), tenants. Idempotent.
 	@echo ""
 	@echo "$(COLOR_GREEN)✓ kora is up$(COLOR_RESET)"
 	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
@@ -511,7 +511,7 @@ dev-cluster-down: ## Tear down the local k3d cluster
 REDEPLOY_PLATFORM_SERVICES := \
 	identity identity-proxy inference-gateway policy-service \
 	egress-gateway agents frontend kora-mcp kora-slack-mcp tool-gateway kora-triggers kora-events skills-service migrate operator \
-	session-manager sandbox-mount sandbox-base
+	session-manager sandbox-mount sandbox-base workload-identity envoy-config cni
 REDEPLOY_TENANT_SERVICES := example
 
 # Services with a long-lived kora-system workload that `cluster-update` rolls
@@ -575,7 +575,7 @@ docker-pull-third-party: ## Pull third-party images and push to local registry (
 # Build + push every platform image in BUILD_ONLY mode; used by cluster-platform.
 # and cluster-update — anything that needs the local registry seeded but does
 # its own restart logic later. Serial by default (parallel builds overload
-# low-spec Docker VMs and cascade into mesh/Postgres failures). On machines
+# low-spec Docker VMs and cascade into platform and Postgres failures). On machines
 # with the headroom, set KORA_PARALLEL_BUILDS=1 in .env to switch to a single
 # parallel `docker buildx bake` graph — see the local development guide and
 # docs/adr/2026-07-21-ci-pipeline-and-local-build-parallelisation.md.
@@ -627,7 +627,7 @@ redeploy-warm: redeploy-platform redeploy-tenant ## Pre-build every service to w
 # shared mod-download + COPY layers across the graph, which the serial
 # `docker build` loop cannot do. Needs a Docker VM with real headroom
 # (≥12 CPUs / 24 GiB); on smaller VMs the concurrent build pressure cascades
-# into mesh/Postgres failures — keep the serial default there.
+# into platform and Postgres failures — keep the serial default there.
 # Image names below must match the bake target names in docker-bake.local.hcl,
 # which are also the registry image names (service `kora-mcp` → image
 # `kora-mcp`, not `kora-kora-mcp` — don't derive them from
@@ -705,7 +705,7 @@ redeploy-tenant-bake: ## (Experimental) Build + push every tenant service via do
 	@echo "$(COLOR_GREEN)✓ Tenant images built and pushed via bake$(COLOR_RESET)"
 
 .PHONY: cluster-platform
-cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install SPIRE, Istio and kora from deploy/reference/helmfile.yaml.gotmpl
+cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install kora from deploy/reference/helmfile.yaml.gotmpl
 	@EXPECTED="$${KORA_KUBE_CONTEXT:-k3d-kora-local}"; \
 	 CURRENT="$$(kubectl config current-context 2>/dev/null || echo '<none>')"; \
 	 if [ "$$CURRENT" != "$$EXPECTED" ]; then \
@@ -721,11 +721,11 @@ cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install S
 	@$(MAKE) cluster-tls-secret
 	@echo "$(COLOR_YELLOW)Resolving Docker container IPs...$(COLOR_RESET)"
 	@bash scripts/cluster/resolve-docker-ips.sh
-	@echo "$(COLOR_YELLOW)Applying the reference Helmfile (SPIRE, Istio, kora)...$(COLOR_RESET)"
+	@echo "$(COLOR_YELLOW)Applying the reference Helmfile...$(COLOR_RESET)"
 	@# A first install has nothing to diff against, and diffing it took about 90 s.
 	@cd deploy/reference && helmfile -e local apply --skip-diff-on-install
 	@if [ -n "$$BEDROCK_ACCOUNTS" ]; then bash scripts/cluster/refresh-bedrock-creds.sh; fi
-	@echo "$(COLOR_GREEN)✓ Platform ready — SPIRE, Istio, and kora services are running$(COLOR_RESET)"
+	@echo "$(COLOR_GREEN)✓ Platform ready — kora services are running$(COLOR_RESET)"
 	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
 	@echo "  Backend API: https://api.$(KORA_LOCAL_DOMAIN)"
 	@echo "  (HTTP on :8880 redirects to HTTPS)"
@@ -742,7 +742,7 @@ grafana: ## Open the local Grafana on http://localhost:3000 (port-forward; Ctrl-
 	@kubectl --context "$${KORA_KUBE_CONTEXT:-k3d-kora-local}" -n observability port-forward svc/lgtm 3000:3000
 
 .PHONY: cluster-deploy
-cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads (builds tenant images only if absent)
+cluster-deploy: ## Register tenants, connections, integrations and skill marketplaces
 	@echo "$(COLOR_YELLOW)Deploying tenant workloads...$(COLOR_RESET)"
 	@echo "$(COLOR_YELLOW)Registering tenants (applying KoraTenant CRs)...$(COLOR_RESET)"
 	@# The tenant manifests name the default Dex host. A custom KORA_LOCAL_DOMAIN swaps it in.
@@ -793,18 +793,15 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	else \
 		echo "  (no secrets/kora-github-app.pem — skipping the GitHub integration; it is optional)"; \
 	fi
-	@echo "$(COLOR_YELLOW)Applying tenant workload fixtures...$(COLOR_RESET)"
-	@kubectl apply -f deploy/local/fixtures/
 	@echo "$(COLOR_YELLOW)Registering skill Marketplaces...$(COLOR_RESET)"
 	@kubectl apply -f deploy/local/marketplace/
 	@# The edge refuses the tenant until its OPA gateway polls a bundle that holds it.
 	@echo "$(COLOR_YELLOW)Waiting for the edge OPA gateway to load the tenant's policy...$(COLOR_RESET)"
 	@bash scripts/cluster/wait-edge-policy.sh example
-	@# Nothing in make up needs the example workload, so its rollout finishes in the background.
-	@echo "$(COLOR_GREEN)✓ Tenant workloads applied (kubectl -n kora-tenant-example rollout status deployment/kora-example)$(COLOR_RESET)"
+	@echo "$(COLOR_GREEN)✓ Tenant resources applied$(COLOR_RESET)"
 
 .PHONY: cluster-update
-cluster-update: redeploy-platform redeploy-tenant ## Rebuild every service image and restart deployments
+cluster-update: redeploy-platform ## Rebuild every service image and restart deployments
 	@echo "$(COLOR_YELLOW)Re-applying the kora releases (picks up CRD + template changes)...$(COLOR_RESET)"
 	@cd deploy/reference && helmfile -e local apply --selector name=kora-crds && helmfile -e local apply --selector name=kora
 	@yq -i ".migrate.sourceHash = \"$$(bash scripts/cluster/migrations-hash.sh)\"" deploy/reference/environments/local.generated.yaml
@@ -821,10 +818,6 @@ cluster-update: redeploy-platform redeploy-tenant ## Rebuild every service image
 		kubectl get deployment $$dep -n kora-system >/dev/null 2>&1 || continue; \
 		kubectl rollout restart deployment/$$dep -n kora-system; \
 		kubectl rollout status deployment/$$dep -n kora-system --timeout=120s; \
-	done
-	@echo "$(COLOR_YELLOW)Rolling tenant workloads...$(COLOR_RESET)"
-	@for svc in $(REDEPLOY_TENANT_SERVICES); do \
-		bash scripts/cluster/redeploy.sh $$svc --no-build || exit $$?; \
 	done
 	@echo "$(COLOR_GREEN)✓ All services updated with latest images$(COLOR_RESET)"
 
@@ -924,7 +917,7 @@ redeploy-operator: ## Redeploy the kora-operator (tenant lifecycle, webhooks, pr
 	@bash scripts/cluster/redeploy.sh operator $(REDEPLOY_FLAGS)
 
 .PHONY: redeploy-example
-redeploy-example: ## Redeploy the example tenant workload (default tenant=example, override with TENANT=…)
+redeploy-example: ## Build and push the example service image
 	@bash scripts/cluster/redeploy.sh example $(REDEPLOY_FLAGS)
 
 .PHONY: redeploy-session-manager
@@ -1423,7 +1416,6 @@ generate-check: generate ## Fail if the generated deepcopy functions or CRDs are
 .PHONY: chart-lint
 chart-lint: ## Lint the Helm charts (helm lint with ci/ values)
 	@helm lint charts/kora -f charts/kora/ci/default-values.yaml
-	@helm lint charts/kora -f charts/kora/ci/default-values.yaml -f charts/kora/ci/standalone-values.yaml
 	@helm lint charts/kora -f charts/kora/ci/default-values.yaml -f charts/kora/ci/theme-values.yaml
 	@helm lint charts/kora -f charts/kora/ci/default-values.yaml -f charts/kora/ci/inference-gateway-ha-values.yaml
 	@helm lint charts/kora-crds
@@ -1440,10 +1432,6 @@ chart-docs-check: chart-docs ## Fail if charts/*/README.md is out of date
 .PHONY: chart-check
 chart-check: chart-lint chart-docs-check ## Lint the charts and verify their generated docs
 	@echo "$(COLOR_GREEN)✓ chart checks passed$(COLOR_RESET)"
-
-.PHONY: chart-deps
-chart-deps: ## Update charts/kora/Chart.lock from its Chart.yaml dependencies
-	@helm dependency update charts/kora
 
 # The check groups. scripts/check-scope.sh decides which groups a change needs.
 # make check runs the commit tier: CHECK_BACKEND tests only the changed packages, without -race.

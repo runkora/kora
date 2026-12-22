@@ -1,19 +1,4 @@
-// Tenant sandbox egress lockdown (Phase 4b).
-//
-// Without this NetworkPolicy a sandbox could dial github.com (or any
-// external host) directly, bypassing the credential broker. The policy
-// targets pods labeled runkora.io/role=sandbox in the tenant namespace and
-// constrains their egress to:
-//
-//   - DNS (port 53): service discovery, including resolving the gateway
-//   - The egress-gateway in kora-system on its CONNECT port: the only
-//     governed egress path
-//
-// All other egress is denied. The default-deny posture is implicit: a
-// NetworkPolicy that selects a pod and declares `policyTypes: [Egress]`
-// without matching a destination drops the traffic. Combining this with the
-// "allow gateway + DNS" rules below produces the exact deny-everything-else
-// shape we want.
+// Sandbox workloads reach DNS, identity, policy and the egress gateway.
 package operator
 
 import (
@@ -24,7 +9,6 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -52,9 +36,9 @@ func (r *TenantReconciler) ensureSandboxEgressPolicy(ctx context.Context, tenant
 	return r.ensureNetworkPolicy(ctx, tenant, sandboxEgressPolicy(tenantNamespace(tenant), tenant.Name))
 }
 
-// sandboxEgressPolicy is the sandbox egress allowlist: DNS, istiod, identity, policy and the egress gateway.
+// sandboxEgressPolicy is the sandbox egress allowlist: DNS, workload identity, identity, policy and the egress gateway.
 func sandboxEgressPolicy(ns, tenantName string) *networkingv1.NetworkPolicy {
-	return &networkingv1.NetworkPolicy{
+	np := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      sandboxEgressPolicyName,
 			Namespace: ns,
@@ -92,9 +76,8 @@ func sandboxEgressPolicy(ns, tenantName string) *networkingv1.NetworkPolicy {
 						{Protocol: new(corev1.ProtocolTCP), Port: portIntOrString(53)},
 					},
 				},
-				bootstrapEgress(),
 				// kora-identity and kora-policy-service, on their own ports
-				// only: the mesh sidecars (identity-proxy for SVID→token
+				// only: the sidecars (identity-proxy for SVID→token
 				// exchange and JWKS, opa for bundle polling and route
 				// registration) call these platform-internal endpoints
 				// directly, bypassing the credential broker by design. Not
@@ -140,18 +123,6 @@ func sandboxEgressPolicy(ns, tenantName string) *networkingv1.NetworkPolicy {
 						{Protocol: new(corev1.ProtocolTCP), Port: portIntOrString(8083)},
 					},
 				},
-				// NOTE: there is deliberately NO kube-API egress rule here. A
-				// sandbox does not call the API server: the Istio sidecar gets
-				// its config from istiod (15012, above) and its SVID from the
-				// SPIRE CSI socket, and TokenReview for the SVID happens at
-				// istiod, not in the pod. An earlier `ipBlock 0.0.0.0/0` on
-				// 443/6443 (added to reach the host-networked API server)
-				// reopened the entire internet on 443 and let tools bypass the
-				// egress gateway entirely, defeating the chokepoint. If a
-				// future component genuinely needs the API server, scope it to
-				// the resolved `kubernetes` Service ClusterIP (/32 on 443) and
-				// Endpoints (/32 on 6443), never 0.0.0.0/0.
-				//
 				// The egress gateway in kora-system. We match by namespace
 				// label + service name (via pod label): Kubernetes
 				// NetworkPolicy does not have a native "Service" matcher,
@@ -179,40 +150,12 @@ func sandboxEgressPolicy(ns, tenantName string) *networkingv1.NetworkPolicy {
 			},
 		},
 	}
-}
-
-// sandboxEgressSidecarName is the Istio Sidecar that scopes a sandbox proxy.
-const sandboxEgressSidecarName = "sandbox-egress"
-
-// sandboxSystemServices are the system-namespace Services a sandbox's Envoy routes to. Every other Service stays
-// out of its config, which otherwise grows with the agent count (docs/adr/2026-09-30-agent-pod-egress-lockdown.md, Amendment 1).
-var sandboxSystemServices = []string{"kora-identity", "kora-policy-service", egressGatewayServiceName}
-
-// ensureSandboxEgressSidecar reconciles the Sidecar that limits a sandbox proxy to the Services it calls.
-func (r *TenantReconciler) ensureSandboxEgressSidecar(ctx context.Context, tenant *KoraTenant) error {
-	if standalone {
-		return nil
-	}
-	return r.ensureSidecar(ctx, sandboxEgressSidecar(tenantNamespace(tenant), tenant.Name))
-}
-
-// sandboxEgressSidecar inherits the mesh outbound mode. The egress-gateway EnvoyFilter patches the allow_any
-// virtual host that only ALLOW_ANY renders, and REGISTRY_ONLY on the mesh must keep blocking port 80.
-func sandboxEgressSidecar(ns, tenantName string) *unstructured.Unstructured {
-	hosts := make([]any, 0, len(sandboxSystemServices)+1)
-	for _, app := range sandboxSystemServices {
-		hosts = append(hosts, systemServiceHost(app))
-	}
-	hosts = append(hosts, kubeDNSHost)
-	return tenantSidecar(ns, sandboxEgressSidecarName, tenantName, map[string]string{podLabelRole: podRoleSandbox}, hosts)
+	np.Spec.Egress = append(np.Spec.Egress, bootstrapEgress())
+	return np
 }
 
 // ensureSandboxIngressPolicy reconciles the NetworkPolicy that decides who may
 // reach a sandbox.
-//
-// The exec port is excluded from the inbound mesh, so no AuthorizationPolicy
-// covers it and sandbox-exec's per-run token is the only check on the receiving
-// side. This narrows who can present a token to the tenant's own agent pods.
 func (r *TenantReconciler) ensureSandboxIngressPolicy(ctx context.Context, tenant *KoraTenant) error {
 	ns := tenantNamespace(tenant)
 

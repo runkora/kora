@@ -1,9 +1,4 @@
-# kora chart values, the same set `helm show values oci://ghcr.io/runkora/charts/kora`
-# prints. Copy this file into your GitOps repository and edit it. A cluster
-# already running SPIRE and Istio installs the chart with this file, no Helmfile.
-#
-# Cloud starting point. Replace the trust domain, hosts and database and Redis
-# endpoints with your own.
+# Replace the trust domain, hosts and database and Redis endpoints.
 global:
   trustDomain: example.com
   imageRegistry: ghcr.io/runkora
@@ -31,23 +26,10 @@ config:
     port: 6379
   platformSecretName: kora-secrets
 
-istio:
-  namespace: istio-system
-  revision: ""
-  outboundTrafficPolicy: ALLOW_ANY
-
-spire:
-  className: spire-system-spire
-
-networkPolicy:
-  enabled: true
-
 gateway:
-  create: true
   tls:
     enabled: true
     credentialName: kora-gateway-tls
-ingressGateway:
   service:
     type: LoadBalancer
 

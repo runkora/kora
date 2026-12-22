@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Extract kora's own CRD OpenAPI schemas into per-kind JSON files so kubeconform
-# validates kora custom resources in the rendered manifests. Third-party mesh
-# CRDs (Istio, SPIRE) have no local schema and stay skipped via -ignore-missing-schemas.
+# Extract the schemas for kora resources from the CRD chart.
 # Output filenames match kubeconform's default -schema-location template:
 #   <lowercase-kind>_<version>.json
 set -euo pipefail

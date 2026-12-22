@@ -62,8 +62,6 @@ func reject(match object) object {
 	}}
 }
 
-func publicHosts(h string) []string { return []string{h, h + ":80", h + ":443"} }
-
 func (b *builder) edge() error {
 	e := b.Edge
 	if b.Component != "ingress-gateway" || e.APIHost == e.FrontendHost || len(e.Routes) == 0 || e.TLS && e.Terminated ||
@@ -80,8 +78,8 @@ func (b *builder) edge() error {
 		}
 		routes = append(routes, rendered)
 	}
-	api := host("api", publicHosts(e.APIHost), routes...)
-	frontend := host("frontend", publicHosts(e.FrontendHost), through("kora-frontend-80"))
+	api := host("api", []string{e.APIHost}, routes...)
+	frontend := host("frontend", []string{e.FrontendHost}, through("kora-frontend-80"))
 	frontend["typed_per_filter_config"] = object{
 		"envoy.filters.http.ext_authz": typed("extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute", object{"disabled": true}),
 	}
@@ -94,6 +92,9 @@ func (b *builder) edge() error {
 	conf["forward_client_cert_details"] = "SANITIZE"
 	conf["preserve_external_request_id"] = false
 	routeConfig := conf["route_config"].(object)
+	// The public port may differ from the listener port. Keep the authority
+	// intact for the frontend and match the configured DNS name.
+	routeConfig["ignore_port_in_host_matching"] = true
 	routeConfig["request_headers_to_remove"] = []string{"traceparent", "tracestate", "x-forwarded-client-cert", "x-forwarded-host", "x-envoy-original-path"}
 	if e.Terminated {
 		routeConfig["request_headers_to_add"] = objects{{
@@ -115,9 +116,10 @@ func (b *builder) edge() error {
 			}),
 		}
 		b.listeners = append(b.listeners, listener("https", anyIP, 8443, objects{secure}))
-		domains := append(publicHosts(e.APIHost), publicHosts(e.FrontendHost)...)
+		domains := []string{e.APIHost, e.FrontendHost}
 		redirect := host("redirect", domains, object{"match": object{"prefix": "/"}, "redirect": object{"https_redirect": true}})
 		edge = manager("redirect", objects{redirect}, nil, false)
+		edge["typed_config"].(object)["route_config"].(object)["ignore_port_in_host_matching"] = true
 	}
 	b.listeners = append(b.listeners, listener("http", anyIP, 8180, objects{chain(edge)}))
 	return nil

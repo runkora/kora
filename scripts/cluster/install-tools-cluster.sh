@@ -2,9 +2,6 @@
 # Install Helmfile and the helm-diff plugin, plus k3d, kubectl and helm.
 #
 # Versions are pinned in scripts/cluster/versions.env. Change them there.
-#
-# istioctl is not required; SPIRE and Istio come from their upstream charts
-# via the reference Helmfile.
 # =============================================================================
 set -euo pipefail
 

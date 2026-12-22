@@ -2,7 +2,7 @@
 
 ![Version: 0.0.0](https://img.shields.io/badge/Version-0.0.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.0.0](https://img.shields.io/badge/AppVersion-0.0.0-informational?style=flat-square)
 
-kora's control plane runs the operator, the cluster-scoped identity and gateway resources, and the platform services. Install kora-crds first. The default profile uses Istio and SPIRE. Standalone enforcement uses the kora capture installer and workload issuer.
+kora's control plane runs the operator, the cluster-scoped identity and gateway resources, and the platform services. Install kora-crds first.
 
 **Homepage:** <https://github.com/runkora/kora>
 
@@ -19,16 +19,11 @@ kora's control plane runs the operator, the cluster-scoped identity and gateway 
 
 Kubernetes: `>=1.34.0-0`
 
-| Repository | Name | Version |
-|------------|------|---------|
-| oci://ghcr.io/istio/release/charts | ingressGateway(gateway) | 1.31.1 |
-
 ## Values
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | agents.affinity | object | `{}` |  |
-| agents.authorizationPolicy.enabled | bool | `true` |  |
 | agents.config.sandboxGitAuthorEmail | string | `""` |  |
 | agents.config.sandboxGitAuthorName | string | `""` |  |
 | agents.config.sandboxImage | string | `""` |  |
@@ -77,7 +72,7 @@ Kubernetes: `>=1.34.0-0`
 | agents.sandboxImages.bundled.python.warm | bool | `false` | Keep kora-python pulled on the nodes that run sandboxes. |
 | agents.sandboxImages.registryMirrors | object | `{}` | Registry hosts the operator reads through another host. Keys are the host in image references. A value given as http://host is read over plain HTTP. Use http:// for a local registry only. |
 | agents.sandboxImages.registryPorts | list | `[]` | Registry ports other than 443 the operator may dial to validate images. |
-| agents.sandboxImages.warmBase | bool | `false` | Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage sets its own with spec.warm. Each warm image runs one DaemonSet per tenant. Its pods also pull the istio-proxy, identity-proxy and opa sidecar images. |
+| agents.sandboxImages.warmBase | bool | `false` | Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage sets its own with spec.warm. Each warm image runs one DaemonSet per tenant. Its pods also pull the Envoy, identity-proxy and OPA sidecar images. |
 | agents.sandboxStartupSeconds | int | `120` | Seconds a sandbox container (sandbox-exec, identity-proxy, opa) may take to start before its startup probe restarts it. A ceiling for a stuck container, well above a normal start. Probes check every second, so a healthy start is not delayed. |
 | agents.sandboxWarming.affinity | object | `{}` |  |
 | agents.sandboxWarming.mode | string | `"none"` | Warm-start strategy. `none` accepts cold starts. `capacity` runs a low-priority placeholder that holds a node open with the base image cached. Use `capacity` for a pool that scales to zero. |
@@ -136,6 +131,21 @@ Kubernetes: `>=1.34.0-0`
 | agents.workspace.accessModes[0] | string | `"ReadWriteOnce"` |  |
 | agents.workspace.size | string | `"10Gi"` |  |
 | agents.workspace.storageClassName | string | `""` |  |
+| cni.binDir | string | `"/opt/cni/bin"` |  |
+| cni.ciliumNamespace | string | `"kube-system"` |  |
+| cni.confDir | string | `"/etc/cni/net.d"` |  |
+| cni.conflist | string | `"05-cilium.conflist"` | Existing CNI provider list to chain. |
+| cni.createNamespace | bool | `true` | Set to false when the privileged namespace already exists. |
+| cni.dnsIP | string | `""` |  |
+| cni.image.digest | string | `""` |  |
+| cni.image.repository | string | `"kora-cni"` |  |
+| cni.image.tag | string | `""` |  |
+| cni.namespace | string | `"kora-cni"` | Privileged installer namespace. Provision any global.imagePullSecrets here. |
+| cni.nodeSelector | object | `{}` |  |
+| cni.resources.limits.memory | string | `"128Mi"` |  |
+| cni.resources.requests.cpu | string | `"20m"` |  |
+| cni.resources.requests.memory | string | `"32Mi"` |  |
+| cni.tolerations | list | `[]` |  |
 | config.db.host | string | `""` |  |
 | config.db.name | string | `"kora"` |  |
 | config.db.port | int | `5432` |  |
@@ -173,8 +183,18 @@ Kubernetes: `>=1.34.0-0`
 | egressGateway.tenantConnectionsConfigMapName | string | `"kora-tenant-connections"` |  |
 | egressGateway.tolerations | list | `[]` |  |
 | egressGateway.topologySpreadConstraints | list | `[]` |  |
-| egressGateway.transparentEgress.enabled | bool | `true` |  |
 | egressGateway.upstreamPorts | list | `[]` |  |
+| envoy.concurrency | int | `2` | Worker threads per Envoy process. |
+| envoy.image.digest | string | `"sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566"` |  |
+| envoy.image.registry | string | `"docker.io"` |  |
+| envoy.image.repository | string | `"envoyproxy/envoy"` |  |
+| envoy.image.tag | string | `"v1.36.4"` |  |
+| envoy.renderer.image.digest | string | `""` |  |
+| envoy.renderer.image.repository | string | `"kora-envoy-config"` |  |
+| envoy.renderer.image.tag | string | `""` |  |
+| envoy.resources.limits.memory | string | `"256Mi"` |  |
+| envoy.resources.requests.cpu | string | `"10m"` |  |
+| envoy.resources.requests.memory | string | `"48Mi"` |  |
 | frontend.affinity | object | `{}` |  |
 | frontend.config.inferenceGatewayUrl | string | `""` |  |
 | frontend.config.koraAgentsUrl | string | `""` |  |
@@ -195,11 +215,6 @@ Kubernetes: `>=1.34.0-0`
 | frontend.image.registry | string | `""` |  |
 | frontend.image.repository | string | `"kora-frontend"` |  |
 | frontend.image.tag | string | `""` |  |
-| frontend.ingress.annotations | object | `{}` |  |
-| frontend.ingress.className | string | `""` |  |
-| frontend.ingress.enabled | bool | `false` |  |
-| frontend.ingress.hosts | list | `[]` |  |
-| frontend.ingress.tls | list | `[]` |  |
 | frontend.nodeOptions | string | `"--max-semi-space-size=16"` | NODE_OPTIONS for the frontend server. A larger young generation cuts the garbage collection each page render pays for. Empty sets none. A NODE_OPTIONS in extraEnv replaces it. |
 | frontend.nodeSelector | object | `{}` |  |
 | frontend.podAnnotations | object | `{}` |  |
@@ -214,19 +229,25 @@ Kubernetes: `>=1.34.0-0`
 | frontend.tolerations | list | `[]` |  |
 | frontend.topologySpreadConstraints | list | `[]` |  |
 | frontendHost | string | `""` |  |
-| gateway.byo.namespace | string | `""` |  |
-| gateway.byo.selector.app | string | `"istio-ingressgateway"` |  |
-| gateway.create | bool | `true` |  |
+| gateway.affinity | object | `{}` |  |
 | gateway.ingress.annotations | object | `{}` |  |
 | gateway.ingress.className | string | `""` |  |
 | gateway.ingress.enabled | bool | `false` |  |
 | gateway.ingress.hosts | list | `[]` |  |
 | gateway.ingress.tls | list | `[]` |  |
 | gateway.name | string | `"kora-gateway"` |  |
+| gateway.nodeSelector | object | `{}` |  |
 | gateway.ports.http | int | `80` |  |
 | gateway.ports.https | int | `443` |  |
+| gateway.priorityClassName | string | `""` |  |
+| gateway.replicas | int | `2` |  |
+| gateway.resources | object | `{}` |  |
+| gateway.service.annotations | object | `{}` |  |
+| gateway.service.type | string | `"ClusterIP"` |  |
 | gateway.tls.credentialName | string | `"kora-gateway-tls"` |  |
 | gateway.tls.enabled | bool | `false` |  |
+| gateway.tolerations | list | `[]` |  |
+| gateway.topologySpreadConstraints | list | `[]` |  |
 | global.affinity | object | `{}` |  |
 | global.imagePullPolicy | string | `"IfNotPresent"` |  |
 | global.imagePullSecrets | list | `[]` |  |
@@ -250,7 +271,7 @@ Kubernetes: `>=1.34.0-0`
 | global.systemNamespace | string | `""` |  |
 | global.tolerations | list | `[]` |  |
 | global.topologySpreadConstraints | list | `[]` |  |
-| global.trustDomain | string | `""` |  |
+| global.trustDomain | string | `""` | SPIFFE trust domain for all workloads. |
 | identity.affinity | object | `{}` |  |
 | identity.clientSecretsSecret | string | `"kora-tenant-oidc-secrets"` |  |
 | identity.config.accessTokenTtlMinutes | int | `15` |  |
@@ -315,34 +336,10 @@ Kubernetes: `>=1.34.0-0`
 | inferenceGateway.resources.requests.cpu | string | `"100m"` |  |
 | inferenceGateway.resources.requests.memory | string | `"128Mi"` |  |
 | inferenceGateway.serviceAccount.annotations | object | `{}` |  |
-| inferenceGateway.shutdownTimeoutSecs | int | `120` | Seconds the gateway keeps serving in-flight streams after SIGTERM. The pod's terminationGracePeriodSeconds and the Istio sidecar's terminationDrainDuration are derived from it. |
+| inferenceGateway.shutdownTimeoutSecs | int | `120` | Seconds to drain in-flight streams. The pod receives another 30 seconds to exit. |
 | inferenceGateway.tolerations | list | `[]` |  |
 | inferenceGateway.topologySpreadConstraints | list | `[]` |  |
-| ingressGateway.autoscaling.enabled | bool | `false` |  |
-| ingressGateway.containerSecurityContext.allowPrivilegeEscalation | bool | `false` |  |
-| ingressGateway.containerSecurityContext.capabilities.drop[0] | string | `"ALL"` |  |
-| ingressGateway.containerSecurityContext.readOnlyRootFilesystem | bool | `true` |  |
-| ingressGateway.env.PILOT_CERT_PROVIDER | string | `"spire"` |  |
-| ingressGateway.env.SPIFFE_ENDPOINT_SOCKET | string | `"unix:///run/secrets/workload-spiffe-uds/socket"` |  |
-| ingressGateway.labels."spiffe.io/component" | string | `"ingress-gateway"` |  |
-| ingressGateway.labels.app | string | `"kora-gateway"` |  |
-| ingressGateway.labels.istio | string | `"kora-gateway"` |  |
-| ingressGateway.name | string | `"kora-gateway"` |  |
-| ingressGateway.podAnnotations."inject.istio.io/templates" | string | `"gateway"` |  |
-| ingressGateway.podAnnotations."sidecar.istio.io/inject" | string | `"true"` |  |
-| ingressGateway.securityContext.runAsNonRoot | bool | `true` |  |
-| ingressGateway.securityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
-| ingressGateway.service.type | string | `"LoadBalancer"` |  |
-| ingressGateway.volumeMounts[0].mountPath | string | `"/run/secrets/workload-spiffe-uds"` |  |
-| ingressGateway.volumeMounts[0].name | string | `"workload-socket"` |  |
-| ingressGateway.volumeMounts[0].readOnly | bool | `true` |  |
-| ingressGateway.volumes[0].csi.driver | string | `"csi.spiffe.io"` |  |
-| ingressGateway.volumes[0].csi.readOnly | bool | `true` |  |
-| ingressGateway.volumes[0].name | string | `"workload-socket"` |  |
 | integrations.allowInNamespaceProviderEndpoints | bool | `false` | Lets an Integration name a Service of its own namespace as its API or sign-in endpoint (`spec.endpoints.api`, `oauthAuthorize`, `oauthToken`). For development and test clusters only, where a stand-in provider runs in the tenant namespace. With it on, the platform sends the integration's credentials to that Service. |
-| istio.namespace | string | `"istio-system"` |  |
-| istio.outboundTrafficPolicy | string | `"ALLOW_ANY"` |  |
-| istio.revision | string | `""` |  |
 | koraEvents.affinity | object | `{}` |  |
 | koraEvents.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
 | koraEvents.extraEnv | list | `[]` |  |
@@ -410,7 +407,6 @@ Kubernetes: `>=1.34.0-0`
 | migrate.tolerations | list | `[]` |  |
 | migrate.topologySpreadConstraints | list | `[]` |  |
 | networkPolicy.apiServerCIDRs[0] | string | `"0.0.0.0/0"` |  |
-| networkPolicy.enabled | bool | `true` |  |
 | networkPolicy.externalServices | list | `[]` |  |
 | opaGateway.affinity | object | `{}` |  |
 | opaGateway.bundlePolling.maxDelaySeconds | int | `30` | Longest wait in seconds between polls of the gateway bundle. |
@@ -446,7 +442,7 @@ Kubernetes: `>=1.34.0-0`
 | operator.injection.opa.resources.limits.memory | string | `"128Mi"` | The operator sets the OPA sidecar's GOMEMLIMIT to 90% of this limit on agent pods. Sandbox pods take the limit, and so GOMEMLIMIT, from `operator.injection.sandboxSidecars.opa`. |
 | operator.injection.opa.resources.requests.cpu | string | `"50m"` |  |
 | operator.injection.opa.resources.requests.memory | string | `"64Mi"` |  |
-| operator.injection.sandboxSidecars | object | `{"identityProxy":{"cpu":"200m","memory":"64Mi"},"istioProxy":{"cpu":"200m","memory":"128Mi"},"opa":{"cpu":"500m","memory":"128Mi"}}` | Resources of each sidecar on a sandbox pod, set as both requests and limits so the pod reserves what it can use. An environment's size is what the sandbox's own container gets, and these sit on top of it. The operator sets the identity-proxy and OPA sidecars' GOMEMLIMIT to 90% of these memory values. |
+| operator.injection.sandboxSidecars | object | `{"identityProxy":{"cpu":"200m","memory":"64Mi"},"opa":{"cpu":"500m","memory":"128Mi"}}` | Resources of each sidecar on a sandbox pod, set as both requests and limits so the pod reserves what it can use. An environment's size is what the sandbox's own container gets, and these sit on top of it. The operator sets the identity-proxy and OPA sidecars' GOMEMLIMIT to 90% of these memory values. |
 | operator.leaderElection | bool | `true` |  |
 | operator.nodeSelector | object | `{}` |  |
 | operator.podAnnotations | object | `{}` |  |
@@ -454,8 +450,6 @@ Kubernetes: `>=1.34.0-0`
 | operator.podDisruptionBudget.minAvailable | int | `1` |  |
 | operator.podLabels | object | `{}` |  |
 | operator.preflight.intervalSeconds | int | `300` |  |
-| operator.preflight.supportedIstioMinors[0] | string | `"1.31"` |  |
-| operator.preflight.supportedIstioMinors[1] | string | `"1.30"` |  |
 | operator.priorityClassName | string | `""` |  |
 | operator.replicas | int | `2` |  |
 | operator.resources.limits.cpu | string | `"500m"` |  |
@@ -467,7 +461,6 @@ Kubernetes: `>=1.34.0-0`
 | operator.tenantPodSecurity.warn | string | `"restricted"` |  |
 | operator.tolerations | list | `[]` |  |
 | operator.topologySpreadConstraints | list | `[]` |  |
-| platform.spiffe.enabled | bool | `true` |  |
 | policyService.affinity | object | `{}` |  |
 | policyService.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
 | policyService.extraEnv | list | `[]` |  |
@@ -545,45 +538,6 @@ Kubernetes: `>=1.34.0-0`
 | slackMcp.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
 | slackMcp.replicas | int | `1` | Replicas while a Slack Integration uses the server. Above 1 the chart adds a PodDisruptionBudget with minAvailable 1. |
 | slackMcp.resources.limits.memory | string | `"128Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
-| spire.className | string | `"spire-system-spire"` |  |
-| standalone.affinity | object | `{}` |  |
-| standalone.capture.binDir | string | `"/opt/cni/bin"` |  |
-| standalone.capture.ciliumNamespace | string | `"kube-system"` |  |
-| standalone.capture.confDir | string | `"/etc/cni/net.d"` |  |
-| standalone.capture.conflist | string | `"05-cilium.conflist"` | Existing CNI provider list to chain. |
-| standalone.capture.dnsIP | string | `""` |  |
-| standalone.capture.image.digest | string | `""` |  |
-| standalone.capture.image.repository | string | `"kora-cni"` |  |
-| standalone.capture.image.tag | string | `""` |  |
-| standalone.capture.namespace | string | `"kora-cni"` | Privileged installer namespace. Provision any global.imagePullSecrets here. |
-| standalone.capture.nodeSelector | object | `{}` |  |
-| standalone.capture.resources.limits.memory | string | `"128Mi"` |  |
-| standalone.capture.resources.requests.cpu | string | `"20m"` |  |
-| standalone.capture.resources.requests.memory | string | `"32Mi"` |  |
-| standalone.capture.tolerations | list | `[]` |  |
-| standalone.enabled | bool | `false` | Require networkPolicy.enabled=true, gateway.create=false and frontend.ingress.enabled=false. Keep the egress gateway ports at 8085 and 8086 and the triggers.authorizationPolicy values as shipped. For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`. The operator serves metrics on port 9465. In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem). |
-| standalone.envoy.concurrency | int | `2` | Worker threads per Envoy process. |
-| standalone.envoy.image.digest | string | `"sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566"` |  |
-| standalone.envoy.image.registry | string | `"docker.io"` |  |
-| standalone.envoy.image.repository | string | `"envoyproxy/envoy"` |  |
-| standalone.envoy.image.tag | string | `"v1.36.4"` |  |
-| standalone.envoy.resources.limits.memory | string | `"256Mi"` |  |
-| standalone.envoy.resources.requests.cpu | string | `"10m"` |  |
-| standalone.envoy.resources.requests.memory | string | `"48Mi"` |  |
-| standalone.identity.image.digest | string | `""` |  |
-| standalone.identity.image.repository | string | `"kora-workload-identity"` |  |
-| standalone.identity.image.tag | string | `""` |  |
-| standalone.identity.replicas | int | `2` | Issuer replicas. Two or more enable a disruption budget. |
-| standalone.identity.resources.limits.memory | string | `"256Mi"` |  |
-| standalone.identity.resources.requests.cpu | string | `"25m"` |  |
-| standalone.identity.resources.requests.memory | string | `"64Mi"` |  |
-| standalone.nodeSelector | object | `{}` |  |
-| standalone.priorityClassName | string | `""` |  |
-| standalone.renderer.image.digest | string | `""` |  |
-| standalone.renderer.image.repository | string | `"kora-envoy-config"` |  |
-| standalone.renderer.image.tag | string | `""` |  |
-| standalone.tolerations | list | `[]` |  |
-| standalone.topologySpreadConstraints | list | `[]` |  |
 | theme.document | string | `""` | The full theme.yaml as one string, passed with `--set-file theme.document=theme.yaml` or Argo CD `fileParameters`. Slot URLs must be https and a font host must send Access-Control-Allow-Origin. The chart also reads productName for the backend and fails the render if it is outside the Hades product-name bounds. |
 | toolGateway.affinity | object | `{}` |  |
 | toolGateway.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
@@ -611,13 +565,6 @@ Kubernetes: `>=1.34.0-0`
 | toolGateway.tolerations | list | `[]` |  |
 | toolGateway.topologySpreadConstraints | list | `[]` |  |
 | triggers.affinity | object | `{}` |  |
-| triggers.authorizationPolicy.enabled | bool | `true` |  |
-| triggers.authorizationPolicy.meshPrincipals | list | `[]` |  |
-| triggers.authorizationPolicy.metricsScraperIPBlocks | list | `[]` |  |
-| triggers.authorizationPolicy.metricsScraperPrincipals | list | `[]` | Mesh identities (ns/<namespace>/sa/<serviceaccount>) allowed to reach ONLY the metrics port (global.metrics.port). Separate from meshPrincipals: a scraper needs no triggers-management authority, so it is scoped by port rather than added to the broad caller list above. Empty by default: nothing is allowed through until an operator names their scraper's identity. See docs/adr/2026-10-06-prometheus-metrics-endpoints.md, Decision. |
-| triggers.authorizationPolicy.systemPrincipals[0] | string | `"frontend"` |  |
-| triggers.authorizationPolicy.systemPrincipals[1] | string | `"kora-mcp"` |  |
-| triggers.authorizationPolicy.systemPrincipals[2] | string | `"ingress-gateway"` |  |
 | triggers.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
 | triggers.extraEnv | list | `[]` |  |
 | triggers.extraVolumeMounts | list | `[]` |  |
@@ -641,4 +588,17 @@ Kubernetes: `>=1.34.0-0`
 | triggers.tenantsConfigMap | string | `"kora-tenants"` | Operator-owned tenant registry ConfigMap; the service reads each tenant's authoring switch from it. |
 | triggers.tolerations | list | `[]` |  |
 | triggers.topologySpreadConstraints | list | `[]` |  |
+| workloadIdentity.image.digest | string | `""` |  |
+| workloadIdentity.image.repository | string | `"kora-workload-identity"` |  |
+| workloadIdentity.image.tag | string | `""` |  |
+| workloadIdentity.kora.affinity | object | `{}` |  |
+| workloadIdentity.kora.nodeSelector | object | `{}` |  |
+| workloadIdentity.kora.priorityClassName | string | `""` |  |
+| workloadIdentity.kora.replicas | int | `2` | Issuer replicas. The issuer reads Secret kora-workload-issuer and ConfigMap kora-workload-bundle in the system namespace. |
+| workloadIdentity.kora.resources.limits.memory | string | `"256Mi"` |  |
+| workloadIdentity.kora.resources.requests.cpu | string | `"25m"` |  |
+| workloadIdentity.kora.resources.requests.memory | string | `"64Mi"` |  |
+| workloadIdentity.kora.tolerations | list | `[]` |  |
+| workloadIdentity.kora.topologySpreadConstraints | list | `[]` |  |
+| workloadIdentity.provider | string | `"kora"` | Workload certificate issuer. |
 

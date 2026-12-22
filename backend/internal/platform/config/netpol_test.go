@@ -11,24 +11,11 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// TestChartMetricsNetworkPolicies_ScopesOperatorSeparately renders the kora
-// chart with metrics scraping enabled and asserts the two Prometheus
-// scrape-ingress NetworkPolicies carry the ports and selectors they're meant
-// to: the generic rule opens only the shared metrics port on every pod, and
-// the operator's own rule opens its fixed controller-runtime port but only on
-// the operator's own pods. Port 8080 is also identity's and kora-agents'
-// real API port, so a regression that puts 8080 back onto the podSelector:{}
-// rule would open their application traffic to the scraper namespace — this
-// is exactly the mistake the two-rule split exists to prevent, and the one a
-// prior version of this policy made. Needs helm and the chart's dependencies
-// (make chart-deps).
+// Keep scrape access separate from application ports.
 func TestChartMetricsNetworkPolicies_ScopesOperatorSeparately(t *testing.T) {
 	chart := filepath.Join("..", "..", "..", "..", "charts", "kora")
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm not installed")
-	}
-	if deps, _ := filepath.Glob(filepath.Join(chart, "charts", "*.tgz")); len(deps) == 0 {
-		t.Skip("chart dependencies not built")
 	}
 
 	overrides := filepath.Join(t.TempDir(), "metrics-netpol.yaml")
@@ -72,8 +59,9 @@ func TestChartMetricsNetworkPolicies_ScopesOperatorSeparately(t *testing.T) {
 	if !ok {
 		t.Fatal("allow-prometheus-scrape-ingress not rendered")
 	}
-	if len(generic.Spec.PodSelector.MatchLabels) != 0 || len(generic.Spec.PodSelector.MatchExpressions) != 0 {
-		t.Errorf("allow-prometheus-scrape-ingress podSelector = %+v, want empty (every pod)", generic.Spec.PodSelector)
+	expr := generic.Spec.PodSelector.MatchExpressions
+	if len(generic.Spec.PodSelector.MatchLabels) != 0 || len(expr) != 1 || expr[0].Key != "app" || expr[0].Operator != "NotIn" || len(expr[0].Values) != 1 || expr[0].Values[0] != "kora-triggers" {
+		t.Errorf("unexpected scrape selector: %+v", generic.Spec.PodSelector)
 	}
 	if ports := collectPorts(t, generic); !equalPortSets(ports, []string{"9464"}) {
 		t.Errorf("allow-prometheus-scrape-ingress ports = %v, want [9464]", ports)
@@ -86,8 +74,8 @@ func TestChartMetricsNetworkPolicies_ScopesOperatorSeparately(t *testing.T) {
 	if got := operator.Spec.PodSelector.MatchLabels["app"]; got != "kora-operator" {
 		t.Errorf("allow-prometheus-scrape-ingress-operator podSelector app label = %q, want kora-operator", got)
 	}
-	if ports := collectPorts(t, operator); !equalPortSets(ports, []string{"8080"}) {
-		t.Errorf("allow-prometheus-scrape-ingress-operator ports = %v, want [8080]", ports)
+	if ports := collectPorts(t, operator); !equalPortSets(ports, []string{"9465"}) {
+		t.Errorf("allow-prometheus-scrape-ingress-operator ports = %v, want [9465]", ports)
 	}
 }
 

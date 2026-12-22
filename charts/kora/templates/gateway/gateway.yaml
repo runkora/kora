@@ -1,13 +1,6 @@
-{{- if .Values.standalone.enabled }}
-{{- if .Values.gateway.create }}
-{{- fail "standalone ingress requires gateway.create=false to disable the Istio gateway subchart" }}
-{{- end }}
-{{- if .Values.frontend.ingress.enabled }}
-{{- fail "standalone ingress requires frontend.ingress.enabled=false and routes the frontend host through the gateway" }}
-{{- end }}
 {{- $ns := include "kora.systemNamespace" . }}
-{{- $name := .Values.ingressGateway.name }}
-{{- $replicas := .Values.ingressGateway.replicaCount | default 1 }}
+{{- $name := .Values.gateway.name }}
+{{- $replicas := .Values.gateway.replicas }}
 {{- $sidecars := include "kora.envoy.containers" (dict "root" . "tenant" false "edge" true) | fromYamlArray }}
 apiVersion: v1
 kind: ServiceAccount
@@ -35,26 +28,25 @@ spec:
       labels:
         app: {{ $name }}
         spiffe.io/component: ingress-gateway
-        sidecar.istio.io/inject: "false"
+        {{- include "kora.meshOptOut" . | nindent 8 }}
       annotations:
         runkora.io/capture: service
     spec:
       serviceAccountName: kora-gateway
       automountServiceAccountToken: false
       {{- include "kora.imagePullSecrets" . | nindent 6 }}
-      {{- include "kora.scheduling" (dict "root" $ "name" "ingressGateway") | nindent 6 }}
+      {{- include "kora.scheduling" (dict "root" $ "name" "gateway") | nindent 6 }}
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 1200) | nindent 8 }}
       volumes:
-        {{- include "kora.workloadIdentity.volumes" . | nindent 8 }}
-        {{- include "kora.envoy.volumes" . | nindent 8 }}
+        {{- include "kora.sidecarVolumes" . | nindent 8 }}
         {{- if .Values.gateway.tls.enabled }}
         - name: kora-public-tls
           secret:
             secretName: {{ .Values.gateway.tls.credentialName | quote }}
         {{- end }}
       initContainers:
-        {{- include "kora.standalone.bootstrap" . | nindent 8 }}
+        {{- include "kora.sidecars.bootstrap" . | nindent 8 }}
         {{- list (first $sidecars) | toYaml | nindent 8 }}
       containers:
         {{- list (last $sidecars) | toYaml | nindent 8 }}
@@ -66,12 +58,12 @@ metadata:
   namespace: {{ $ns }}
   labels:
     {{- include "kora.labels" . | nindent 4 }}
-  {{- with .Values.ingressGateway.service.annotations }}
+  {{- with .Values.gateway.service.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ .Values.ingressGateway.service.type }}
+  type: {{ .Values.gateway.service.type }}
   selector:
     app: {{ $name }}
   ports:
@@ -91,9 +83,8 @@ metadata:
   name: {{ $name }}
   namespace: {{ $ns }}
 spec:
-  {{- .Values.ingressGateway.podDisruptionBudget | default (dict "minAvailable" 1) | toYaml | nindent 2 }}
+  {{- .Values.gateway.podDisruptionBudget | default (dict "minAvailable" 1) | toYaml | nindent 2 }}
   selector:
     matchLabels:
       app: {{ $name }}
-{{- end }}
 {{- end }}

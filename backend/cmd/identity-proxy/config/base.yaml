@@ -9,7 +9,6 @@ server:
   envoyReadyTimeoutSecs: 60
 
 proxy:
-  spiffeSocketDefault: unix:///run/secrets/workload-spiffe-uds/socket
   pollIntervalSecs: 15
   refreshThresholdSecs: 60
   backoffInitialMs: 500

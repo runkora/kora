@@ -8,11 +8,10 @@ metadata:
 servers: 1
 agents: 0
 
-# Inside the Kubernetes window Istio 1.30 and 1.31 support.
 image: rancher/k3s:v1.36.4-k3s1
 
 ports:
-  # Istio ingress gateway — high ports avoid conflicts with other local services.
+  # kora ingress gateway — high ports avoid conflicts with other local services.
   - port: 8443:443
     nodeFilters:
       - loadbalancer
@@ -52,7 +51,7 @@ network: kora-network
 options:
   k3s:
     extraArgs:
-      # Disable Traefik — we use Istio as the ingress gateway
+      # The kora gateway serves HTTP and HTTPS.
       - arg: --disable=traefik
         nodeFilters:
           - server:*

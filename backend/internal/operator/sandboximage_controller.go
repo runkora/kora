@@ -27,7 +27,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	"github.com/runkora/kora/backend/internal/operator/preflight"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
 )
@@ -80,8 +79,7 @@ type WarmerPlacement struct {
 type WarmerSidecars struct {
 	IdentityProxy string
 	OPA           string
-	// Istio reads the istio-proxy image from the Istio injector. Nil skips it.
-	Istio func(context.Context) (preflight.ProxyImage, error)
+	Envoy         string
 }
 
 // SandboxImageReconciler validates SandboxImages and warms the valid ones that ask for it.
@@ -231,11 +229,7 @@ func (r *SandboxImageReconciler) reconcileWarmer(ctx context.Context, img *si.Sa
 		setCondition(img, si.ConditionWarm, metav1.ConditionFalse, reasonWarmDisabled, "spec.warm is false")
 		return r.deleteWarmer(ctx, img)
 	}
-	istio, err := r.istioProxyImage(ctx)
-	if err != nil {
-		return err
-	}
-	ds := r.warmerDaemonSet(img, istio)
+	ds := r.warmerDaemonSet(img)
 	if err := controllerutil.SetControllerReference(img, ds, r.Scheme); err != nil {
 		return fmt.Errorf("own DaemonSet for %q: %w", img.Name, err)
 	}
@@ -289,25 +283,9 @@ func (r *SandboxImageReconciler) deleteWarmer(ctx context.Context, img *si.Sandb
 
 func warmerName(img *si.SandboxImage) string { return "sandbox-image-" + img.Name }
 
-// istioProxyImage returns the istio-proxy image to warm. An Istio without an
-// injector or a proxy image leaves it out. Any other read error is returned.
-func (r *SandboxImageReconciler) istioProxyImage(ctx context.Context) (preflight.ProxyImage, error) {
-	if r.Sidecars.Istio == nil {
-		return preflight.ProxyImage{}, nil
-	}
-	img, err := r.Sidecars.Istio(ctx)
-	if errors.Is(err, preflight.ErrNoInjector) || errors.Is(err, preflight.ErrNoProxyImage) {
-		return preflight.ProxyImage{}, nil
-	}
-	if err != nil {
-		return preflight.ProxyImage{}, fmt.Errorf("read the istio-proxy image: %w", err)
-	}
-	return img, nil
-}
-
 // sidecarWarmers pulls each sidecar image in an init container. Each command
 // exits at once: the pull is all the warmer needs.
-func (r *SandboxImageReconciler) sidecarWarmers(istio string) []corev1.Container {
+func (r *SandboxImageReconciler) sidecarWarmers() []corev1.Container {
 	var out []corev1.Container
 	add := func(name, image string, command ...string) {
 		if image == "" {
@@ -322,7 +300,7 @@ func (r *SandboxImageReconciler) sidecarWarmers(istio string) []corev1.Container
 			Resources:       warmerResources(),
 		})
 	}
-	add("warm-istio-proxy", istio, "/usr/local/bin/pilot-agent", "version")
+	add("warm-envoy", r.Sidecars.Envoy, "/usr/local/bin/envoy", "--version")
 	add("warm-identity-proxy", r.Sidecars.IdentityProxy, "true")
 	add("warm-opa", r.Sidecars.OPA, "/opa", "version")
 	return out
@@ -341,22 +319,16 @@ func warmerResources() corev1.ResourceRequirements {
 // warmerDaemonSet idles one pod per sandbox node with the pinned image. Its init
 // containers pull the sidecar images. The pod webhooks recognize its pods by their
 // creator and inject no sidecars (docs/adr/2026-10-03-sandbox-environments.md, Amendment 4).
-func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage, istio preflight.ProxyImage) *appsv1.DaemonSet {
+func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage) *appsv1.DaemonSet {
 	labels := map[string]string{
 		"app.kubernetes.io/component":  warmerComponent,
 		"app.kubernetes.io/managed-by": "kora-operator",
 		labelSandboxImage:              img.Name,
 	}
-	// The pod webhook adds the install's pull secrets. The image's own and the
-	// ones Istio adds to a sandbox pod for istio-proxy are added here.
+	// The pod webhook adds the install's pull secrets.
 	var pullSecrets []corev1.LocalObjectReference
 	if ref := img.Spec.PullSecretRef; ref != nil {
 		pullSecrets = []corev1.LocalObjectReference{{Name: ref.Name}}
-	}
-	for _, name := range istio.PullSecrets {
-		if !hasPullSecret(pullSecrets, name) {
-			pullSecrets = append(pullSecrets, corev1.LocalObjectReference{Name: name})
-		}
 	}
 	uid := int64(si.SandboxUID)
 	return &appsv1.DaemonSet{
@@ -382,7 +354,7 @@ func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage, istio pre
 						RunAsGroup:     &uid,
 						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 					},
-					InitContainers: r.sidecarWarmers(istio.Ref),
+					InitContainers: r.sidecarWarmers(),
 					Containers: []corev1.Container{{
 						Name:            "warm",
 						Image:           img.PinnedRef(),

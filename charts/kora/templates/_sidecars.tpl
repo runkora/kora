@@ -1,26 +1,22 @@
-{{- define "kora.standalone.bootstrap" -}}
+{{- define "kora.sidecars.bootstrap" -}}
 {{ include "kora.capture.check" . }}
 {{ include "kora.workloadIdentity.helper" . }}
 {{- end }}
 
-{{- define "kora.standalone.init" -}}
-{{- if .Values.standalone.enabled }}
-{{ include "kora.standalone.bootstrap" . }}
+{{- define "kora.sidecars.init" -}}
+{{ include "kora.sidecars.bootstrap" . }}
 {{ include "kora.envoy.containers" (dict "root" . "tenant" false) }}
 {{- end }}
+
+{{- define "kora.sidecars.initSpec" -}}
+initContainers:
+  {{- include "kora.sidecars.init" . | nindent 2 }}
 {{- end }}
 
-{{- define "kora.standalone.initSpec" -}}
-{{- with include "kora.standalone.init" . }}
-      initContainers:
-        {{- . | nindent 8 }}
-{{- end }}
-{{- end }}
-
-{{- define "kora.standalone.injection" -}}
+{{- define "kora.sidecars.injection" -}}
 {{- dict
-  "volumes" (include "kora.spireVolumes" . | fromYamlArray)
-  "bootstrap" (include "kora.standalone.bootstrap" . | fromYamlArray)
+  "volumes" (include "kora.sidecarVolumes" . | fromYamlArray)
+  "bootstrap" (include "kora.sidecars.bootstrap" . | fromYamlArray)
   "service" (include "kora.envoy.containers" (dict "root" . "tenant" false) | fromYamlArray)
   "agent" (include "kora.envoy.containers" (dict "root" . "tenant" true) | fromYamlArray)
   "proxyEnv" (include "kora.workloadIdentity.proxyEnv" . | fromYamlArray)

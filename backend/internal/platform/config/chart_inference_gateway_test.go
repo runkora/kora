@@ -13,7 +13,6 @@ import (
 type gatewayDrain struct {
 	shutdownTimeoutLine string
 	graceSecs           int64
-	proxyConfig         string
 	pdbRendered         bool
 }
 
@@ -43,7 +42,6 @@ func renderGatewayDrain(t *testing.T, values string) gatewayDrain {
 			if g := obj.Spec.Template.Spec.TerminationGracePeriodSeconds; g != nil {
 				got.graceSecs = *g
 			}
-			got.proxyConfig = obj.Spec.Template.Annotations["proxy.istio.io/config"]
 		case obj.Kind == "PodDisruptionBudget" && obj.Metadata.Name == "kora-inference-gateway":
 			got.pdbRendered = true
 		}
@@ -52,7 +50,7 @@ func renderGatewayDrain(t *testing.T, values string) gatewayDrain {
 }
 
 // The gateway drains streams for shutdownTimeoutSecs, the pod outlives that by
-// 30s and the Istio sidecar keeps serving for the same period. The
+// 30s. The
 // PodDisruptionBudget exists only with more than one replica.
 func TestChartInferenceGatewayDrain(t *testing.T) {
 	tests := []struct {
@@ -74,9 +72,6 @@ func TestChartInferenceGatewayDrain(t *testing.T) {
 			}
 			if got.graceSecs != tt.wantGrace {
 				t.Errorf("terminationGracePeriodSeconds = %d, want %d", got.graceSecs, tt.wantGrace)
-			}
-			if want := "terminationDrainDuration: " + tt.wantTime + "s"; !strings.Contains(got.proxyConfig, want) {
-				t.Errorf("proxy.istio.io/config = %q, want it to contain %q", got.proxyConfig, want)
 			}
 			if got.pdbRendered != tt.wantPDB {
 				t.Errorf("PodDisruptionBudget rendered = %v, want %v", got.pdbRendered, tt.wantPDB)

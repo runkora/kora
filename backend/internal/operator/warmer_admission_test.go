@@ -46,13 +46,13 @@ func warmerTestPod() *corev1.Pod {
 				UID: types.UID("ds-uid"), Controller: new(true),
 			}},
 		},
-		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "warm", Image: "kora-base@sha256:abc"}}},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "warm", Image: "kora-base@sha256:abc", SecurityContext: restrictedContainerSecurityContext(3333)}}},
 	}
 }
 
 func warmerTestClient(t *testing.T, objs ...client.Object) client.Client {
 	t.Helper()
-	ns := tenantNS(map[string]string{"istio-injection": "enabled", "runkora.io/tenant": "example"})
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kora-tenant-example", Labels: map[string]string{"runkora.io/role": "tenant", "runkora.io/tenant": "example"}}}
 	return fake.NewClientBuilder().WithScheme(NewScheme()).WithObjects(append(objs, ns)...).Build()
 }
 
@@ -136,7 +136,7 @@ func TestMutatorHandle_Warmer(t *testing.T) {
 			t.Errorf("patch is missing %s: %s", want, patch)
 		}
 	}
-	for _, unwanted := range []string{containerIdentityProxy, containerOPA, podLabelOPAPolicy} {
+	for _, unwanted := range []string{containerIdentityProxy, containerOPA} {
 		if strings.Contains(string(patch), unwanted) {
 			t.Errorf("patch adds %s to a warmer: %s", unwanted, patch)
 		}
@@ -164,7 +164,7 @@ func TestMutatorHandle_ForgedWarmerGetsSidecars(t *testing.T) {
 
 // The validator admits a verified warmer with no sidecars, and denies the same pod from any other user.
 func TestValidatorHandle_Warmer(t *testing.T) {
-	v := &PodValidator{Client: warmerTestClient(t, warmerTestDaemonSet()), Decoder: admission.NewDecoder(NewScheme())}
+	v := &PodValidator{Config: testMutator().Config, Client: warmerTestClient(t, warmerTestDaemonSet()), Decoder: admission.NewDecoder(NewScheme())}
 
 	if resp := v.Handle(context.Background(), podCreateRequest(t, warmerTestPod(), daemonSetControllerUser)); !resp.Allowed {
 		t.Fatalf("warmer denied: %v", resp.Result)

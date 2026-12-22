@@ -18,11 +18,7 @@ spec:
         spiffe.io/component: kora-triggers
         {{- include "kora.podLabels" (dict "root" $ "name" "triggers") | nindent 8 }}
       annotations:
-        {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
-        # Postgres is external to the mesh; bypass Envoy interception.
-        {{- if not .Values.standalone.enabled }}
-        traffic.sidecar.istio.io/excludeOutboundPorts: "5432"
-        {{- end }}
+        runkora.io/capture: service
         checksum/config: {{ include (print $.Template.BasePath "/triggers/config.yaml") . | sha256sum }}
         {{- include "kora.podAnnotations" (dict "root" $ "name" "triggers") | nindent 8 }}
     spec:
@@ -32,7 +28,7 @@ spec:
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 8 }}
       volumes:
-        {{- include "kora.spireVolumes" . | nindent 8 }}
+        {{- include "kora.sidecarVolumes" . | nindent 8 }}
         {{- include "kora.configVolume" (dict "root" $ "name" "triggers" "configMap" "kora-triggers-config" "modules" (include "kora.triggers.configModules" . | fromYaml)) | nindent 8 }}
         # Operator-owned tenant registry: each tenant's authoring switch.
         # Optional so the pod starts before any tenant exists; read again when
@@ -49,7 +45,7 @@ spec:
             optional: true
         {{- include "kora.redisCAVolume" . | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "triggers") | nindent 8 }}
-      {{- include "kora.standalone.initSpec" . }}
+      {{- include "kora.sidecars.initSpec" . | nindent 6 }}
       containers:
         - name: kora-triggers
           image: {{ include "kora.image" (dict "root" $ "name" "triggers") | quote }}
@@ -88,7 +84,6 @@ spec:
           resources:
             {{- toYaml .Values.triggers.resources | nindent 12 }}
           volumeMounts:
-            {{- include "kora.spireVolumeMount" . | nindent 12 }}
             {{- include "kora.configVolumeMount" . | nindent 12 }}
             {{- include "kora.redisCAVolumeMount" . | nindent 12 }}
             - name: tenants-config

@@ -30,10 +30,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/dynamic"
@@ -52,22 +50,10 @@ import (
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
 )
 
-var destinationRuleGVR = schema.GroupVersionResource{
-	Group:    "networking.istio.io",
-	Version:  "v1beta1",
-	Resource: "destinationrules",
-}
-
 // sessionManagerPort is the port each agent pod's session-manager listens on.
 // Must match cmd/session-manager/config/base.yaml server.port and the podPort
 // in internal/platform/clients/sessionmanager.
 const sessionManagerPort = 8090
-
-var authorizationPolicyGVR = schema.GroupVersionResource{
-	Group:    "security.istio.io",
-	Version:  "v1beta1",
-	Resource: "authorizationpolicies",
-}
 
 // K8sProvisionerConfig holds the parameters the provisioner needs that cannot
 // be derived from the agent type or run model.
@@ -112,12 +98,7 @@ type K8sProvisionerConfig struct {
 	// Used to build the agent's SPIFFE principal ID for grant creation.
 	TrustDomain string
 	// SystemNamespace is the namespace where kora-agents runs.
-	// DestinationRules are created here so Istio applies them to outbound
-	// traffic from kora-agents pods targeting agent session-managers.
-	// Also used to derive the egress-gateway service URL for sandbox
-	// HTTPS_PROXY (the gateway always lives in this namespace).
 	SystemNamespace string
-	Standalone      bool
 	// Patches are kustomize `patches:` entries loaded from disk at startup and
 	// applied to each provisioned resource after the default manifest is
 	// built. See docs/adr/2026-09-15-manifest-patches-configmap.md.
@@ -130,12 +111,6 @@ type K8sProvisionerConfig struct {
 	// Workspace is the storage backing each agent's workspace volume, which the
 	// session-manager and every sandbox of its runs mount.
 	Workspace WorkspaceConfig
-	// AuthorizationPolicyEnabled creates an Istio AuthorizationPolicy for
-	// each agent's pods and the pool's pods restricting the session-manager port to the
-	// kora-agents principal. Requires SPIFFE/mTLS: without attested identities
-	// no source matches the rule and every call is denied, so the chart gates
-	// this on platform.spiffe.enabled (charts/kora/templates/agents/deployment.yaml).
-	AuthorizationPolicyEnabled bool
 	// Landlock is the session-manager's KORA_LANDLOCK: enforce or bestEffort.
 	Landlock string
 	// PoolSize is the unbound session-manager pods each tenant keeps ready to bind
@@ -157,8 +132,7 @@ type K8sProvisionerConfig struct {
 
 // K8sProvisioner manages Kubernetes resources on behalf of kora-agents.
 // It is the only component with RBAC to bind and delete agent pods and to
-// create the pool Deployments, Services, sandbox Pods, and Istio
-// DestinationRules in tenant namespaces.
+// create pool Deployments, Services and sandbox Pods in tenant namespaces.
 type K8sProvisioner struct {
 	client        kubernetes.Interface
 	dynamicClient dynamic.Interface
@@ -294,14 +268,6 @@ func (p *K8sProvisioner) provision(ctx context.Context, at AgentType, namespace 
 		observability.RecordFailure(span, err, errSpanEnsureAgentGrant)
 		return err
 	}
-	if err := p.ensureDestinationRule(ctx, at, namespace, tenantRef, update); err != nil {
-		observability.RecordFailure(span, err, errSpanEnsureDestinationRule)
-		return err
-	}
-	if err := p.ensureAuthorizationPolicy(ctx, at, namespace, tenantRef, update); err != nil {
-		observability.RecordFailure(span, err, errSpanEnsureAuthorizationPolicy)
-		return err
-	}
 	if err := p.ensureTenantPool(ctx, at.TenantID, namespace, tenantRef, update); err != nil {
 		observability.RecordFailure(span, err, errSpanEnsureTenantPool)
 		return err
@@ -342,12 +308,6 @@ func (p *K8sProvisioner) DeprovisionAgentType(ctx context.Context, at AgentType,
 		},
 		func() error {
 			return p.deleteAgentGrant(ctx, at, namespace)
-		},
-		func() error {
-			return p.deleteDestinationRule(ctx, at.Slug, namespace)
-		},
-		func() error {
-			return p.deleteAuthorizationPolicy(ctx, at.Slug, namespace)
 		},
 	}
 
@@ -627,7 +587,7 @@ func (p *K8sProvisioner) buildSandboxPod(run Run, agentTypeSlug, namespace strin
 	// The sandbox mounts the workspace claim of the run's session-manager pod.
 	workspacesPVC := sandboxfolder.WorkspaceClaim(run.PodName)
 
-	// Labels carry the pod's identity for the operator pod webhook and SPIRE.
+	// Labels carry the pod's identity for the operator pod webhook.
 	//   - runkora.io/role=sandbox: namespace-policy targeting and the future
 	//     tenant NetworkPolicy locking egress to the gateway.
 	//   - runkora.io/run-id, runkora.io/agent-slug: matched by the
@@ -637,38 +597,13 @@ func (p *K8sProvisioner) buildSandboxPod(run Run, agentTypeSlug, namespace strin
 	//     The principal extractor (internal/identity/principal_extractor.go)
 	//     normalizes this back to the agent principal for authorization
 	//     while lifting run_id into claims for attribution.
-	//
-	// We deliberately NO LONGER set runkora.io/skip-injection: per
-	// docs/adr/2026-06-06-jit-credential-brokering-egress-gateway.md the
-	// sandbox rejoins the mesh; the operator pod webhook adds the
-	// identity-proxy + opa-policy + spire injection templates, giving the
-	// sandbox the same outbound enforcement chain as the session-manager
-	// pod. Without injection the credential broker would be unreachable.
 	labels := map[string]string{
 		sandboxfolder.RoleLabel:  sandboxfolder.RoleSandbox,
 		sandboxfolder.RunIDLabel: run.ID,
 		"runkora.io/agent-slug":  agentTypeSlug,
 	}
 
-	// Sandbox-exec is a gRPC server on port 50051 with no other inbound or
-	// outbound traffic on its own (kora-shell connects directly via plain
-	// TCP); however the sandbox pod ALSO hosts the agent's tooling
-	// (git/curl/SDKs) which need outbound HTTPS through the broker. Istio
-	// injection is therefore required; see comment on the labels block.
 	annotations := map[string]string{
-		// Exclude the gRPC port from the inbound mesh so kora-shell still
-		// connects over plain TCP, matching the existing pre-injection
-		// behavior. Outbound to the egress-gateway intentionally STAYS in
-		// the mesh; the sandbox's identity-proxy ext_proc filter must see
-		// the CONNECT and inject the platform Bearer token, which is the
-		// gateway's only signal of caller identity. The CONNECT method is
-		// passed through HCM via the egress-gateway EnvoyFilter
-		// (charts/kora/templates/egress-gateway/envoyfilter.yaml).
-		"traffic.sidecar.istio.io/excludeInboundPorts": fmt.Sprintf("%d", p.cfg.SandboxGRPCPort),
-		// Holds the other containers until istio-proxy is ready on clusters
-		// where Istio does not inject it as a native sidecar. Same wiring the
-		// session-manager pod uses.
-		"proxy.istio.io/config": sidecarProxyConfig,
 		annotationEnvironment:   spec.Environment,
 		annotationEnvironmentID: spec.EnvironmentID,
 	}
@@ -687,7 +622,8 @@ func (p *K8sProvisioner) buildSandboxPod(run Run, agentTypeSlug, namespace strin
 			Annotations: annotations,
 		},
 		Spec: corev1.PodSpec{
-			RestartPolicy: corev1.RestartPolicyNever,
+			ServiceAccountName: "sandbox",
+			RestartPolicy:      corev1.RestartPolicyNever,
 			// Nothing in the sandbox calls the Kubernetes API. A mounted token would only give a compromised agent a credential to steal.
 			AutomountServiceAccountToken: new(false),
 			// Service links would list every Service in the tenant namespace in each command's environment.
@@ -699,11 +635,6 @@ func (p *K8sProvisioner) buildSandboxPod(run Run, agentTypeSlug, namespace strin
 		},
 	}
 
-	if p.cfg.Standalone {
-		pod.Spec.ServiceAccountName = "sandbox"
-		delete(pod.Annotations, "proxy.istio.io/config")
-		delete(pod.Annotations, "traffic.sidecar.istio.io/excludeInboundPorts")
-	}
 	sandbox := p.cfg.Workloads.ForSandbox()
 	sandbox.applyToPodMeta(&pod.ObjectMeta)
 	sandbox.applyToPodSpec(&pod.Spec)
@@ -1753,8 +1684,7 @@ const sandboxExecTokenEnv = execauth.TokenEnv
 // Standard, shared by the agent pod and the sandboxes that mount its workspace
 // claim. fsGroup is what makes that claim writable on storage classes which
 // format volumes root-owned, and OnRootMismatch keeps a large workspace from
-// being re-chowned on every start. The seccomp profile is inherited by
-// istio-proxy, which sets none of its own.
+// being re-chowned on every start.
 func restrictedPodSecurityContext() *corev1.PodSecurityContext {
 	uid := int64(100)
 	// Both agent images run as uid 100, but their primary groups differ
@@ -1786,25 +1716,12 @@ func restrictedContainerSecurityContext() *corev1.SecurityContext {
 	}
 }
 
-// sidecarProxyConfig holds the agent's containers until istio-proxy is ready
-// and keeps Istio peer metadata headers off traffic that leaves the mesh. The
-// operator webhook enforces the same mode; carrying it here rolls existing pods.
-const sidecarProxyConfig = `{"holdApplicationUntilProxyStarts":true,"proxyHeaders":{"metadataExchangeHeaders":{"mode":"IN_MESH"}}}`
-
 // buildSessionManagerStatefulSet renders the session-manager pod template and
 // workspace claim as a StatefulSet before manifest patches are applied. Agent
 // manifest patches target this shape, and buildTenantPool turns it into the
 // tenant pool Deployment.
 func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace string, labels map[string]string) appsv1.StatefulSet {
 	sessionManager := p.cfg.Workloads.ForSessionManager()
-	podAnnotations := map[string]string{
-		// The operator's pod webhook adds the SPIRE and identity-proxy
-		// wiring; Istio itself injects only the sidecar.
-		"proxy.istio.io/config": sidecarProxyConfig,
-		// Only the sandbox exec port skips Envoy; the agent-egress NetworkPolicy
-		// limits it to the tenant's sandboxes.
-		"traffic.sidecar.istio.io/excludeOutboundPorts": "50051",
-	}
 	inferenceURL := fmt.Sprintf("http://kora-inference-gateway.%s.svc.cluster.local", p.cfg.SystemNamespace)
 	ss := appsv1.StatefulSet{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "StatefulSet"},
@@ -1812,8 +1729,7 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 		Spec: appsv1.StatefulSetSpec{
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels:      podLabels(at),
-					Annotations: podAnnotations,
+					Labels: podLabels(at),
 				},
 				Spec: corev1.PodSpec{
 					ServiceAccountName: at.Slug,
@@ -1981,258 +1897,6 @@ func (p *K8sProvisioner) ensureHeadlessService(ctx context.Context, name, namesp
 	})
 }
 
-// ensureDestinationRule creates an Istio DestinationRule in the system namespace
-// that tells Istio the exact SPIFFE SAN to expect when kora-agents connects to
-// this agent type's headless service.
-//
-// Headless services in Istio use ORIGINAL_DST clusters, which cannot perform
-// EDS-based endpoint identity lookup. Without this rule, istiod falls back to
-// the standard formula (spiffe://<td>/ns/<ns>/sa/<sa>), which doesn't match the
-// SPIRE-issued SPIFFE ID (spiffe://<td>/tenant/<ns>/agent/<slug>).
-func (p *K8sProvisioner) ensureDestinationRule(ctx context.Context, at AgentType, namespace string, owner metav1.OwnerReference, update bool) error {
-	if p.cfg.Standalone {
-		return nil
-	}
-	spiffeID := p.agentSpiffeID(at, namespace)
-	host := agentServiceHost(at.Slug, namespace)
-	name := agentDestinationRuleName(at.Slug, namespace)
-	metadata := map[string]any{
-		"name":      name,
-		"namespace": p.cfg.SystemNamespace,
-	}
-	setUnstructuredOwnerRef(metadata, owner)
-	dr := &unstructured.Unstructured{
-		Object: map[string]any{
-			"apiVersion": "networking.istio.io/v1beta1",
-			"kind":       "DestinationRule",
-			"metadata":   metadata,
-			"spec": map[string]any{
-				"host": host,
-				"trafficPolicy": map[string]any{
-					"portLevelSettings": []any{
-						map[string]any{
-							"port": map[string]any{
-								"number": int64(sessionManagerPort),
-							},
-							"tls": map[string]any{
-								"mode":            "ISTIO_MUTUAL",
-								"subjectAltNames": []any{spiffeID},
-							},
-						},
-					},
-				},
-			},
-		},
-	}
-	_, err := p.dynamicClient.Resource(destinationRuleGVR).
-		Namespace(p.cfg.SystemNamespace).
-		Create(ctx, dr, metav1.CreateOptions{})
-	if err != nil && !apierrors.IsAlreadyExists(err) {
-		return err
-	}
-	if err != nil {
-		existing, getErr := p.dynamicClient.Resource(destinationRuleGVR).
-			Namespace(p.cfg.SystemNamespace).
-			Get(ctx, name, metav1.GetOptions{})
-		if getErr != nil {
-			return fmt.Errorf("get existing destinationrule: %w", getErr)
-		}
-		// A rule under this name for another host was not made by kora. Refuse
-		// rather than leave this agent unreachable behind it.
-		if existingHost, _, _ := unstructured.NestedString(existing.Object, "spec", "host"); existingHost != host {
-			return fmt.Errorf("destinationrule %s is for %s, not %s", name, existingHost, host)
-		}
-		if !update || owner.Kind == "" {
-			return p.deleteLegacyDestinationRule(ctx, at.Slug, namespace)
-		}
-		existing.SetOwnerReferences(mergeOwnerRefs(existing.GetOwnerReferences(), owner))
-		if _, err = p.dynamicClient.Resource(destinationRuleGVR).
-			Namespace(p.cfg.SystemNamespace).
-			Update(ctx, existing, metav1.UpdateOptions{}); err != nil {
-			return err
-		}
-	}
-	// Istio applies one DestinationRule per host, so the rule under the earlier
-	// tenant-less name must go once this one exists.
-	return p.deleteLegacyDestinationRule(ctx, at.Slug, namespace)
-}
-
-// agentServiceHost is the FQDN of an agent type's headless service.
-func agentServiceHost(slug, namespace string) string {
-	return fmt.Sprintf("%s.%s.svc.cluster.local", slug, namespace)
-}
-
-// agentDestinationRuleName is the DestinationRule for an agent type. Every
-// tenant's rule lives in the system namespace, so the name carries the tenant
-// namespace: two tenants can have an agent with the same slug. Slugs and
-// namespaces are DNS labels and hold no dots, so the dot keeps every pair
-// distinct and apart from the earlier agent-<slug> names.
-func agentDestinationRuleName(slug, namespace string) string {
-	return "agent-" + slug + "." + namespace
-}
-
-// deleteLegacyDestinationRule deletes the rule an earlier release named
-// agent-<slug>, when it is this agent's. Another tenant's agent with the same
-// slug may hold that name, so the rule's host decides.
-func (p *K8sProvisioner) deleteLegacyDestinationRule(ctx context.Context, slug, namespace string) error {
-	return p.deleteOwnDestinationRule(ctx, "agent-"+slug, slug, namespace)
-}
-
-// agentAuthorizationPolicyName is the AuthorizationPolicy over an agent's pods, or over a
-// tenant's pool pods for the pool name.
-func agentAuthorizationPolicyName(slug string) string { return "agent-" + slug + "-callers" }
-
-// ensureAuthorizationPolicy restricts who may reach an agent pod's
-// session-manager through the mesh.
-//
-// The session-manager API can start, message, interrupt, and kill any run on
-// the pod, and its only legitimate caller is kora-agents
-// (internal/platform/clients/sessionmanager). The application now authenticates
-// that caller, but the mesh is the cheaper place to say it: the check runs in
-// the sidecar, before the request is ever seen by the application, and it holds
-// even if the application's own check regresses.
-//
-// It lives in the TENANT namespace, not kora-system, because that is where the
-// agent pods run and an AuthorizationPolicy selects workloads in its own
-// namespace. The DestinationRule above is the mirror image; it configures the
-// CLIENT side (kora-agents' outbound mTLS expectations) so it belongs in
-// kora-system. Neither can be templated in a chart: the agents these govern
-// are created imperatively, per agent type, at provision time, so their
-// policies are created the same way and torn down with them.
-//
-// ALLOW, not DENY. A DENY listing the callers to exclude is a list that has to
-// be kept complete forever; an ALLOW listing the callers that exist fails
-// closed when something new appears, which is the direction this should fail in.
-//
-// The second rule keeps GET /health reachable from any source. The kubelet's
-// readiness probe carries no SPIFFE identity, and while Istio's probe rewrite
-// normally routes it via pilot-agent on 15020 (outside Envoy's RBAC listener),
-// making readiness depend on that rewrite staying enabled would trade a
-// security fix for an outage. /health returns liveness and a session count.
-//
-// NOTE: Istio prepends "spiffe://" when translating an AuthorizationPolicy to
-// Envoy RBAC. Principals are written WITHOUT the prefix; writing it produces
-// "spiffe://spiffe://..." in the generated rule and never matches.
-func (p *K8sProvisioner) ensureAuthorizationPolicy(ctx context.Context, at AgentType, namespace string, owner metav1.OwnerReference, update bool) error {
-	return p.ensureSessionManagerPolicy(ctx, agentAuthorizationPolicyName(at.Slug), namespace, map[string]any{"app": at.Slug}, owner, update)
-}
-
-// ensureSessionManagerPolicy lets only kora-agents call the session-manager
-// port of the pods selector matches, and anyone read GET /health.
-func (p *K8sProvisioner) ensureSessionManagerPolicy(ctx context.Context, name, namespace string, selector map[string]any, owner metav1.OwnerReference, update bool) error {
-	if p.cfg.Standalone || !p.cfg.AuthorizationPolicyEnabled {
-		return nil
-	}
-	metadata := map[string]any{
-		"name":      name,
-		"namespace": namespace,
-	}
-	setUnstructuredOwnerRef(metadata, owner)
-	ap := &unstructured.Unstructured{
-		Object: map[string]any{
-			"apiVersion": "security.istio.io/v1beta1",
-			"kind":       "AuthorizationPolicy",
-			"metadata":   metadata,
-			"spec": map[string]any{
-				"selector": map[string]any{
-					"matchLabels": selector,
-				},
-				"action": "ALLOW",
-				"rules": []any{
-					map[string]any{
-						"from": []any{
-							map[string]any{
-								"source": map[string]any{
-									"principals": []any{
-										fmt.Sprintf("%s/system/kora-agents", p.cfg.TrustDomain),
-									},
-								},
-							},
-						},
-						"to": []any{
-							map[string]any{
-								"operation": map[string]any{
-									"ports": []any{strconv.Itoa(sessionManagerPort)},
-								},
-							},
-						},
-					},
-					map[string]any{
-						"to": []any{
-							map[string]any{
-								"operation": map[string]any{
-									"methods": []any{"GET"},
-									"paths":   []any{"/health"},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}
-	_, err := p.dynamicClient.Resource(authorizationPolicyGVR).
-		Namespace(namespace).
-		Create(ctx, ap, metav1.CreateOptions{})
-	if err == nil || !apierrors.IsAlreadyExists(err) {
-		return err
-	}
-	if !update {
-		return nil
-	}
-	if owner.Kind == "" {
-		return nil
-	}
-	existing, err := p.dynamicClient.Resource(authorizationPolicyGVR).
-		Namespace(namespace).
-		Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return fmt.Errorf("get existing authorizationpolicy: %w", err)
-	}
-	existing.SetOwnerReferences(mergeOwnerRefs(existing.GetOwnerReferences(), owner))
-	_, err = p.dynamicClient.Resource(authorizationPolicyGVR).
-		Namespace(namespace).
-		Update(ctx, existing, metav1.UpdateOptions{})
-	return err
-}
-
-func (p *K8sProvisioner) deleteAuthorizationPolicy(ctx context.Context, slug, namespace string) error {
-	if p.cfg.Standalone {
-		return nil
-	}
-	err := p.dynamicClient.Resource(authorizationPolicyGVR).
-		Namespace(namespace).
-		Delete(ctx, agentAuthorizationPolicyName(slug), metav1.DeleteOptions{})
-	return ignoreNotFound(err)
-}
-
-func (p *K8sProvisioner) deleteDestinationRule(ctx context.Context, slug, namespace string) error {
-	if p.cfg.Standalone {
-		return nil
-	}
-	if err := p.deleteOwnDestinationRule(ctx, agentDestinationRuleName(slug, namespace), slug, namespace); err != nil {
-		return err
-	}
-	return p.deleteLegacyDestinationRule(ctx, slug, namespace)
-}
-
-// deleteOwnDestinationRule deletes the named rule when its host is this
-// agent's service, so a rule that belongs to another agent is never removed.
-func (p *K8sProvisioner) deleteOwnDestinationRule(ctx context.Context, name, slug, namespace string) error {
-	rules := p.dynamicClient.Resource(destinationRuleGVR).Namespace(p.cfg.SystemNamespace)
-	rule, err := rules.Get(ctx, name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("get destinationrule %s: %w", name, err)
-	}
-	if host, _, _ := unstructured.NestedString(rule.Object, "spec", "host"); host != agentServiceHost(slug, namespace) {
-		return nil
-	}
-	return ignoreNotFound(rules.Delete(ctx, name, metav1.DeleteOptions{}))
-}
-
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 func agentTypeLabels(at AgentType) map[string]string {
@@ -2251,9 +1915,7 @@ func podLabels(at AgentType) map[string]string {
 		sandboxfolder.ManagedAgentLabel: "true",
 		// slug used so the SPIFFE ID is human-readable:
 		// spiffe://<trust-domain>/tenant/<namespace>/agent/<slug>
-		"spiffe.io/agent":                  at.Slug,
-		"spiffe.io/spire-managed-identity": "true",
-		"runkora.io/identity-proxy":        "enabled",
+		"spiffe.io/agent": at.Slug,
 	}
 }
 

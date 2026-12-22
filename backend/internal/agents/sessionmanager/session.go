@@ -33,7 +33,7 @@ import (
 const sandboxLivenessTimeout = 2 * time.Second
 
 // egressCanaryMaxWait is the upper bound for waiting on egress to settle after
-// a sandbox pod becomes Ready. Istio-proxy, SPIRE workload SVIDs, and the egress
+// a sandbox pod becomes Ready. Envoy, workload SVIDs, and the egress
 // path can take up to ~60s to warm on a fresh pod — this covers that window with
 // a margin, so agents never receive the "ready" signal until a real outbound call
 // can actually succeed.
@@ -564,7 +564,7 @@ type Sandbox struct {
 // outbound connectivity from inside the sandbox (via its gRPC exec server) and
 // retries until a canary request to one of the agent's own allowed hosts gets an
 // answer or the wait runs out. An agent with no named host skips the probe. This eliminates the first-minute window where
-// connection-reset-by-peer errors from a still-warming istio-proxy / SPIRE SVID /
+// connection-reset-by-peer errors from a still-warming Envoy / workload SVID /
 // egress path cause git clone to fail and agents to fall back to git-init.
 func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environment string, replace bool) (string, error) {
 	// Only runs this pod hosts: loopback tells the /internal routes that the
@@ -621,7 +621,7 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 
 	// Gate on egress readiness before handing the endpoint to the agent.
 	// The sandbox pod is Running (gRPC exec accepting connections) but the
-	// istio-proxy sidecar, SPIRE workload SVID, and egress path can take
+	// Envoy sidecar, workload SVID, and egress path can take
 	// up to ~60s to fully settle. Returning before they are ready causes the
 	// first git/GitHub calls to land "connection reset by peer" — the exact
 	// failure that triggered orphan-branch PRs in issue #161.

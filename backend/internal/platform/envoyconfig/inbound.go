@@ -49,7 +49,9 @@ func (c Config) peers() objects {
 
 func (b *builder) application(port int) objects {
 	target := "app-" + strconv.Itoa(port)
-	b.cluster(target, socket(loopback, port), nil, b.Component == opa)
+	app := b.cluster(target, socket(loopback, port), nil, b.Component == opa)
+	// Session and policy endpoints reserve 127.0.0.1 for in-pod callers.
+	app["upstream_bind_config"] = object{"source_address": socket("127.0.0.6", 0)["socket_address"]}
 	var probes objects
 	paths := []string{"/health", "/healthz"}
 	switch b.Component {

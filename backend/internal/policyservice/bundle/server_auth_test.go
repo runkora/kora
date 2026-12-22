@@ -159,9 +159,8 @@ func TestServeHTTP_MissDoesNotKick(t *testing.T) {
 	}
 }
 
-func TestStandaloneGatewayBundleAuthorization(t *testing.T) {
+func TestGatewayBundleAuthorization(t *testing.T) {
 	s := newAuthServer(t, authRegistry)
-	s.compiler.cfg.Standalone = true
 	s.compiler.cfg.TrustDomain = "runkora.test"
 	cached, err := s.compiler.CompileGateway([]string{"a"}, nil, nil, nil, nil, nil)
 	if err != nil {

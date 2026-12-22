@@ -20,8 +20,7 @@ import (
 // and optionally a sample sandbox Pod), applies the manifest patches, and
 // returns them in creation order. The pool pod template is the session-manager
 // StatefulSet render with the StatefulSet and PersistentVolumeClaim patches
-// applied (docs/adr/2026-11-22-agent-cold-tier.md). The Istio DestinationRule
-// and AuthorizationPolicy are not patchable and are not rendered.
+// applied (docs/adr/2026-11-22-agent-cold-tier.md).
 //
 // It calls the same build helpers as the runtime ensure functions and needs
 // no cluster or database. Owner references are omitted: the runtime resolves

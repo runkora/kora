@@ -16,11 +16,11 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-func TestStandaloneAdmission(t *testing.T) {
+func TestWorkloadAdmission(t *testing.T) {
 	role := func(name string, uid int64) corev1.Container {
 		return corev1.Container{Name: name, Image: "trusted", SecurityContext: restrictedContainerSecurityContext(uid)}
 	}
-	cfg := StandaloneInjection{
+	cfg := PodInjection{
 		Bootstrap:   []corev1.Container{role("kora-capture-check", 1370), role("workload-identity", 1350)},
 		Agent:       []corev1.Container{role("kora-envoy-config", 1200), role("kora-envoy", 1200)},
 		Volumes:     []corev1.Volume{{Name: "kora-proof"}},
@@ -33,11 +33,11 @@ func TestStandaloneAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := testMutator()
-	m.Config.Standalone, err = ParseStandaloneInjection(string(raw))
+	m.Config.PodInjection, err = ParsePodInjection(string(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ParseStandaloneInjection("{}"); err == nil {
+	if _, err = ParsePodInjection("{}"); err == nil {
 		t.Fatal("accepted empty bootstrap")
 	}
 	for field, reason := range map[string]string{
@@ -53,7 +53,7 @@ func TestStandaloneAdmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = ParseStandaloneInjection(string(broken)); err == nil || !strings.Contains(err.Error(), reason) {
+		if _, err = ParsePodInjection(string(broken)); err == nil || !strings.Contains(err.Error(), reason) {
 			t.Errorf("missing %s: %v", field, err)
 		}
 	}
@@ -122,6 +122,12 @@ func TestStandaloneAdmission(t *testing.T) {
 		}
 	}
 	for name, change := range map[string]func(*corev1.Pod){
+		"extra SPIRE socket": func(p *corev1.Pod) {
+			p.Spec.Volumes = append(p.Spec.Volumes, corev1.Volume{Name: volumeSpireSocket, VolumeSource: corev1.VolumeSource{CSI: &corev1.CSIVolumeSource{Driver: "csi.spiffe.io"}}})
+		},
+		"application SPIRE mount": func(p *corev1.Pod) {
+			p.Spec.Containers[0].VolumeMounts = append(p.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{Name: volumeSpireSocket, MountPath: "/socket"})
+		},
 		"privileged":  func(p *corev1.Pod) { p.Spec.Containers[0].SecurityContext.Privileged = new(true) },
 		"raw sockets": func(p *corev1.Pod) { p.Spec.Containers[0].SecurityContext.Capabilities.Drop = nil },
 		"network admin": func(p *corev1.Pod) {
@@ -162,10 +168,7 @@ func TestStandaloneAdmission(t *testing.T) {
 	}
 }
 
-func TestStandaloneTenant(t *testing.T) {
-	prev := standalone
-	standalone = true
-	t.Cleanup(func() { standalone = prev })
+func TestWorkloadTenant(t *testing.T) {
 	scheme := NewScheme()
 	tenant := &KoraTenant{ObjectMeta: metav1.ObjectMeta{Name: "a", UID: "tenant-uid"}}
 	bundle := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: workloadBundle, Namespace: systemNamespace}, Data: map[string]string{"bundle.pem": "public", "other": "skip"}}
@@ -195,9 +198,8 @@ func TestStandaloneTenant(t *testing.T) {
 	}
 }
 
-func TestStandaloneMCPInjection(t *testing.T) {
+func TestWorkloadMCPInjection(t *testing.T) {
 	m := testMutator()
-	m.Config.Standalone = &StandaloneInjection{}
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{podLabelMCPServer: "tools"}}}
 	if err := m.injectTenant(pod, "a", nil); err == nil {
 		t.Fatal("accepted unregistered MCP label")
@@ -218,10 +220,7 @@ func TestStandaloneMCPInjection(t *testing.T) {
 	}
 }
 
-func TestStandaloneTenantMeshConflict(t *testing.T) {
-	old := standalone
-	standalone = true
-	t.Cleanup(func() { standalone = old })
+func TestWorkloadTenantMeshConflict(t *testing.T) {
 	tenant := marketTenant("example", true)
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenantNamespace(&tenant), Labels: map[string]string{"istio-injection": "enabled"}}}
 	c := fake.NewClientBuilder().WithScheme(NewScheme()).WithObjects(ns, &tenant).WithStatusSubresource(&KoraTenant{}).Build()

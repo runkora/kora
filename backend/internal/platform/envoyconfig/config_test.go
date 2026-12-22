@@ -160,6 +160,11 @@ func TestPublicIngress(t *testing.T) {
 	if err := b.edge(); err != nil {
 		t.Fatal(err)
 	}
+	for _, listener := range []string{"http", "https"} {
+		if managerFor(t, b, listener)["route_config"].(object)["ignore_port_in_host_matching"] != true {
+			t.Fatalf("%s must accept an explicit public port", listener)
+		}
+	}
 	edge := managerFor(t, b, "https")
 	filters := edge["http_filters"].(objects)
 	if filters[0]["name"] != "envoy.filters.http.ext_authz" || filters[0]["typed_config"].(object)["failure_mode_allow"] != false {
@@ -176,5 +181,21 @@ func TestPublicIngress(t *testing.T) {
 	c.Edge.Routes[1].Host = "unregistered.example.test"
 	if _, err := Render(c); err == nil {
 		t.Error("unregistered upstream accepted")
+	}
+}
+
+func TestForwardedRequestsHaveDistinctSource(t *testing.T) {
+	for _, role := range []string{SessionManager, policy} {
+		b := builder{Config: workload(role)}
+		b.inbound()
+		if len(b.clusters) == 0 {
+			t.Fatalf("%s has no application cluster", role)
+		}
+		for _, app := range b.clusters {
+			source := app["upstream_bind_config"].(object)["source_address"].(object)
+			if source["address"] != "127.0.0.6" {
+				t.Errorf("%s forwarded source = %v", role, source)
+			}
+		}
 	}
 }

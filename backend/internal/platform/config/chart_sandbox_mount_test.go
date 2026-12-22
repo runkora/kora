@@ -128,7 +128,7 @@ func TestChartSandboxMountConfig(t *testing.T) {
 			t.Errorf("values %q: port %d, host kubelet dir %q, kubelet dir %q", values, cfg.Server.Port, cfg.Node.HostKubeletDir, cfg.Node.KubeletDir)
 		}
 	}
-	// renderChart above skipped the test if helm or the chart dependencies are missing.
+	// renderChart above skipped the test if helm is missing.
 	chart := filepath.Join("..", "..", "..", "..", "charts", "kora")
 	out, err := exec.Command("helm", "template", "kora", chart, "-n", "kora-system", "-f", filepath.Join(chart, "ci", "default-values.yaml"), "--set", "sandboxMount.enabled=true", "--set", "sandboxMount.port=70000").CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "sandboxMount.port must be a TCP port") {

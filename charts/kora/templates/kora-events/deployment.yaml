@@ -18,11 +18,7 @@ spec:
         spiffe.io/component: kora-events
         {{- include "kora.podLabels" (dict "root" $ "name" "koraEvents") | nindent 8 }}
       annotations:
-        {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
-        # Postgres is external to the mesh; bypass Envoy interception.
-        {{- if not .Values.standalone.enabled }}
-        traffic.sidecar.istio.io/excludeOutboundPorts: "5432"
-        {{- end }}
+        runkora.io/capture: service
         checksum/config: {{ include (print $.Template.BasePath "/kora-events/config.yaml") . | sha256sum }}
         {{- include "kora.podAnnotations" (dict "root" $ "name" "koraEvents") | nindent 8 }}
     spec:
@@ -32,7 +28,7 @@ spec:
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 8 }}
       volumes:
-        {{- include "kora.spireVolumes" . | nindent 8 }}
+        {{- include "kora.sidecarVolumes" . | nindent 8 }}
         {{- include "kora.configVolume" (dict "root" $ "name" "koraEvents" "configMap" "kora-events-config" "modules" (include "kora.koraEvents.configModules" . | fromYaml)) | nindent 8 }}
         # Operator-owned tenant registry: each tenant's event retention.
         # Optional so the pod starts before any tenant exists.
@@ -42,7 +38,7 @@ spec:
             optional: true
         {{- include "kora.redisCAVolume" . | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "koraEvents") | nindent 8 }}
-      {{- include "kora.standalone.initSpec" . }}
+      {{- include "kora.sidecars.initSpec" . | nindent 6 }}
       containers:
         - name: kora-events
           image: {{ include "kora.image" (dict "root" $ "name" "koraEvents") | quote }}
@@ -52,10 +48,6 @@ spec:
           env:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "koraEvents") | nindent 12 }}
             {{- include "kora.goMemLimitEnv" (dict "root" $ "name" "koraEvents") | nindent 12 }}
-            {{- if not .Values.standalone.enabled }}
-            - name: SPIFFE_ENDPOINT_SOCKET
-              value: "unix:///run/secrets/workload-spiffe-uds/socket"
-            {{- end }}
             {{- include "kora.platformEnv" (dict "root" $ "name" "koraEvents" "telemetry" true "keys" (list "DB_PASSWORD" "REDIS_PASSWORD")) | nindent 12 }}
           ports:
             - name: http
@@ -85,7 +77,6 @@ spec:
           resources:
             {{- toYaml .Values.koraEvents.resources | nindent 12 }}
           volumeMounts:
-            {{- include "kora.spireVolumeMount" . | nindent 12 }}
             {{- include "kora.configVolumeMount" . | nindent 12 }}
             {{- include "kora.redisCAVolumeMount" . | nindent 12 }}
             - name: tenants-config

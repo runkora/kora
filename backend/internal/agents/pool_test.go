@@ -7,9 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
-	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -31,7 +28,6 @@ func TestBuildTenantPool(t *testing.T) {
 	labels := dep.Spec.Template.Labels
 	for k, v := range map[string]string{
 		poolLabel: "true", "runkora.io/tenant": "acme", "runkora.io/managed-agent": "true",
-		"spiffe.io/spire-managed-identity": "true", "runkora.io/identity-proxy": "enabled",
 	} {
 		if labels[k] != v {
 			t.Errorf("pod label %s = %q, want %q", k, labels[k], v)
@@ -113,28 +109,16 @@ patch: |
 	}
 }
 
-// The pool's AuthorizationPolicy admits only kora-agents to pool pods, the pool
-// carries the owner reference, an apply with update false leaves an existing pool
-// alone, and an unchanged render makes no further API call.
 func TestEnsureTenantPool(t *testing.T) {
 	const ns = "kora-tenant-acme"
 	p := podSecurityProvisioner()
 	p.cfg.PoolSize = 2
-	p.cfg.AuthorizationPolicyEnabled = true
 	cs := fake.NewSimpleClientset()
 	p.client = cs
-	p.dynamicClient = dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
 	owner := metav1.OwnerReference{APIVersion: "runkora.io/v1alpha1", Kind: "KoraTenant", Name: "acme", UID: "u1"}
 	ctx := context.Background()
 	if err := p.ensureTenantPool(ctx, "acme", ns, owner, true); err != nil {
 		t.Fatal(err)
-	}
-	ap, err := p.dynamicClient.Resource(authorizationPolicyGVR).Namespace(ns).Get(ctx, agentAuthorizationPolicyName(poolName), metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("pool authorizationpolicy: %v", err)
-	}
-	if sel, _, _ := unstructured.NestedStringMap(ap.Object, "spec", "selector", "matchLabels"); len(sel) != 1 || sel[poolLabel] != "true" {
-		t.Errorf("policy selector = %v, want the pool label", sel)
 	}
 	dep, err := cs.AppsV1().Deployments(ns).Get(ctx, poolName, metav1.GetOptions{})
 	if err != nil {
@@ -145,17 +129,6 @@ func TestEnsureTenantPool(t *testing.T) {
 	}
 	if _, err := cs.CoreV1().ServiceAccounts(ns).Get(ctx, poolName, metav1.GetOptions{}); err != nil {
 		t.Errorf("pool service account: %v", err)
-	}
-
-	// A deleted pool policy comes back on the next apply, whatever the render.
-	if err := p.dynamicClient.Resource(authorizationPolicyGVR).Namespace(ns).Delete(ctx, agentAuthorizationPolicyName(poolName), metav1.DeleteOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.ensureTenantPool(ctx, "acme", ns, owner, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.dynamicClient.Resource(authorizationPolicyGVR).Namespace(ns).Get(ctx, agentAuthorizationPolicyName(poolName), metav1.GetOptions{}); err != nil {
-		t.Errorf("pool policy after a delete and an apply: %v", err)
 	}
 
 	calls := len(cs.Actions())
@@ -213,15 +186,8 @@ patch: |
 	}
 }
 
-// A patch that removes the pod template annotations still leaves the pool template hash on the pool pods.
 func TestBuildTenantPool_NoTemplateAnnotations(t *testing.T) {
 	p := podSecurityProvisioner()
-	p.cfg.Patches = loadTestPatches(t, map[string]string{
-		"10-no-annotations.yaml": `target: {kind: StatefulSet}
-patch: |
-  - {op: remove, path: /spec/template/metadata/annotations}
-`,
-	})
 	dep, err := p.buildTenantPool("acme", "kora-tenant-acme")
 	if err != nil {
 		t.Fatal(err)

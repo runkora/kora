@@ -1,5 +1,4 @@
-# Reference release order for SPIRE, Istio and kora. The environments carry
-# cluster facts; the kora chart's own values live in values/kora.yaml.
+# Install the CRDs before the platform.
 environments:
   local:
     values:
@@ -16,79 +15,18 @@ helmDefaults:
   kubeContext: {{ . }}
   {{- end }}
 
-repositories:
-  - name: spiffe
-    url: https://spiffe.github.io/helm-charts-hardened
-  - name: istio
-    url: ghcr.io/istio/release/charts
-    oci: true
-
 releases:
-  - name: spire-crds
-    namespace: spire-system
-    chart: spiffe/spire-crds
-    version: {{ .Values.versions.spireCrds }}
-
-  - name: istio-base
-    namespace: istio-system
-    chart: istio/base
-    version: {{ .Values.versions.istio }}
-
-  # CNI mode. Avoids the privileged istio-init container the restricted profile rejects.
-  - name: istio-cni
-    namespace: istio-system
-    disableValidationOnInstall: true
-    chart: istio/cni
-    version: {{ .Values.versions.istio }}
-    needs: [istio-system/istio-base]
-    values:
-      {{- range (.Values | get "cniValuesFiles" list) }}
-      - {{ . }}
-      {{- end }}
-
-  - name: spire
-    namespace: spire-system
-    # Uses CRDs an earlier release installs. Not validatable before that release runs.
-    disableValidationOnInstall: true
-    chart: spiffe/spire
-    version: {{ .Values.versions.spire }}
-    # Waits on istio-cni so SPIRE's agents land on nodes whose CNI plugin is in
-    # place. A pod scheduled during the CNI install gap gets no network sandbox.
-    needs: [spire-system/spire-crds, istio-system/istio-cni]
-    values:
-      - values/spire.yaml
-      {{- range (.Values | get "spireValuesFiles" list) }}
-      - {{ . }}
-      {{- end }}
-    set:
-      - name: global.spire.trustDomain
-        value: {{ .Values.trustDomain }}
-      - name: global.spire.clusterName
-        value: {{ .Values.clusterName }}
-
-  - name: istiod
-    namespace: istio-system
-    disableValidationOnInstall: true
-    chart: istio/istiod
-    version: {{ .Values.versions.istio }}
-    needs: [istio-system/istio-base, istio-system/istio-cni]
-    values: [values/istiod.yaml]
-    set:
-      - name: meshConfig.trustDomain
-        value: {{ .Values.trustDomain }}
-
   - name: kora-crds
     namespace: {{ .Values.systemNamespace }}
     chart: {{ .Values.kora.crdsChart }}
     version: {{ .Values.kora.version }}
 
-  # Namespace labels must exist before the first kora pod; createNamespace cannot set them.
   - name: kora
     namespace: {{ .Values.systemNamespace }}
     disableValidationOnInstall: true
     chart: {{ .Values.kora.chart }}
     version: {{ .Values.kora.version }}
-    needs: [{{ .Values.systemNamespace }}/kora-crds, spire-system/spire, istio-system/istiod]
+    needs: [{{ .Values.systemNamespace }}/kora-crds]
     values:
       - values/kora.yaml
       {{- range (.Values | get "koraValuesFiles" list) }}
@@ -111,7 +49,29 @@ releases:
           - --overwrite
           - namespace
           - {{ .Values.systemNamespace }}
-          - {{ if .Values.istio.revision }}istio.io/rev={{ .Values.istio.revision }}{{ else }}istio-injection=enabled{{ end }}
           - pod-security.kubernetes.io/enforce=restricted
           - pod-security.kubernetes.io/warn=restricted
           - pod-security.kubernetes.io/audit=restricted
+      # A pod created before the plugin is registered cannot pass its capture
+      # check. Stage the release's own installer before creating any workloads.
+      - events: [presync]
+        showlogs: true
+        command: bash
+        args:
+          - -ec
+          - |
+            kube=(kubectl)
+            [[ -z "$2" ]] || kube+=(--context "$2")
+            installer=$(helmfile -e "$1" -l name=kora template --skip-deps --show-only templates/capture/installer.yaml)
+            ns=$(yq 'select(.kind == "DaemonSet").metadata.namespace' <<< "$installer")
+            test -n "$ns"
+            set -o pipefail
+            "${kube[@]}" get -f - --ignore-not-found -o json <<< "$installer" |
+              jq -es --arg ns "{{ .Values.systemNamespace }}" 'all(.[] | (.items // [.])[]; .metadata.annotations |
+                .["meta.helm.sh/release-name"] == "kora" and .["meta.helm.sh/release-namespace"] == $ns)' >/dev/null ||
+              { echo "Cannot verify ownership of the CNI installer resources" >&2; exit 1; }
+            "${kube[@]}" apply -f - <<< "$installer"
+            "${kube[@]}" -n "$ns" rollout status daemonset/kora-cni --timeout=180s
+          - stage-cni
+          - {{ .Environment.Name | quote }}
+          - {{ .Values | get "kubeContext" "" | quote }}

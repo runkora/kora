@@ -32,11 +32,10 @@ type Config struct {
 	} `yaml:"server"`
 
 	Proxy struct {
-		SpiffeSocketDefault  string `yaml:"spiffeSocketDefault"`
-		PollIntervalSecs     int    `yaml:"pollIntervalSecs"`
-		RefreshThresholdSecs int    `yaml:"refreshThresholdSecs"`
-		BackoffInitialMs     int    `yaml:"backoffInitialMs"`
-		BackoffMaxSecs       int    `yaml:"backoffMaxSecs"`
+		PollIntervalSecs     int `yaml:"pollIntervalSecs"`
+		RefreshThresholdSecs int `yaml:"refreshThresholdSecs"`
+		BackoffInitialMs     int `yaml:"backoffInitialMs"`
+		BackoffMaxSecs       int `yaml:"backoffMaxSecs"`
 		// DelegationNegativeTTLSecs is how long a "run has no delegation"
 		// (autonomous) answer is cached before re-consulting the identity
 		// service (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 4).

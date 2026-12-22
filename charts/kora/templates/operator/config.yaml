@@ -9,7 +9,7 @@ The preflight helm test mounts the same ConfigMap.
 {{- $_ := set $placement "priorityClassName" . }}
 {{- end }}
 {{- /* A sandbox sidecar without both values would be left unpinned. */}}
-{{- range $name := list "istioProxy" "identityProxy" "opa" }}
+{{- range $name := list "identityProxy" "opa" }}
 {{- $r := index ($.Values.operator.injection.sandboxSidecars | default dict) $name | default dict }}
 {{- if not (and $r.cpu $r.memory) }}
 {{- fail (printf "operator.injection.sandboxSidecars.%s must set both cpu and memory" $name) }}
@@ -19,17 +19,11 @@ cmd/operator:
   operator:
     leaderElection: {{ .Values.operator.leaderElection }}
   install:
-    standalone: {{ .Values.standalone.enabled }}
-    {{- if .Values.standalone.enabled }}
-    captureNamespace: {{ .Values.standalone.capture.namespace | quote }}
-    envoyImage: {{ include "kora.imageRef" (dict "root" $ "image" .Values.standalone.envoy.image) | quote }}
-    standaloneInjection: {{ include "kora.standalone.injection" . | quote }}
-    {{- end }}
+    captureNamespace: {{ .Values.cni.namespace | quote }}
+    envoyImage: {{ include "kora.imageRef" (dict "root" $ "image" .Values.envoy.image) | quote }}
+    podInjection: {{ include "kora.sidecars.injection" . | quote }}
     trustDomain: {{ include "kora.trustDomain" . | toJson }}
     systemNamespace: {{ include "kora.systemNamespace" . | toJson }}
-    istioNamespace: {{ .Values.istio.namespace | toJson }}
-    istioRevision: {{ .Values.istio.revision | toJson }}
-    spireClassName: {{ .Values.spire.className | toJson }}
     imagePullSecrets: {{ include "kora.imagePullSecretNames" . }}
     {{- /* The collector agent pods may export to: its in-cluster namespace, or the networkPolicy.externalServices ranges serving its port. */}}
     collectorNamespace: {{ .Values.global.observability.collectorNamespace | toJson }}
@@ -68,7 +62,6 @@ cmd/operator:
         replicas: {{ .Values.slackMcp.replicas | int }}
       {{- end }}
     preflight:
-      supportedIstioMinors: {{ .Values.operator.preflight.supportedIstioMinors | toJson }}
       intervalSeconds: {{ .Values.operator.preflight.intervalSeconds | int }}
   {{- /* The services declared resources project into, each with its base path. */}}
   declared:

@@ -70,15 +70,11 @@ func loadService[T any](module string) func() error {
 
 // TestChartRenderedConfigDecodes renders the kora chart and loads every config
 // file it mounts through the module's own loader, so a chart key the Go config
-// does not declare fails here rather than at pod startup. Needs helm and the
-// chart's dependencies (make chart-deps).
+// does not declare fails here rather than at pod startup. Needs helm.
 func TestChartRenderedConfigDecodes(t *testing.T) {
 	chart := filepath.Join("..", "..", "..", "..", "charts", "kora")
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm not installed")
-	}
-	if deps, _ := filepath.Glob(filepath.Join(chart, "charts", "*.tgz")); len(deps) == 0 {
-		t.Skip("chart dependencies not built")
 	}
 	// Values a user may write unquoted, such as a whole number of CPUs.
 	numeric := filepath.Join(t.TempDir(), "numeric.yaml")

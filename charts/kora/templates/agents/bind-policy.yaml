@@ -37,11 +37,10 @@ spec:
       expression: "oldObject != null && has(oldObject.metadata.labels) && 'runkora.io/pool' in oldObject.metadata.labels"
     - name: newPool
       expression: "has(object.metadata.labels) && 'runkora.io/pool' in object.metadata.labels"
-    # The other labels that select a SPIFFE ID in clusterspiffeids.yaml.
+    # The other labels that select a SPIFFE ID.
     - name: frozen
       expression: "['spiffe.io/service', 'spiffe.io/component', 'runkora.io/role', 'runkora.io/agent-slug', 'runkora.io/run-id']"
-    # The labels that put a bound pod under its AuthorizationPolicy and the agent egress lockdown, and the
-    # agent ID that kora-agents selects the agent's bound pods by.
+    # The scheduler and egress policies select bound pods by these labels.
     - name: frozenWhenBound
       expression: "['app', 'runkora.io/managed-agent', 'runkora.io/agent-type']"
   validations:

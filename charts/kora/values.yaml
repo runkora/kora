@@ -1,8 +1,8 @@
 # Required: global.trustDomain, frontendHost.
-# Requires externally managed Istio, SPIRE, PostgreSQL, and Redis.
+# Requires PostgreSQL and Redis.
 
 global:
-  # Shared by SPIRE, Istio and kora. Required.
+  # -- SPIFFE trust domain for all workloads.
   trustDomain: ""
 
   # Namespace kora runs in. Empty means the release namespace.
@@ -57,14 +57,7 @@ global:
     # The Prometheus /metrics port. 9464 is the OTel Prometheus-exporter
     # convention.
     port: 9464
-    # The namespace running a scraper that reaches into kora-system (e.g.
-    # Prometheus / Prometheus Operator / Grafana Alloy). Empty opens no
-    # ingress. Only takes effect while networkPolicy.enabled is true. This
-    # grants NetworkPolicy ingress only — it does not by itself satisfy this
-    # mesh's Istio mTLS; the scraper must run inside the mesh (sidecar
-    # injected) and be allowed by the target's AuthorizationPolicy (see
-    # triggers.authorizationPolicy.metricsScraperPrincipals) to actually
-    # complete a scrape. See the ADR's Decision.
+    # Namespace allowed to scrape platform metrics.
     scraperNamespace: ""
     # Opt-in Prometheus Operator ServiceMonitor per instrumented service.
     # Renders nothing unless the monitoring.coreos.com/v1 CRD is present on
@@ -134,27 +127,6 @@ config:
   # KORA_TRIGGERS_ENCRYPTION_KEY. Not created by the chart.
   platformSecretName: kora-secrets
 
-istio:
-  namespace: istio-system
-  # Empty means the default revision: namespaces get istio-injection=enabled.
-  # A revision name labels istio.io/rev instead.
-  revision: ""
-  # ALLOW_ANY or REGISTRY_ONLY. REGISTRY_ONLY needs the ServiceEntries this
-  # chart renders for the external hosts it knows about (Postgres, Redis).
-  outboundTrafficPolicy: ALLOW_ANY
-
-# The SPIRE deployment kora registers into.
-spire:
-  # Class the spire-controller-manager serves. A mismatch means kora's
-  # ClusterSPIFFEIDs are ignored.
-  className: spire-system-spire
-
-# SPIFFE-dependent resources: DestinationRule SANs, AuthorizationPolicies.
-# Always on in a supported install.
-platform:
-  spiffe:
-    enabled: true
-
 integrations:
   # -- Lets an Integration name a Service of its own namespace as its API or
   # sign-in endpoint (`spec.endpoints.api`, `oauthAuthorize`, `oauthToken`).
@@ -164,18 +136,24 @@ integrations:
   allowInNamespaceProviderEndpoints: false
 
 networkPolicy:
-  # Enforce default-deny network policies.
-  enabled: true
-  # Outside networkPolicy.enabled default-deny; a managed DB or Redis subnet.
+  # Managed database and Redis subnets.
   externalServices: []
   # Permit kube-apiserver access to the admission webhook.
   apiServerCIDRs:
     - 0.0.0.0/0
 
 gateway:
-  # Set false to use an existing Istio Gateway (see deploy/reference/values/gateway-byo.yaml).
-  create: true
   name: kora-gateway
+  replicas: 2
+  service:
+    type: ClusterIP
+    annotations: {}
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
   ports:
     http: 80
     https: 443
@@ -184,7 +162,7 @@ gateway:
     # credentialName, in the namespace the gateway pods run in.
     enabled: false
     credentialName: kora-gateway-tls
-  # Kubernetes Ingress in front of the Istio gateway Service (Traefik, ALB).
+  # Kubernetes Ingress in front of the gateway Service (Traefik, ALB).
   # TLS terminates there; API routes force x-forwarded-proto=https.
   ingress:
     enabled: false
@@ -192,51 +170,6 @@ gateway:
     annotations: {}
     hosts: []
     tls: []
-  # With gateway.create=false: where the existing gateway pods run and their
-  # selector, for gateway-level OPA and the admitting network policy.
-  byo:
-    namespace: ""
-    selector:
-      app: istio-ingressgateway
-
-# Values for the ingressGateway subchart (upstream istio/gateway) when
-# gateway.create is true. The SPIRE wiring is what lets DestinationRules and
-# gateway-level OPA pin the proxy by SPIFFE identity instead of an istiod cert.
-ingressGateway:
-  name: kora-gateway
-  service:
-    type: LoadBalancer
-  labels:
-    app: kora-gateway
-    istio: kora-gateway
-    # Matches the system-component registration for spiffe://<td>/system/ingress-gateway.
-    spiffe.io/component: ingress-gateway
-  env:
-    PILOT_CERT_PROVIDER: spire
-    SPIFFE_ENDPOINT_SOCKET: unix:///run/secrets/workload-spiffe-uds/socket
-  volumes:
-    - name: workload-socket
-      csi:
-        driver: csi.spiffe.io
-        readOnly: true
-  volumeMounts:
-    - name: workload-socket
-      mountPath: /run/secrets/workload-spiffe-uds
-      readOnly: true
-  autoscaling:
-    enabled: false
-  podAnnotations:
-    inject.istio.io/templates: gateway
-    sidecar.istio.io/inject: "true"
-  securityContext:
-    runAsNonRoot: true
-    seccompProfile:
-      type: RuntimeDefault
-  containerSecurityContext:
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop: [ALL]
-    readOnlyRootFilesystem: true
 
 operator:
   image:
@@ -294,9 +227,6 @@ operator:
     # the sandbox's own container gets, and these sit on top of it. The operator
     # sets the identity-proxy and OPA sidecars' GOMEMLIMIT to 90% of these memory values.
     sandboxSidecars:
-      istioProxy:
-        cpu: 200m
-        memory: 128Mi
       identityProxy:
         cpu: 200m
         memory: 64Mi
@@ -309,9 +239,6 @@ operator:
     warn: restricted
     audit: restricted
   preflight:
-    # Preflight fails on an istiod outside this list. Edit it by hand with the
-    # Istio pin. The release copies it into compatibility.yaml.
-    supportedIstioMinors: ["1.31", "1.30"]
     intervalSeconds: 300
 
 # Identity-proxy sidecar the operator injects into tenant agent and sandbox pods.
@@ -425,9 +352,7 @@ inferenceGateway:
   # Run two or more replicas in production. With one, a rollout leaves no pod
   # to serve new requests while the old pod drains.
   replicas: 1
-  # -- Seconds the gateway keeps serving in-flight streams after SIGTERM. The
-  # pod's terminationGracePeriodSeconds and the Istio sidecar's
-  # terminationDrainDuration are derived from it.
+  # -- Seconds to drain in-flight streams. The pod receives another 30 seconds to exit.
   shutdownTimeoutSecs: 120
   # -- Most seconds a POST /v1/systemone caller may give each upstream attempt
   # with the X-Kora-Decision-Timeout header. Callers that do not set it get 15,
@@ -632,14 +557,6 @@ frontend:
     nextPublicAppUrl: ""
   # Holds BFF_SESSION_SECRET.
   existingSecret: kora-frontend-secrets
-  # Kubernetes Ingress straight to the frontend Service, for an edge that is
-  # not the Istio gateway.
-  ingress:
-    enabled: false
-    className: ""
-    annotations: {}
-    hosts: []
-    tls: []
 
 agents:
   image:
@@ -778,11 +695,6 @@ agents:
     resources:
       cpu: 225m
       memory: 896Mi
-  # AuthorizationPolicy restricting the session-manager port to the kora-agents
-  # principal. kora-agents creates one for each agent's pods and one for each
-  # tenant pool.
-  authorizationPolicy:
-    enabled: true
   # -- Landlock confinement of agent runs: `enforce` or `bestEffort`. With
   # `enforce`, an agent pod on a node whose kernel lacks Landlock ABI v2 fails
   # readiness and its session-manager log names this setting. `bestEffort` runs
@@ -824,7 +736,7 @@ agents:
   # field both set. See docs/adr/2026-09-16-first-class-workload-placement.md.
   #
   # Identity labels (spiffe.io/agent, runkora.io/tenant, runkora.io/agent-type,
-  # runkora.io/role and the rest), the mesh annotations, security context and
+  # runkora.io/role and the rest), the capture annotations, security context and
   # service account name stay platform-owned: podLabels or podAnnotations that
   # collide with them fail kora-agents at startup.
   workloads:
@@ -893,7 +805,7 @@ agents:
   sandboxImages:
     # -- Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage
     # sets its own with spec.warm. Each warm image runs one DaemonSet per tenant.
-    # Its pods also pull the istio-proxy, identity-proxy and opa sidecar images.
+    # Its pods also pull the Envoy, identity-proxy and OPA sidecar images.
     warmBase: false
     # Sandbox images kora ships and registers in every tenant namespace as
     # kora-go, kora-python and kora-node (docs/adr/2026-10-07-bundled-sandbox-images.md).
@@ -1141,32 +1053,6 @@ triggers:
   # module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow
   # the Go config structs; an unknown key fails startup.
   configOverrides: {}
-  authorizationPolicy:
-    enabled: true
-    systemPrincipals:
-      - frontend
-      - kora-mcp
-      - ingress-gateway
-    # Mesh identities without a kora registration. kora's own gateway is
-    # registered as a system component; an existing gateway goes here as
-    # ns/<namespace>/sa/<serviceaccount>.
-    meshPrincipals: []
-    # -- Mesh identities (ns/<namespace>/sa/<serviceaccount>) allowed to reach
-    # ONLY the metrics port (global.metrics.port). Separate from
-    # meshPrincipals: a scraper needs no triggers-management authority, so it
-    # is scoped by port rather than added to the broad caller list above.
-    # Empty by default: nothing is allowed through until an operator names
-    # their scraper's identity. See
-    # docs/adr/2026-10-06-prometheus-metrics-endpoints.md, Decision.
-    metricsScraperPrincipals: []
-    # Same exception as metricsScraperPrincipals, scoped to the metrics port
-    # only, for a scraper with no SPIFFE identity (not sidecar-injected into
-    # the mesh) — principals can't match a caller with no mTLS identity to
-    # present. CIDR blocks (e.g. the scraper namespace's pod range), matched
-    # against the connection's actual source IP regardless of mTLS. Empty by
-    # default: nothing is allowed through until an operator names their
-    # scraper's address range. See docs/adr/2026-10-06-prometheus-metrics-endpoints.md.
-    metricsScraperIPBlocks: []
 
 koraEvents:
   image:
@@ -1214,11 +1100,6 @@ egressGateway:
   # Kubernetes API server conventionally listens on 6443, so a kubernetes
   # Connection needs that port here before the gateway can reach it.
   upstreamPorts: []
-  # The Envoy filter that tunnels every sandbox connection into the egress
-  # gateway. Independent of networkPolicy.enabled: on a CNI without
-  # NetworkPolicy support this is the control that still holds.
-  transparentEgress:
-    enabled: true
   image:
     registry: ""
     repository: kora-egress-gateway
@@ -1261,7 +1142,7 @@ egressGateway:
   configOverrides: {}
 
 # Gateway-level OPA (ADR 2026-04-27): ext_authz for every request entering
-# through the Istio gateway.
+# through the gateway.
 opaGateway:
   image:
     registry: docker.io
@@ -1293,19 +1174,15 @@ opaGateway:
   podAnnotations: {}
   podLabels: {}
 
-standalone:
-  # -- Require networkPolicy.enabled=true, gateway.create=false and frontend.ingress.enabled=false.
-  # Keep the egress gateway ports at 8085 and 8086 and the triggers.authorizationPolicy values as shipped.
-  # For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`. The operator serves metrics on port 9465.
-  # In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem).
-  enabled: false
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-  topologySpreadConstraints: []
-  priorityClassName: ""
-  identity:
-    # -- Issuer replicas. Two or more enable a disruption budget.
+workloadIdentity:
+  # -- Workload certificate issuer.
+  provider: kora
+  image:
+    repository: kora-workload-identity
+    tag: ""
+    digest: ""
+  kora:
+    # -- Issuer replicas. The issuer reads Secret kora-workload-issuer and ConfigMap kora-workload-bundle in the system namespace.
     replicas: 2
     resources:
       requests:
@@ -1313,47 +1190,52 @@ standalone:
         memory: 64Mi
       limits:
         memory: 256Mi
-    image:
-      repository: kora-workload-identity
-      tag: ""
-      digest: ""
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    topologySpreadConstraints: []
+    priorityClassName: ""
+
+envoy:
   renderer:
     image:
       repository: kora-envoy-config
       tag: ""
       digest: ""
-  envoy:
-    # -- Worker threads per Envoy process.
-    concurrency: 2
-    resources:
-      requests:
-        cpu: 10m
-        memory: 48Mi
-      limits:
-        memory: 256Mi
-    image:
-      registry: docker.io
-      repository: envoyproxy/envoy
-      tag: v1.36.4
-      digest: sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566
-  capture:
-    # -- Privileged installer namespace. Provision any global.imagePullSecrets here.
-    namespace: kora-cni
-    image:
-      repository: kora-cni
-      tag: ""
-      digest: ""
-    nodeSelector: {}
-    tolerations: []
-    binDir: /opt/cni/bin
-    confDir: /etc/cni/net.d
-    # -- Existing CNI provider list to chain.
-    conflist: 05-cilium.conflist
-    ciliumNamespace: kube-system
-    dnsIP: ""
-    resources:
-      requests:
-        cpu: 20m
-        memory: 32Mi
-      limits:
-        memory: 128Mi
+  # -- Worker threads per Envoy process.
+  concurrency: 2
+  resources:
+    requests:
+      cpu: 10m
+      memory: 48Mi
+    limits:
+      memory: 256Mi
+  image:
+    registry: docker.io
+    repository: envoyproxy/envoy
+    tag: v1.36.4
+    digest: sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566
+
+cni:
+  # -- Privileged installer namespace. Provision any global.imagePullSecrets here.
+  namespace: kora-cni
+  # -- Set to false when the privileged namespace already exists.
+  createNamespace: true
+  image:
+    repository: kora-cni
+    tag: ""
+    digest: ""
+  nodeSelector: {}
+  tolerations: []
+  binDir: /opt/cni/bin
+  confDir: /etc/cni/net.d
+  # -- Existing CNI provider list to chain.
+  conflist: 05-cilium.conflist
+  ciliumNamespace: kube-system
+  dnsIP: ""
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 128Mi

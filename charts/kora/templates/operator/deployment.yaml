@@ -19,20 +19,7 @@ spec:
         spiffe.io/component: operator
         {{- include "kora.podLabels" (dict "root" $ "name" "operator") | nindent 8 }}
       annotations:
-        # The operator joins the mesh to call the services it projects declared
-        # resources into, with its SPIFFE identity /system/operator.
-        {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
-        {{- if not .Values.standalone.enabled }}
-        # The API server calls the webhook (9443), the kubelet probes 8081
-        # and Prometheus scrapes 8080. None presents a mesh certificate.
-        traffic.sidecar.istio.io/excludeInboundPorts: "9443,8081,8080"
-        # Only the calls to kora services go through the mesh. The kube-apiserver
-        # and the image registries the operator reads stay direct. The mesh's
-        # outbound policy may not list them.
-        traffic.sidecar.istio.io/excludeOutboundPorts: {{ $ports := list "443" "6443" }}{{ range .Values.agents.sandboxImages.registryPorts }}{{ $ports = append $ports (toString .) }}{{ end }}{{ $ports | uniq | join "," | quote }}
-        # Keep Prometheus on controller-runtime's own listener.
-        prometheus.istio.io/merge-metrics: "false"
-        {{- end }}
+        runkora.io/capture: service
         checksum/config: {{ include (print $.Template.BasePath "/operator/config.yaml") . | sha256sum }}
         # Controller-runtime exports operator metrics independently of global.metrics.exporter.
         prometheus.io/scrape: "true"
@@ -45,7 +32,7 @@ spec:
       {{- include "kora.scheduling" (dict "root" $ "name" "operator") | nindent 6 }}
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 8 }}
-      {{- include "kora.standalone.initSpec" . }}
+      {{- include "kora.sidecars.initSpec" . | nindent 6 }}
       containers:
         - name: operator
           image: {{ include "kora.image" (dict "root" $ "name" "operator") | quote }}
@@ -88,12 +75,9 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- include "kora.configVolumeMount" . | nindent 12 }}
-            # Preflight fetches its own SVID as proof SPIRE issues identities.
-            # The Envoy sidecar reads its certificate from the same socket.
-            {{- include "kora.spireVolumeMount" . | nindent 12 }}
       volumes:
         - name: tmp
           emptyDir: {}
         {{- include "kora.configVolume" (dict "root" $ "name" "operator" "configMap" "kora-operator-config" "modules" (include "kora.operator.configModules" . | fromYaml)) | nindent 8 }}
-        {{- include "kora.spireVolumes" . | nindent 8 }}
+        {{- include "kora.sidecarVolumes" . | nindent 8 }}
       terminationGracePeriodSeconds: 60

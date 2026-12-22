@@ -1,4 +1,4 @@
-// Command envoy-config renders the standalone proxy bootstrap in an init container.
+// Command envoy-config renders the proxy bootstrap in an init container.
 package main
 
 import (

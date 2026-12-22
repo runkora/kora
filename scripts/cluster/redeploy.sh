@@ -103,6 +103,32 @@ workload=sidecar
 restart=true
 EOF
       ;;
+    workload-identity|envoy-config)
+      local values_key=workloadIdentity
+      if [ "$1" = envoy-config ]; then values_key=envoy.renderer; fi
+      cat <<EOF
+dockerfile=backend/Dockerfile
+context=backend
+build_arg=SERVICE=$1
+image=kora-$1
+values_key=$values_key
+namespace=kora-system
+workload=release
+restart=true
+EOF
+      ;;
+    cni)
+      cat <<'EOF'
+dockerfile=Dockerfile.cni
+context=.
+build_arg=
+image=kora-cni
+values_key=cni
+namespace=kora-cni
+workload=release
+restart=true
+EOF
+      ;;
     inference-gateway)
       cat <<'EOF'
 dockerfile=backend/Dockerfile
@@ -270,10 +296,9 @@ dockerfile=backend/Dockerfile
 context=backend
 build_arg=SERVICE=example
 image=kora-example
-namespace=kora-tenant-{tenant}
-workload=deployment/kora-example
-restart=true
-tenant_default=example
+namespace=
+workload=on-demand
+restart=false
 EOF
       ;;
     session-manager)
@@ -325,6 +350,9 @@ list_services() {
   cat <<'EOF'
 identity            (deployment, kora-system, +mkcert CA layer)
 identity-proxy      (sidecar; restart by deleting injected pods)
+workload-identity   (issuer and workload helper)
+envoy-config        (Envoy bootstrap renderer)
+cni                 (CNI installer and pod capture check)
 inference-gateway   (deployment, kora-system)
 policy-service      (deployment, kora-system)
 egress-gateway      (deployment, kora-system)
@@ -338,7 +366,7 @@ kora-events         (deployment, kora-system)
 skills-service      (deployment, kora-system)
 migrate             (hook Job; re-applies the kora release so the schema migration runs)
 operator            (deployment, kora-system)
-example             (deployment, kora-tenant-<TENANT>)
+example             (build-only)
 session-manager     (pool and agent pods, kora-tenant-<TENANT>)
 sandbox-mount       (node agent DaemonSet; re-applies the kora release)
 sandbox-base        (build-only; picked up by next sandbox)
@@ -368,9 +396,7 @@ pin_workload() {
   fi
 
   # Match the container running *this* image rather than taking the first one.
-  # Deployment specs are single-container today (istio/identity-proxy sidecars
-  # are injected at admission, so they never appear here), but the publisher's
-  # container is named for its image, not its workload; never match on $name.
+  # The publisher uses the tool gateway image under a different workload name.
   container_name=$(printf '%s\n' "$containers" | grep -E "/${IMAGE}[@:]" | awk '{print $1; exit}' || true)
   if [ -z "$container_name" ]; then
     container_name=$(printf '%s\n' "$containers" | awk 'NF {print $1; exit}')

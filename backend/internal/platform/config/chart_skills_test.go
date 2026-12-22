@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -123,42 +122,6 @@ func TestChartSkillsServiceLimits(t *testing.T) {
 	}
 }
 
-// Under REGISTRY_ONLY the chart registers api.github.com for skills-service.
-func TestChartGitHubServiceEntry(t *testing.T) {
-	out := renderChart(t, "istio:\n  outboundTrafficPolicy: REGISTRY_ONLY\n", "--show-only", "templates/platform/serviceentries.yaml")
-	var found bool
-	for doc := range strings.SplitSeq(out, "\n---\n") {
-		var entry struct {
-			Metadata struct {
-				Name string `json:"name"`
-			} `json:"metadata"`
-			Spec struct {
-				ExportTo []string `json:"exportTo"`
-				Hosts    []string `json:"hosts"`
-				Location string   `json:"location"`
-				Ports    []struct {
-					Number   int    `json:"number"`
-					Protocol string `json:"protocol"`
-				} `json:"ports"`
-			} `json:"spec"`
-		}
-		if err := yaml.Unmarshal([]byte(doc), &entry); err != nil || entry.Metadata.Name != "kora-github-api" {
-			continue
-		}
-		found = true
-		if len(entry.Spec.Hosts) != 1 || entry.Spec.Hosts[0] != "api.github.com" || entry.Spec.Location != "MESH_EXTERNAL" ||
-			len(entry.Spec.Ports) != 1 || entry.Spec.Ports[0].Number != 443 || entry.Spec.Ports[0].Protocol != "TLS" {
-			t.Errorf("ServiceEntry = %+v, want api.github.com:443 TLS, mesh external", entry.Spec)
-		}
-		if len(entry.Spec.ExportTo) != 1 || entry.Spec.ExportTo[0] != "." {
-			t.Errorf("exportTo = %v, want only the system namespace", entry.Spec.ExportTo)
-		}
-	}
-	if !found {
-		t.Errorf("no kora-github-api ServiceEntry under REGISTRY_ONLY:\n%s", out)
-	}
-}
-
 // With the prometheus exporter, skills-service exposes its metrics port on the
 // pod and the Service, and the ServiceMonitor list scrapes it.
 func TestChartSkillsServiceMetrics(t *testing.T) {
@@ -191,46 +154,6 @@ func TestChartSkillsServiceMetrics(t *testing.T) {
 		"--show-only", "templates/platform/servicemonitors.yaml", "--api-versions", "monitoring.coreos.com/v1")
 	if !strings.Contains(monitors, "name: kora-skills-service") || !strings.Contains(monitors, "app.kubernetes.io/name: kora-skills-service") {
 		t.Errorf("no skills-service ServiceMonitor:\n%s", monitors)
-	}
-}
-
-// The API VirtualService sends /v1/marketplaces and paths below it to
-// skills-service, and nothing that only starts with the same letters.
-func TestChartSkillsServiceRoute(t *testing.T) {
-	out := renderChart(t, "{}\n", "--show-only", "templates/api/virtualservice.yaml")
-	var matches []string
-	for doc := range strings.SplitSeq(out, "\n---\n") {
-		var vs struct {
-			Spec struct {
-				HTTP []struct {
-					Match []struct {
-						URI map[string]string `json:"uri"`
-					} `json:"match"`
-					Route []struct {
-						Destination struct {
-							Host string `json:"host"`
-						} `json:"destination"`
-					} `json:"route"`
-				} `json:"http"`
-			} `json:"spec"`
-		}
-		if yaml.Unmarshal([]byte(doc), &vs) != nil {
-			continue
-		}
-		for _, h := range vs.Spec.HTTP {
-			if len(h.Route) == 1 && strings.HasPrefix(h.Route[0].Destination.Host, "kora-skills-service.") {
-				for _, m := range h.Match {
-					for kind, v := range m.URI {
-						matches = append(matches, kind+" "+v)
-					}
-				}
-			}
-		}
-	}
-	slices.Sort(matches)
-	want := []string{"exact /v1/bundles", "exact /v1/marketplaces", "prefix /v1/bundles/", "prefix /v1/marketplaces/"}
-	if !slices.Equal(matches, want) {
-		t.Errorf("skills-service matches = %v, want %v", matches, want)
 	}
 }
 

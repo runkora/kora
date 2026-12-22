@@ -39,9 +39,7 @@ func (x *XFCCPrincipalExtractor) Extract(r *http.Request) (*Principal, error) {
 }
 
 // ParseXFCCSpiffeURI extracts the URI=spiffe://… value from an XFCC header.
-// Only the last element is read. Istio's inbound sidecar appends the verified
-// peer to any XFCC the client sent (APPEND_FORWARD), so earlier elements are
-// caller-supplied and untrusted.
+// Only the final peer in the forwarded certificate header is authoritative.
 func ParseXFCCSpiffeURI(xfcc string) (string, error) {
 	elems := splitOutsideQuotes(xfcc, ',')
 	last := elems[len(elems)-1]

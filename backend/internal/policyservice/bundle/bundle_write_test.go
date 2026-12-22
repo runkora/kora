@@ -50,6 +50,7 @@ func TestWriteBundle_IfNoneMatch(t *testing.T) {
 // The gateway handler answers 304 to the current revision and 200 to an older one.
 func TestServeGatewayHTTPNotModified(t *testing.T) {
 	s := newAuthServer(t, authRegistry)
+	s.compiler.cfg.TrustDomain = "example.test"
 	cached, err := s.compiler.CompileGateway([]string{"a"}, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +59,7 @@ func TestServeGatewayHTTPNotModified(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/policy/bundles/gateway", nil)
 		r.Header.Set("If-None-Match", ifNoneMatch)
 		w := httptest.NewRecorder()
+		r.Header.Set("X-Forwarded-Client-Cert", "URI=spiffe://example.test/system/opa-gateway")
 		s.ServeGatewayHTTP(w, r)
 		if w.Code != want {
 			t.Errorf("If-None-Match %s: status = %d, want %d", ifNoneMatch, w.Code, want)

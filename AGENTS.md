@@ -10,7 +10,7 @@ The platform answers three questions for every agent that goes into production, 
 - **What can it access?** Every action is checked against policy _before_ it executes. Admins define what each agent can do down to the individual tool; everything outside that list is rejected and logged. Enforcement happens at the edge inside each pod. The agent is never trusted to behave.
 - **How does it connect?** Agents never handle credentials. The platform intercepts outbound calls and injects credentials just-in-time, deferring to the upstream system as the authority on what a user can access. A Claude Code or Codex instance drops in without modifying its auth handling.
 
-Underneath, kora is established platform engineering applied to a new domain: SPIFFE workload attestation, OPA policy-as-code, Istio/Envoy at the edge, all Kubernetes-native and standards-based. Every agent action traces back to the human who initiated it and the policy that authorised it.
+Underneath, kora is established platform engineering applied to a new domain: SPIFFE workload attestation, OPA policy-as-code, Envoy at the edge, all Kubernetes-native and standards-based. Every agent action traces back to the human who initiated it and the policy that authorised it.
 
 **These three questions guide architectural decisions.** When you propose a change, be explicit about which one it touches and how it preserves the others.
 
@@ -34,7 +34,7 @@ Local development runs in Kubernetes. There is one environment. For the full wal
 
 ```bash
 make setup   # once per machine: generate .env, install tools, git hooks, local DNS, mkcert TLS
-make up      # backing services, k3d cluster, migrations, operator (SPIRE + Istio + kora), tenants, workloads. Idempotent.
+make up      # backing services, k3d cluster, migrations, operator and kora, tenants, workloads. Idempotent.
 make auth    # Device Authorization Grant → dev@local.runkora.io / password. Token → /tmp/kora_credentials.json
 ```
 

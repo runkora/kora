@@ -35,8 +35,6 @@ type Config struct {
 	// Bundle configures policy compilation and downloads. Rego reads the
 	// compiled cluster settings under data.config.*.
 	Bundle struct {
-		// Standalone requires the OPA gateway identity from this trust domain.
-		Standalone  bool   `yaml:"standalone"`
 		TrustDomain string `yaml:"trustDomain"`
 		// JWKSURL is the URL of the identity service JWKS endpoint.
 		JWKSURL string `yaml:"jwksURL"`
@@ -92,8 +90,8 @@ func (c *Config) FailClosedAfter() time.Duration {
 func (c *Config) Validate() error {
 	b := c.Bundle
 	switch {
-	case b.Standalone && b.TrustDomain == "":
-		return fmt.Errorf("bundle.trustDomain is required in standalone mode")
+	case b.TrustDomain == "":
+		return fmt.Errorf("bundle.trustDomain is required")
 	case b.RebuildIntervalSecs < 1:
 		return fmt.Errorf("bundle.rebuildIntervalSecs must be at least 1, got %d", b.RebuildIntervalSecs)
 	case b.RebuildTimeoutSecs < 1:

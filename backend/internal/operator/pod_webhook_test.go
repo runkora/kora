@@ -16,7 +16,7 @@ import (
 
 func testMutator() *PodMutator {
 	return &PodMutator{Config: InjectionConfig{
-		SystemNamespace:         "kora-system",
+		PodInjection:            &PodInjection{},
 		ImagePullSecrets:        []string{"regcred"},
 		OTLPEndpoint:            "http://otel-collector.observability.svc:4317",
 		OTLPProtocol:            "grpc",
@@ -34,12 +34,8 @@ func sandboxLikePod() *corev1.Pod {
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "sandbox-1", Namespace: "kora-tenant-example",
 			Labels: map[string]string{"runkora.io/role": "sandbox"},
-			Annotations: map[string]string{
-				"proxy.istio.io/config":                        `{"holdApplicationUntilProxyStarts": true}`,
-				"traffic.sidecar.istio.io/excludeInboundPorts": "50051",
-			},
 		},
-		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "sandbox-exec", Image: "x"}}},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "sandbox-exec", Image: "x", SecurityContext: restrictedContainerSecurityContext(3333)}}},
 	}
 }
 
@@ -106,48 +102,16 @@ func TestMutate_AttachesEnforcement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for k, want := range map[string]string{podLabelOPAPolicy: "enabled", podLabelIdentityProxy: "enabled"} {
-		if pod.Labels[k] != want {
-			t.Errorf("label %s = %q, want %q", k, pod.Labels[k], want)
-		}
-	}
 	if pod.Annotations[podAnnotationTenantID] != "example" {
 		t.Errorf("tenant-id annotation = %q", pod.Annotations[podAnnotationTenantID])
 	}
-	if pod.Annotations["traffic.sidecar.istio.io/excludeInboundPorts"] != "50051" {
-		t.Error("existing annotation was lost")
-	}
-
-	var proxyCfg map[string]any
-	if err := json.Unmarshal([]byte(pod.Annotations[podAnnotationProxyConfig]), &proxyCfg); err != nil {
-		t.Fatalf("proxy config not JSON: %v", err)
-	}
-	if proxyCfg["holdApplicationUntilProxyStarts"] != true {
-		t.Error("holdApplicationUntilProxyStarts was not preserved")
-	}
-	meta := proxyCfg["proxyMetadata"].(map[string]any)
-	if meta["PILOT_CERT_PROVIDER"] != "spire" || meta["SPIFFE_ENDPOINT_SOCKET"] != spiffeSocketPath {
-		t.Errorf("proxyMetadata = %v", meta)
-	}
-
-	var mounts map[string]map[string]any
-	if err := json.Unmarshal([]byte(pod.Annotations[podAnnotationUserVolumeMount]), &mounts); err != nil {
-		t.Fatalf("userVolumeMount not JSON: %v", err)
-	}
-	if _, shadowed := mounts[volumeSpireSocket]; shadowed || mounts[volumeIdentityProxy]["mountPath"] != identityProxyMnt {
-		t.Errorf("userVolumeMount = %v", mounts)
-	}
-
 	if len(pod.Spec.ImagePullSecrets) != 1 || pod.Spec.ImagePullSecrets[0].Name != "regcred" {
 		t.Errorf("imagePullSecrets = %v", pod.Spec.ImagePullSecrets)
 	}
-	for _, v := range []string{volumeSpireSocket, volumeIdentityProxy, volumeOPAConfig} {
+	for _, v := range []string{volumeIdentityProxy, volumeOPAConfig} {
 		if !hasVolume(pod, v) {
 			t.Errorf("volume %s missing", v)
 		}
-	}
-	if !hasContainer(pod, containerIdentityProxy) || !hasContainer(pod, containerOPA) {
-		t.Fatalf("containers = %v", containerNames(pod))
 	}
 	opa := containerByName(pod, containerOPA)
 	if !containsArg(opa.Args, "--addr=127.0.0.1:8181") {
@@ -166,12 +130,9 @@ func TestMutate_AttachesEnforcement(t *testing.T) {
 	}
 }
 
-// The enforcement sidecars are native sidecars after the pod's own init containers,
-// and a regular container of the same name is replaced.
 func TestMutate_InjectsNativeSidecars(t *testing.T) {
 	pod := sandboxLikePod()
-	pod.Spec.Containers = append(pod.Spec.Containers, corev1.Container{Name: containerOPA, Image: "stale"})
-	pod.Spec.InitContainers = []corev1.Container{{Name: "setup", Image: "x"}}
+	pod.Spec.InitContainers = []corev1.Container{{Name: "setup", Image: "x", SecurityContext: restrictedContainerSecurityContext(3333)}}
 	if err := testMutator().mutate(pod, "example", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -187,88 +148,18 @@ func TestMutate_InjectsNativeSidecars(t *testing.T) {
 			t.Errorf("%s is not a native sidecar", c.Name)
 		}
 	}
-	if !slices.Equal(names, []string{"setup", containerIdentityProxy, containerOPA}) {
-		t.Errorf("init containers = %v, want setup then the sidecars", names)
+	if !slices.Equal(names, []string{containerIdentityProxy, containerOPA, "setup"}) {
+		t.Errorf("init containers = %v, want sidecars then setup", names)
 	}
 }
 
-// TestMutate_RejectsPreDeclaredIstioContainers: a pod that ships its own
-// istio-proxy is standing in for the sidecar; with failurePolicy Fail the
-// error becomes a denial.
-func TestMutate_RejectsPreDeclaredIstioContainers(t *testing.T) {
-	for _, name := range []string{"istio-proxy", "istio-validation", "istio-init"} {
+func TestMutate_RejectsReservedContainers(t *testing.T) {
+	for _, name := range []string{"istio-proxy", "istio-validation", "istio-init", containerOPA, containerIdentityProxy} {
 		pod := sandboxLikePod()
 		pod.Spec.Containers = append(pod.Spec.Containers, corev1.Container{Name: name, Image: "busybox"})
 		if err := testMutator().mutate(pod, "example", ""); err == nil {
 			t.Errorf("pod declaring %q was mutated instead of rejected", name)
 		}
-	}
-}
-
-func TestMutate_Idempotent(t *testing.T) {
-	m := testMutator()
-	pod := sandboxLikePod()
-	if err := m.mutate(pod, "example", ""); err != nil {
-		t.Fatal(err)
-	}
-	once := pod.DeepCopy()
-	if err := m.mutate(pod, "example", ""); err != nil {
-		t.Fatal(err)
-	}
-	if len(pod.Spec.Containers) != len(once.Spec.Containers) || len(pod.Spec.InitContainers) != len(once.Spec.InitContainers) || len(pod.Spec.Volumes) != len(once.Spec.Volumes) || len(pod.Spec.ImagePullSecrets) != 1 {
-		t.Errorf("second mutation changed the pod: containers %d->%d init containers %d->%d volumes %d->%d", len(once.Spec.Containers), len(pod.Spec.Containers), len(once.Spec.InitContainers), len(pod.Spec.InitContainers), len(once.Spec.Volumes), len(pod.Spec.Volumes))
-	}
-	if pod.Annotations[podAnnotationUserVolumeMount] != once.Annotations[podAnnotationUserVolumeMount] {
-		t.Error("userVolumeMount changed on reinvocation")
-	}
-}
-
-func TestMergeUserVolumeMounts_PreservesExisting(t *testing.T) {
-	out, err := mergeUserVolumeMounts(`{"custom":{"mountPath":"/x"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m map[string]any
-	_ = json.Unmarshal([]byte(out), &m)
-	if _, ok := m["custom"]; !ok {
-		t.Error("existing mount dropped")
-	}
-	if _, ok := m[volumeIdentityProxy]; !ok {
-		t.Error("identity-proxy mount missing")
-	}
-}
-
-// Peer-metadata headers stay in the mesh whatever the pod asked for, and other
-// proxyHeaders settings survive the merge.
-func TestMergeProxyConfig_PeerMetadataInMeshOnly(t *testing.T) {
-	cases := []struct {
-		name     string
-		existing string
-		keep     string
-	}{
-		{name: "no annotation"},
-		{name: "existing proxy headers kept", existing: `{"proxyHeaders":{"server":{"disabled":true}}}`, keep: "server"},
-		{name: "pod opting into headers is overridden", existing: `{"proxyHeaders":{"metadataExchangeHeaders":{"mode":"ALWAYS"}}}`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			out, err := mergeProxyConfig(tc.existing)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var cfg struct {
-				ProxyHeaders map[string]json.RawMessage `json:"proxyHeaders"`
-			}
-			if err := json.Unmarshal([]byte(out), &cfg); err != nil {
-				t.Fatal(err)
-			}
-			if got := string(cfg.ProxyHeaders["metadataExchangeHeaders"]); got != `{"mode":"IN_MESH"}` {
-				t.Errorf("metadataExchangeHeaders = %s", got)
-			}
-			if _, ok := cfg.ProxyHeaders[tc.keep]; tc.keep != "" && !ok {
-				t.Errorf("proxyHeaders.%s dropped: %s", tc.keep, out)
-			}
-		})
 	}
 }
 
@@ -291,14 +182,6 @@ func containerByName(pod *corev1.Pod, name string) *corev1.Container {
 	return nil
 }
 
-func containerNames(pod *corev1.Pod) []string {
-	var out []string
-	for _, c := range append(pod.Spec.InitContainers, pod.Spec.Containers...) {
-		out = append(out, c.Name)
-	}
-	return out
-}
-
 func containsArg(args []string, want string) bool {
 	return slices.Contains(args, want)
 }
@@ -311,7 +194,6 @@ func TestMutate_PinsSandboxSidecars(t *testing.T) {
 		Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m")},
 	}
 	m.Config.SandboxSidecars = SandboxSidecars{
-		IstioProxy:    corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("128Mi")},
 		IdentityProxy: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("64Mi")},
 		OPA:           corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m"), corev1.ResourceMemory: resource.MustParse("128Mi")},
 	}
@@ -335,15 +217,6 @@ func TestMutate_PinsSandboxSidecars(t *testing.T) {
 			t.Errorf("%s resources = %+v, want requests equal to limits at %s CPU", name, r, cpu)
 		}
 	}
-	for key, want := range map[string]string{
-		podAnnotationProxyCPU: "200m", podAnnotationProxyCPULimit: "200m",
-		podAnnotationProxyMemory: "128Mi", podAnnotationProxyMemoryLimit: "128Mi",
-	} {
-		if got := sandbox.Annotations[key]; got != want {
-			t.Errorf("annotation %s = %q, want %q", key, got, want)
-		}
-	}
-
 	agent := sandboxLikePod()
 	agent.Labels = map[string]string{}
 	if err := m.mutate(agent, "example", ""); err != nil {
@@ -351,9 +224,6 @@ func TestMutate_PinsSandboxSidecars(t *testing.T) {
 	}
 	if r := containerOf(agent, containerIdentityProxy).Resources; r.Requests.Cpu().String() != "50m" {
 		t.Errorf("agent identity-proxy requests = %+v, want the usual 50m", r.Requests)
-	}
-	if _, ok := agent.Annotations[podAnnotationProxyCPU]; ok {
-		t.Errorf("agent pod carries %s, want no istio-proxy pin", podAnnotationProxyCPU)
 	}
 }
 

@@ -16,11 +16,9 @@ jobs:
       - uses: ./.github/actions/k8s-toolchain
         with:
           helm: true
-      - run: .github/scripts/build-chart-deps.sh
       - run: make chart-lint
       - run: make chart-docs-check
       - run: make generate-check
-      # The chart render tests skip in the backend Test job, which builds no chart dependencies.
       - name: Chart render tests
         working-directory: backend
         run: go test ./internal/platform/config/ -run '^TestChart'
@@ -39,7 +37,6 @@ jobs:
           helm: true
           yq: true
           kubeconform: true
-      - run: .github/scripts/build-chart-deps.sh
       - name: Render and validate manifests
         env:
           K8S_VERSION: ${{ matrix.k8s }}
@@ -53,20 +50,12 @@ jobs:
             echo '---'
             # The same release with a theme set.
             helm template kora charts/kora -n kora-system -f charts/kora/ci/default-values.yaml -f charts/kora/ci/theme-values.yaml --kube-version "${K8S_VERSION}"
-            echo '---'
-            helm template kora charts/kora -n kora-system -f charts/kora/ci/default-values.yaml -f charts/kora/ci/standalone-values.yaml --kube-version "${K8S_VERSION}"
           } > rendered.yaml
           # Schema coverage:
           #   - kora CRs: extracted from charts/kora-crds into crd-schemas/.
-          #   - Istio CRs (Gateway, VirtualService, DestinationRule, EnvoyFilter,
-          #     AuthorizationPolicy): pulled from the datreeio CRDs-catalog.
           #   - CustomResourceDefinition: pulled from yannh/kubernetes-json-schema's
           #     non-standalone dir (the standalone-strict dir omits it).
-          #   - SPIRE CRs (ClusterSPIFFEID, ClusterFederatedTrustDomain,
-          #     ClusterStaticEntry): skipped — no public JSON schema source
-          #     publishes them.
           kubeconform -summary -strict \
-            -skip ClusterSPIFFEID,ClusterFederatedTrustDomain,ClusterStaticEntry \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
             -schema-location 'https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/{{.NormalizedKubernetesVersion}}/{{.ResourceKind}}.json' \

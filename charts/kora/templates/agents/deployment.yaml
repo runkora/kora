@@ -19,11 +19,7 @@ spec:
         spiffe.io/component: kora-agents
         {{- include "kora.podLabels" (dict "root" $ "name" "agents") | nindent 8 }}
       annotations:
-        {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
-        # Postgres is external to the mesh; bypass Envoy interception.
-        {{- if not .Values.standalone.enabled }}
-        traffic.sidecar.istio.io/excludeOutboundPorts: "5432"
-        {{- end }}
+        runkora.io/capture: service
         # Roll the pod when the manifest patches ConfigMap changes
         # (docs/adr/2026-09-15-manifest-patches-configmap.md).
         checksum/patches: {{ include (print $.Template.BasePath "/agents/patches-configmap.yaml") . | sha256sum }}
@@ -42,7 +38,7 @@ spec:
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 8 }}
       volumes:
-        {{- include "kora.spireVolumes" . | nindent 8 }}
+        {{- include "kora.sidecarVolumes" . | nindent 8 }}
         {{- include "kora.configVolume" (dict "root" $ "name" "agents" "configMap" "kora-agents-config" "modules" (include "kora.agents.configModules" . | fromYaml)) | nindent 8 }}
         # Connection registry aggregated by the operator; optional so the pod starts
         # before any Connection exists.
@@ -75,7 +71,7 @@ spec:
             optional: true
         {{- include "kora.redisCAVolume" . | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "agents") | nindent 8 }}
-      {{- include "kora.standalone.initSpec" . }}
+      {{- include "kora.sidecars.initSpec" . | nindent 6 }}
       containers:
         - name: kora-agents
           image: {{ include "kora.image" (dict "root" $ "name" "agents") | quote }}
@@ -114,7 +110,6 @@ spec:
           resources:
             {{- toYaml .Values.agents.resources | nindent 12 }}
           volumeMounts:
-            {{- include "kora.spireVolumeMount" . | nindent 12 }}
             {{- include "kora.configVolumeMount" . | nindent 12 }}
             {{- include "kora.redisCAVolumeMount" . | nindent 12 }}
             - name: tenant-connections

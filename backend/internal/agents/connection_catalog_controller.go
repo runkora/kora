@@ -14,12 +14,7 @@ import (
 // ConnectionCatalogController serves the read-only connection catalog for the
 // caller's tenant on kora-agents.
 //
-// The catalog was previously served by the egress-gateway, but that service is
-// a CONNECT/egress broker carrying special istio config the frontend cannot
-// reach over plain HTTP through the mesh. kora-agents is a normal HTTP service
-// the frontend already reaches (it serves agent-types), so the read-only catalog
-// lives here. The egress-gateway reads the same kora-tenant-connections
-// ConfigMap for brokering; this controller reads it only to render the picker.
+// The egress gateway reads the same tenant registry for credential brokering.
 //
 // The route requires platform:connections:read, the scope the egress-gateway's
 // catalog required. The list is tenant-scoped from the token, so a caller can

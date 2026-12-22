@@ -29,6 +29,18 @@ config:
     tls:
       enabled: false
 
+cni:
+  binDir: /var/lib/rancher/k3s/data/cni
+  confDir: /var/lib/rancher/k3s/agent/etc/cni/net.d
+  conflist: 10-flannel.conflist
+
+workloadIdentity:
+  kora:
+    replicas: 1
+
+gateway:
+  replicas: 1
+
 identity:
   config:
     accessTokenTtlMinutes: 240

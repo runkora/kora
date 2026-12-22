@@ -18,7 +18,7 @@ spec:
         spiffe.io/component: kora-mcp
         {{- include "kora.podLabels" (dict "root" $ "name" "koraMcp") | nindent 8 }}
       annotations:
-        {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
+        runkora.io/capture: service
         checksum/config: {{ include (print $.Template.BasePath "/kora-mcp/config.yaml") . | sha256sum }}
         {{- include "kora.podAnnotations" (dict "root" $ "name" "koraMcp") | nindent 8 }}
     spec:
@@ -28,10 +28,10 @@ spec:
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 8 }}
       volumes:
-        {{- include "kora.spireVolumes" . | nindent 8 }}
+        {{- include "kora.sidecarVolumes" . | nindent 8 }}
         {{- include "kora.configVolume" (dict "root" $ "name" "koraMcp" "configMap" "kora-mcp-config" "modules" (include "kora.koraMcp.configModules" . | fromYaml)) | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "koraMcp") | nindent 8 }}
-      {{- include "kora.standalone.initSpec" . }}
+      {{- include "kora.sidecars.initSpec" . | nindent 6 }}
       containers:
         - name: kora-mcp
           image: {{ include "kora.image" (dict "root" $ "name" "koraMcp") | quote }}
@@ -41,10 +41,6 @@ spec:
           env:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "koraMcp") | nindent 12 }}
             {{- include "kora.goMemLimitEnv" (dict "root" $ "name" "koraMcp") | nindent 12 }}
-            {{- if not .Values.standalone.enabled }}
-            - name: SPIFFE_ENDPOINT_SOCKET
-              value: "unix:///run/secrets/workload-spiffe-uds/socket"
-            {{- end }}
             {{- include "kora.extraEnv" (dict "root" $ "name" "koraMcp" "telemetry" true) | nindent 12 }}
           ports:
             - name: http
@@ -74,6 +70,5 @@ spec:
           resources:
             {{- toYaml .Values.koraMcp.resources | nindent 12 }}
           volumeMounts:
-            {{- include "kora.spireVolumeMount" . | nindent 12 }}
             {{- include "kora.configVolumeMount" . | nindent 12 }}
             {{- include "kora.extraVolumeMounts" (dict "root" $ "name" "koraMcp") | nindent 12 }}

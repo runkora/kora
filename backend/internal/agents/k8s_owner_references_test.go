@@ -22,7 +22,7 @@ import (
 
 // ownerRefFixture wires a K8sProvisioner backed by both a fake typed client
 // (agents create SA/StatefulSet/Service/PDB through it) and a fake dynamic
-// client (DestinationRule + AuthorizationPolicy + KoraTenant go through it),
+// client (KoraTenant goes through it),
 // seeded with an KoraTenant so tenantOwnerRef finds a UID to reference.
 func ownerRefFixture(t *testing.T, cfg K8sProvisionerConfig, tenantName string) (*K8sProvisioner, *fake.Clientset, *dynamicfake.FakeDynamicClient) {
 	t.Helper()
@@ -40,9 +40,7 @@ func ownerRefFixture(t *testing.T, cfg K8sProvisionerConfig, tenantName string) 
 func ownerRefDynamicClient(tenantName string) *dynamicfake.FakeDynamicClient {
 	scheme := runtime.NewScheme()
 	kinds := map[schema.GroupVersionResource]string{
-		authorizationPolicyGVR: "AuthorizationPolicyList",
-		destinationRuleGVR:     "DestinationRuleList",
-		koraTenantGVR:          "KoraTenantList",
+		koraTenantGVR: "KoraTenantList",
 	}
 	tenant := &unstructured.Unstructured{
 		Object: map[string]any{
@@ -86,13 +84,12 @@ func assertTenantOwnerRef(t *testing.T, refs []metav1.OwnerReference, tenantName
 
 func TestProvisionAgentType_SetsTenantOwnerReferenceOnEveryObject(t *testing.T) {
 	cfg := K8sProvisionerConfig{
-		SystemNamespace:            "kora-system",
-		TrustDomain:                "runkora.test",
-		AuthorizationPolicyEnabled: true,
+		SystemNamespace: "kora-system",
+		TrustDomain:     "runkora.test",
 	}
 	const tenantID = "acme"
 	const ns = "kora-tenant-acme"
-	p, typed, dc := ownerRefFixture(t, cfg, tenantID)
+	p, typed, _ := ownerRefFixture(t, cfg, tenantID)
 
 	at := AgentType{ID: "coder", Slug: "coder", TenantID: tenantID}
 	if err := p.ProvisionAgentType(context.Background(), at, ns); err != nil {
@@ -123,19 +120,6 @@ func TestProvisionAgentType_SetsTenantOwnerReferenceOnEveryObject(t *testing.T) 
 		t.Errorf("get hpa: err = %v, want not found", err)
 	}
 
-	// DestinationRule lives in kora-system; a cluster-scoped KoraTenant owner
-	// is legal for a namespaced child in any namespace.
-	dr, err := dc.Resource(destinationRuleGVR).Namespace(cfg.SystemNamespace).Get(context.Background(), agentDestinationRuleName("coder", ns), metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("get destinationrule: %v", err)
-	}
-	assertTenantOwnerRef(t, dr.GetOwnerReferences(), tenantID)
-
-	ap, err := dc.Resource(authorizationPolicyGVR).Namespace(ns).Get(context.Background(), agentAuthorizationPolicyName("coder"), metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("get authpolicy: %v", err)
-	}
-	assertTenantOwnerRef(t, ap.GetOwnerReferences(), tenantID)
 }
 
 func TestProvisionAgentType_MissingTenantCRDegradesGracefully(t *testing.T) {
@@ -250,9 +234,8 @@ func TestApplyOwnerRef_ReplacesExistingEntry(t *testing.T) {
 // on this behaviour.
 func TestProvisionAgentType_BackfillsOwnerRefOnExistingObjects(t *testing.T) {
 	cfg := K8sProvisionerConfig{
-		SystemNamespace:            "kora-system",
-		TrustDomain:                "runkora.test",
-		AuthorizationPolicyEnabled: true,
+		SystemNamespace: "kora-system",
+		TrustDomain:     "runkora.test",
 	}
 	const tenantID = "acme"
 	const ns = "kora-tenant-acme"
@@ -266,9 +249,7 @@ func TestProvisionAgentType_BackfillsOwnerRefOnExistingObjects(t *testing.T) {
 
 	scheme := runtime.NewScheme()
 	kinds := map[schema.GroupVersionResource]string{
-		authorizationPolicyGVR: "AuthorizationPolicyList",
-		destinationRuleGVR:     "DestinationRuleList",
-		koraTenantGVR:          "KoraTenantList",
+		koraTenantGVR: "KoraTenantList",
 	}
 	tenant := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "runkora.io/v1alpha1",
@@ -278,18 +259,7 @@ func TestProvisionAgentType_BackfillsOwnerRefOnExistingObjects(t *testing.T) {
 	}}
 	tenant.SetUID(types.UID("tenant-uid-" + tenantID))
 	// Pre-existing (unowned) Istio objects — mirror the pre-upgrade state.
-	dr := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "networking.istio.io/v1beta1",
-		"kind":       "DestinationRule",
-		"metadata":   map[string]any{"name": agentDestinationRuleName("coder", ns), "namespace": cfg.SystemNamespace},
-		"spec":       map[string]any{"host": agentServiceHost("coder", ns)},
-	}}
-	ap := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "security.istio.io/v1beta1",
-		"kind":       "AuthorizationPolicy",
-		"metadata":   map[string]any{"name": agentAuthorizationPolicyName("coder"), "namespace": ns},
-	}}
-	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, kinds, tenant, dr, ap)
+	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, kinds, tenant)
 
 	p := &K8sProvisioner{
 		client:        typed,
@@ -314,11 +284,6 @@ func TestProvisionAgentType_BackfillsOwnerRefOnExistingObjects(t *testing.T) {
 		t.Errorf("stale hpa: err = %v, want not found", err)
 	}
 
-	drOut, _ := dc.Resource(destinationRuleGVR).Namespace(cfg.SystemNamespace).Get(context.Background(), agentDestinationRuleName("coder", ns), metav1.GetOptions{})
-	assertTenantOwnerRef(t, drOut.GetOwnerReferences(), tenantID)
-
-	apOut, _ := dc.Resource(authorizationPolicyGVR).Namespace(ns).Get(context.Background(), agentAuthorizationPolicyName("coder"), metav1.GetOptions{})
-	assertTenantOwnerRef(t, apOut.GetOwnerReferences(), tenantID)
 }
 
 func TestMergeOwnerRefs(t *testing.T) {

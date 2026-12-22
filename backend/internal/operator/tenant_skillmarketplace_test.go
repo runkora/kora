@@ -5,6 +5,7 @@ import (
 	"io"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -21,8 +22,9 @@ func TestTenantReconciler_MarketplacesFollowTenantChanges(t *testing.T) {
 	otherTenant := marketTenant("other", true)
 	otherSrc := marketSrc("kora-tenant-other", "other", "other-org", "skills", marketplaceT0)
 	scheme := NewScheme()
+	bundle := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: workloadBundle, Namespace: systemNamespace}, Data: map[string]string{"bundle.pem": "roots"}}
 	c := fake.NewClientBuilder().WithScheme(scheme).
-		WithObjects(&tenant, &src, &otherTenant, &otherSrc, appKeySecret(t, exampleNS), appKeySecret(t, "kora-tenant-other")).
+		WithObjects(bundle, &tenant, &src, &otherTenant, &otherSrc, appKeySecret(t, exampleNS), appKeySecret(t, "kora-tenant-other")).
 		WithStatusSubresource(&KoraTenant{}, &SkillMarketplace{}).
 		Build()
 	logger := logging.NewLoggerWithOutput(io.Discard)

@@ -15,8 +15,7 @@ import (
 	"k8s.io/client-go/util/retry"
 )
 
-// poolName names each tenant's Deployment, ServiceAccount and
-// AuthorizationPolicy of unbound session-manager pods
+// poolName names the Deployment and ServiceAccount for unbound session managers.
 // (docs/adr/2026-11-22-agent-cold-tier.md). It is a reserved agent slug.
 const poolName = "session-manager-pool"
 
@@ -84,9 +83,7 @@ func (p *K8sProvisioner) buildTenantPool(tenantID, namespace string) (appsv1.Dep
 	}, nil
 }
 
-// ensureTenantPool creates the tenant's pool ServiceAccount, Deployment and
-// AuthorizationPolicy. On update it replaces the Deployment's labels and pod
-// template with the rendered ones. The scaler sizes the replicas.
+// ensureTenantPool reconciles the pool ServiceAccount and Deployment. The scaler owns replicas.
 func (p *K8sProvisioner) ensureTenantPool(ctx context.Context, tenantID, namespace string, owner metav1.OwnerReference, update bool) error {
 	dep, err := p.buildTenantPool(tenantID, namespace)
 	if err != nil {
@@ -98,9 +95,6 @@ func (p *K8sProvisioner) ensureTenantPool(ctx context.Context, tenantID, namespa
 		return fmt.Errorf("encode pool deployment: %w", err)
 	}
 	// The policy is ensured on every apply. A deleted policy would leave pool pods open to any mesh caller.
-	if err = p.ensureSessionManagerPolicy(ctx, agentAuthorizationPolicyName(poolName), namespace, map[string]any{poolLabel: "true"}, owner, update); err != nil {
-		return fmt.Errorf("ensure pool authorizationpolicy: %w", err)
-	}
 	key, sum := namespace, sha256.Sum256(rendered)
 	if last, ok := p.poolsApplied.Load(key); ok && last == sum {
 		return nil

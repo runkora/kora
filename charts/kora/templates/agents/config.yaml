@@ -58,7 +58,6 @@ cmd/kora-agents:
   metrics:
     port: {{ .Values.global.metrics.port | default 9464 }}
   kubernetes:
-    standalone: {{ .Values.standalone.enabled }}
     systemNamespace: {{ include "kora.systemNamespace" . | toJson }}
   platform:
     trustDomain: {{ include "kora.trustDomain" . | toJson }}
@@ -120,7 +119,6 @@ cmd/kora-agents:
       warmAfterSecs: {{ $scheduling.warmAfterSecs | int }}
       coldAfterSecs: {{ $scheduling.coldAfterSecs | int }}
     sessionManager:
-      authorizationPolicyEnabled: {{ and .Values.platform.spiffe.enabled .Values.agents.authorizationPolicy.enabled }}
       landlock: {{ .Values.agents.landlock | quote }}
     sandboxMount: {{ .Values.sandboxMount.enabled }}
 {{ include "kora.observabilityConfigModule" . }}

@@ -55,16 +55,12 @@ type Declared struct {
 
 // Install contains chart-supplied settings.
 type Install struct {
-	Standalone          bool     `yaml:"standalone"`
-	CaptureNamespace    string   `yaml:"captureNamespace"`
-	StandaloneInjection string   `yaml:"standaloneInjection"`
-	EnvoyImage          string   `yaml:"envoyImage"`
-	TrustDomain         string   `yaml:"trustDomain"`
-	SystemNamespace     string   `yaml:"systemNamespace"`
-	IstioNamespace      string   `yaml:"istioNamespace"`
-	IstioRevision       string   `yaml:"istioRevision"`
-	SPIREClassName      string   `yaml:"spireClassName"`
-	ImagePullSecrets    []string `yaml:"imagePullSecrets"`
+	CaptureNamespace string   `yaml:"captureNamespace"`
+	PodInjection     string   `yaml:"podInjection"`
+	EnvoyImage       string   `yaml:"envoyImage"`
+	TrustDomain      string   `yaml:"trustDomain"`
+	SystemNamespace  string   `yaml:"systemNamespace"`
+	ImagePullSecrets []string `yaml:"imagePullSecrets"`
 
 	// CollectorNamespace is the in-cluster namespace of the OTLP collector
 	// agent pods may export to.
@@ -156,7 +152,6 @@ type Injection struct {
 
 // SandboxSidecars holds the resources of each sidecar on a sandbox pod.
 type SandboxSidecars struct {
-	IstioProxy    corev1.ResourceList `yaml:"istioProxy"`
 	IdentityProxy corev1.ResourceList `yaml:"identityProxy"`
 	OPA           corev1.ResourceList `yaml:"opa"`
 }
@@ -170,8 +165,7 @@ type PodSecurity struct {
 
 // Preflight configures prerequisite verification.
 type Preflight struct {
-	SupportedIstioMinors []string `yaml:"supportedIstioMinors"`
-	IntervalSeconds      int      `yaml:"intervalSeconds"`
+	IntervalSeconds int `yaml:"intervalSeconds"`
 }
 
 // Interval returns the preflight interval, at least ten seconds.

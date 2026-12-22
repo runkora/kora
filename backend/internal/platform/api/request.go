@@ -56,7 +56,7 @@ func enforceTrustedHost(host string) string {
 }
 
 // RequestBaseURL returns the public scheme://host the client used to reach this
-// service, honoring the ingress's X-Forwarded-* headers (Istio terminates TLS
+// service, honoring the ingress's X-Forwarded-* headers (the gateway terminates TLS
 // and forwards the original host). It lets services build absolute URLs —
 // OAuth/OIDC discovery metadata, redirect URIs — from the request rather than
 // hardcoding a host, so the same binary is correct at whatever host it is exposed.

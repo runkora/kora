@@ -576,19 +576,15 @@ func (s *Server) readTenant(ctx context.Context, tenantID string) (tenantInputs,
 	return in, nil
 }
 
-// ServeGatewayHTTP serves the cross-tenant bundle to the OPA gateway. Istio
-// enforces the caller in its AuthorizationPolicy. In standalone mode, also
-// check the peer URI that the inbound proxy sets from the verified client
-// certificate. The tenant evaluator's loopback exception does not apply here.
+// ServeGatewayHTTP requires the verified OPA gateway identity on every download.
 func (s *Server) ServeGatewayHTTP(w http.ResponseWriter, r *http.Request) {
-	if cfg := s.compiler.cfg; cfg.Standalone {
-		const header = "X-Forwarded-Client-Cert"
-		peer, err := token.ParseXFCCSpiffeURI(r.Header.Get(header))
-		if len(r.Header.Values(header)) != 1 || err != nil || cfg.TrustDomain == "" || peer != "spiffe://"+cfg.TrustDomain+"/system/opa-gateway" {
-			s.logger.Warn(r.Context(), "gateway bundle download denied")
-			api.ErrorResponse(r.Context(), w, s.logger, api.ForbiddenError(api.ErrCodeForbidden, "not authorized for gateway bundle", nil), nil)
-			return
-		}
+	cfg := s.compiler.cfg
+	const header = "X-Forwarded-Client-Cert"
+	peer, err := token.ParseXFCCSpiffeURI(r.Header.Get(header))
+	if len(r.Header.Values(header)) != 1 || err != nil || cfg.TrustDomain == "" || peer != "spiffe://"+cfg.TrustDomain+"/system/opa-gateway" {
+		s.logger.Warn(r.Context(), "gateway bundle download denied")
+		api.ErrorResponse(r.Context(), w, s.logger, api.ForbiddenError(api.ErrCodeForbidden, "not authorized for gateway bundle", nil), nil)
+		return
 	}
 	cached := s.compiler.GetGateway()
 	if cached == nil {

@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
-	sigsyaml "sigs.k8s.io/yaml"
 )
 
 const (
@@ -28,39 +27,13 @@ const (
 	podRoleSandbox = "sandbox"
 	nsLabelTenant  = "runkora.io/tenant"
 
-	// opaRunAsUser is the OPA sidecar's uid. It must not be 1337: Istio exempts
-	// that uid from traffic capture, so OPA's bundle poll would skip the mesh.
 	opaRunAsUser int64 = 1001
 
-	// Pod labels that activate the identity-proxy and OPA EnvoyFilters.
-	podLabelOPAPolicy     = "runkora.io/opa-policy"
-	podLabelIdentityProxy = "runkora.io/identity-proxy"
-
-	// podLabelSpiffeService is matched by the kora-tenant-service
-	// ClusterSPIFFEID, which issues spiffe://<td>/tenant/<ns>/service/<value>.
-	// An MCP server pod needs it: kora's sidecars take their certificates from
-	// SPIRE, so a pod with no registration has no mesh identity.
 	podLabelSpiffeService = "spiffe.io/service"
 
-	// Pod annotations: the tenant id the OPA sidecar reads through the downward
-	// API, and the two Istio annotations that make the sidecar use SPIRE and
-	// mount the shared sockets.
-	podAnnotationTenantID        = "runkora.io/tenant-id"
-	podAnnotationProxyConfig     = "proxy.istio.io/config"
-	podAnnotationUserVolumeMount = "sidecar.istio.io/userVolumeMount"
+	podAnnotationTenantID = "runkora.io/tenant-id"
+	identityProxyMnt      = "/run/kora"
 
-	// Istio's per-pod istio-proxy resources, set on sandbox pods to pin the proxy.
-	podAnnotationProxyCPU         = "sidecar.istio.io/proxyCPU"
-	podAnnotationProxyCPULimit    = "sidecar.istio.io/proxyCPULimit"
-	podAnnotationProxyMemory      = "sidecar.istio.io/proxyMemory"
-	podAnnotationProxyMemoryLimit = "sidecar.istio.io/proxyMemoryLimit"
-
-	spiffeSocketPath  = "unix:///run/secrets/workload-spiffe-uds/socket"
-	spiffeSocketMount = "/run/secrets/workload-spiffe-uds"
-	identityProxyMnt  = "/run/kora"
-
-	// Named to override Istio's own emptyDir of this name, where istio-proxy
-	// looks for an external SDS socket.
 	volumeSpireSocket   = "workload-socket"
 	volumeIdentityProxy = "id-proxy-sock"
 	volumeOPAConfig     = "kora-opa-config"
@@ -72,8 +45,7 @@ const (
 // InjectionConfig describes the containers the webhook adds to every tenant pod.
 // Fixed at install time from the chart's identityProxy and opaGateway values.
 type InjectionConfig struct {
-	Standalone       *StandaloneInjection
-	SystemNamespace  string
+	PodInjection     *PodInjection
 	ImagePullSecrets []string
 
 	// OTLPEndpoint is passed to the injected identity-proxy so it exports to
@@ -105,12 +77,11 @@ type InjectionConfig struct {
 
 // SandboxSidecars holds each sandbox sidecar's resources, used as both its requests and its limits.
 type SandboxSidecars struct {
-	IstioProxy    corev1.ResourceList
 	IdentityProxy corev1.ResourceList
 	OPA           corev1.ResourceList
 }
 
-// PodMutator injects kora enforcement dependencies before Istio injection.
+// PodMutator injects kora enforcement dependencies into tenant pods.
 type PodMutator struct {
 	Client  client.Client
 	Decoder admission.Decoder
@@ -192,11 +163,11 @@ func (m *PodMutator) mcpServerFor(ctx context.Context, pod *corev1.Pod, namespac
 	return nil, nil
 }
 
-// mutate injects enforcement in place. Standalone admission rejects pods
+// mutate injects enforcement in place. Admission rejects pods
 // that already declare protected volumes or sidecars.
 //
 // mcpServer names the MCPServer that selected this pod, empty for an agent pod.
-// An MCP server pod gets the mesh certificate wiring and stops there:
+// An MCP server pod gets the workload identity and stops there:
 // identity-proxy would overwrite the credential it authenticates to its own
 // upstream with, and OPA governs agent egress, which it does not perform
 // (docs/adr/2026-09-17-mcp-workload-class.md).
@@ -210,21 +181,8 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 	if mcpServer != "" {
 		pod.Labels[podLabelMCPServer] = mcpServer
 		pod.Labels[podLabelSpiffeService] = mcpServer
-		// Set by the pod itself, these would attach the EnvoyFilters this class
-		// exists to keep off it.
-		delete(pod.Labels, podLabelIdentityProxy)
-		delete(pod.Labels, podLabelOPAPolicy)
 	} else {
-		pod.Labels[podLabelOPAPolicy] = labelEnabled
-		pod.Labels[podLabelIdentityProxy] = labelEnabled
 		pod.Annotations[podAnnotationTenantID] = tenantName
-	}
-
-	// kora's own containers below are overwritten by name. Istio's are not
-	// kora's to overwrite, and a pod that declares them itself is trying to
-	// stand in for the sidecar; refuse it rather than let it through.
-	if name := preDeclaredIstioContainer(&pod.Spec); name != "" {
-		return fmt.Errorf("pod declares its own %q container; Istio injects that", name)
 	}
 
 	for _, name := range m.Config.ImagePullSecrets {
@@ -233,23 +191,17 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 		}
 	}
 
-	if err := m.injectNetwork(pod, mcpServer); err != nil {
+	if err := m.Config.PodInjection.inject(pod, mcpServer != ""); err != nil {
 		return err
 	}
 	if mcpServer != "" {
 		return nil
 	}
 
-	for _, v := range policyVolumes() {
-		ensureVolume(&pod.Spec, v)
-	}
+	pod.Spec.Volumes = append(pod.Spec.Volumes, policyVolumes()...)
+	s := m.Config.PodInjection
 	idProxy, opa := m.policyContainers(pod)
-	if s := m.Config.Standalone; s != nil {
-		pod.Spec.InitContainers = slices.Insert(pod.Spec.InitContainers, len(s.Bootstrap)+len(s.Agent), idProxy, opa)
-		return nil
-	}
-	ensureNativeSidecar(&pod.Spec, idProxy)
-	ensureNativeSidecar(&pod.Spec, opa)
+	pod.Spec.InitContainers = slices.Insert(pod.Spec.InitContainers, len(s.Bootstrap)+len(s.Agent), idProxy, opa)
 	return nil
 }
 
@@ -272,7 +224,7 @@ func policyVolumes() []corev1.Volume {
 
 // Both admission phases derive the trusted containers from the install config.
 func (m *PodMutator) policyContainers(pod *corev1.Pod) (corev1.Container, corev1.Container) {
-	// A sandbox's egress is brokered: its NetworkPolicy admits DNS, the mesh,
+	// A sandbox's egress is brokered: its NetworkPolicy admits DNS, workload identity,
 	// identity, policy-service and the egress gateway, and nothing else. Handing
 	// its identity-proxy a collector it cannot route to only buys export retries.
 	otlpEndpoint := m.Config.OTLPEndpoint
@@ -281,40 +233,25 @@ func (m *PodMutator) policyContainers(pod *corev1.Pod) (corev1.Container, corev1
 	}
 	idProxy, opa := m.identityProxyContainer(otlpEndpoint), m.opaContainer()
 	if pod.Labels[podLabelRole] == podRoleSandbox {
-		m.pinSandboxSidecars(pod, &idProxy, &opa)
+		m.pinSandboxSidecars(&idProxy, &opa)
 	}
-	if s := m.Config.Standalone; s != nil {
-		idProxy.SecurityContext = restrictedContainerSecurityContext(1351)
-		idProxy.VolumeMounts = append(idProxy.VolumeMounts[:1], s.ProxyMounts...)
-		idProxy.Env = append(slices.DeleteFunc(idProxy.Env, func(e corev1.EnvVar) bool {
-			return e.Name == "KORA_IDENTITY_SERVICE_URL" || e.Name == "SPIFFE_ENDPOINT_SOCKET"
-		}), s.ProxyEnv...)
-	}
+	idProxy.VolumeMounts = append(idProxy.VolumeMounts, m.Config.PodInjection.ProxyMounts...)
+	idProxy.Env = append(idProxy.Env, m.Config.PodInjection.ProxyEnv...)
 	setGoMemLimit(&idProxy)
 	setGoMemLimit(&opa)
-	if m.Config.Standalone != nil {
-		idProxy.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
-		opa.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
-	}
+	idProxy.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
+	opa.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
 	return idProxy, opa
 }
 
 // pinSandboxSidecars sets a sandbox pod's sidecar requests equal to their limits, so the pod reserves what it can use.
-func (m *PodMutator) pinSandboxSidecars(pod *corev1.Pod, idProxy, opa *corev1.Container) {
+func (m *PodMutator) pinSandboxSidecars(idProxy, opa *corev1.Container) {
 	pinned := m.Config.SandboxSidecars
 	if len(pinned.IdentityProxy) > 0 {
 		idProxy.Resources = pinnedResources(pinned.IdentityProxy)
 	}
 	if len(pinned.OPA) > 0 {
 		opa.Resources = pinnedResources(pinned.OPA)
-	}
-	if cpu, ok := pinned.IstioProxy[corev1.ResourceCPU]; ok {
-		pod.Annotations[podAnnotationProxyCPU] = cpu.String()
-		pod.Annotations[podAnnotationProxyCPULimit] = cpu.String()
-	}
-	if mem, ok := pinned.IstioProxy[corev1.ResourceMemory]; ok {
-		pod.Annotations[podAnnotationProxyMemory] = mem.String()
-		pod.Annotations[podAnnotationProxyMemoryLimit] = mem.String()
 	}
 }
 
@@ -348,14 +285,12 @@ func (m *PodMutator) identityProxyContainer(otlpEndpoint string) corev1.Containe
 		Image:           m.Config.IdentityProxyImage,
 		ImagePullPolicy: m.Config.IdentityProxyPullPolicy,
 		Env: append([]corev1.EnvVar{
-			{Name: "KORA_IDENTITY_SERVICE_URL", Value: fmt.Sprintf("http://kora-identity.%s.svc.cluster.local", m.Config.SystemNamespace)},
-			{Name: "SPIFFE_ENDPOINT_SOCKET", Value: spiffeSocketPath},
 			{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Value: otlpEndpoint},
 			{Name: "OTEL_EXPORTER_OTLP_PROTOCOL", Value: m.Config.OTLPProtocol},
 			{Name: "KORA_SAMPLING_RATE", Value: m.Config.SamplingRate},
 		}, podenv.Env()...),
 		Ports:           []corev1.ContainerPort{{Name: "health", ContainerPort: 9090, Protocol: corev1.ProtocolTCP}},
-		SecurityContext: restrictedContainerSecurityContext(1000),
+		SecurityContext: restrictedContainerSecurityContext(1351),
 		// Checked every second until the first success, so Ready is not held
 		// back by the readiness period. The budget is the ceiling for a stuck container.
 		StartupProbe: &corev1.Probe{
@@ -377,7 +312,6 @@ func (m *PodMutator) identityProxyContainer(otlpEndpoint string) corev1.Containe
 		Resources: m.Config.IdentityProxyResources,
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: volumeIdentityProxy, MountPath: identityProxyMnt},
-			{Name: volumeSpireSocket, MountPath: spiffeSocketMount, ReadOnly: true},
 		},
 	}
 }
@@ -454,94 +388,6 @@ func (m *PodMutator) OPAResourcesOrDefault() corev1.ResourceRequirements {
 	}
 }
 
-// mergeProxyConfig sets the SPIRE certificate provider and in-mesh-only peer
-// metadata headers on top of whatever proxy configuration the pod already carries.
-// IN_MESH keeps pod details out of plain-HTTP calls that leave the mesh.
-func mergeProxyConfig(existing string) (string, error) {
-	cfg := map[string]any{}
-	if existing != "" {
-		if err := sigsyaml.Unmarshal([]byte(existing), &cfg); err != nil {
-			return "", err
-		}
-	}
-	if _, ok := cfg["holdApplicationUntilProxyStarts"]; !ok {
-		cfg["holdApplicationUntilProxyStarts"] = true
-	}
-	meta, _ := cfg["proxyMetadata"].(map[string]any)
-	if meta == nil {
-		meta = map[string]any{}
-	}
-	meta["PILOT_CERT_PROVIDER"] = "spire"
-	meta["SPIFFE_ENDPOINT_SOCKET"] = spiffeSocketPath
-	cfg["proxyMetadata"] = meta
-	headers, _ := cfg["proxyHeaders"].(map[string]any)
-	if headers == nil {
-		headers = map[string]any{}
-	}
-	headers["metadataExchangeHeaders"] = map[string]any{"mode": "IN_MESH"}
-	cfg["proxyHeaders"] = headers
-	out, err := json.Marshal(cfg)
-	return string(out), err
-}
-
-// mergeUserVolumeMounts adds the identity-proxy socket mount
-// for istio-proxy to any mounts the pod already requests.
-func mergeUserVolumeMounts(existing string) (string, error) {
-	mounts := map[string]any{}
-	if existing != "" {
-		if err := json.Unmarshal([]byte(existing), &mounts); err != nil {
-			return "", err
-		}
-	}
-	mounts[volumeIdentityProxy] = map[string]any{"mountPath": identityProxyMnt}
-	out, err := json.Marshal(mounts)
-	return string(out), err
-}
-
-// ensureVolume sets a kora-owned volume by name, overwriting any pod-supplied
-// definition of the same name. Every caller here is one of kora's own fixed
-// volume names (workload-socket, id-proxy-sock, kora-opa-config): a tenant pod
-// that pre-declares one of these itself must not get its definition kept, or the
-// injected sidecar mounts an attacker-controlled volume instead of the real one.
-func ensureVolume(spec *corev1.PodSpec, v corev1.Volume) {
-	for i := range spec.Volumes {
-		if spec.Volumes[i].Name == v.Name {
-			spec.Volumes[i] = v
-			return
-		}
-	}
-	spec.Volumes = append(spec.Volumes, v)
-}
-
-// preDeclaredIstioContainer returns the first container or init container
-// named like one Istio injects, or "" when there is none.
-func preDeclaredIstioContainer(spec *corev1.PodSpec) string {
-	for _, list := range [][]corev1.Container{spec.InitContainers, spec.Containers} {
-		for _, c := range list {
-			switch c.Name {
-			case "istio-proxy", "istio-validation", "istio-init":
-				return c.Name
-			}
-		}
-	}
-	return ""
-}
-
-// ensureNativeSidecar adds c as an init container that keeps running, which Kubernetes stops after the
-// main containers (docs/adr/2026-09-04-enforcement-sidecar-injection-and-preflight.md, Amendment 3).
-func ensureNativeSidecar(spec *corev1.PodSpec, c corev1.Container) {
-	always := corev1.ContainerRestartPolicyAlways
-	c.RestartPolicy = &always
-	spec.Containers = slices.DeleteFunc(spec.Containers, func(x corev1.Container) bool { return x.Name == c.Name })
-	for i := range spec.InitContainers {
-		if spec.InitContainers[i].Name == c.Name {
-			spec.InitContainers[i] = c
-			return
-		}
-	}
-	spec.InitContainers = append(spec.InitContainers, c)
-}
-
 func hasPullSecret(refs []corev1.LocalObjectReference, name string) bool {
 	for _, r := range refs {
 		if r.Name == name {
@@ -566,7 +412,7 @@ func restrictedContainerSecurityContext(uid int64) *corev1.SecurityContext {
 
 func (m *PodMutator) injectTenant(pod *corev1.Pod, tenantName string, server *MCPServer) error {
 	if server == nil {
-		if m.Config.Standalone != nil && pod.Labels[podLabelMCPServer] != "" {
+		if pod.Labels[podLabelMCPServer] != "" {
 			return fmt.Errorf("unregistered MCP workload")
 		}
 		return m.mutate(pod, tenantName, "")
@@ -574,42 +420,10 @@ func (m *PodMutator) injectTenant(pod *corev1.Pod, tenantName string, server *MC
 	if err := m.mutate(pod, tenantName, server.Name); err != nil {
 		return err
 	}
-	if m.Config.Standalone != nil {
-		port, err := standaloneMCPPort(server.Spec.Endpoint, server.Namespace)
-		if err != nil {
-			return err
-		}
-		pod.Annotations["runkora.io/mcp-port"] = strconv.Itoa(port)
-	}
-	return nil
-}
-
-func (m *PodMutator) injectNetwork(pod *corev1.Pod, mcpServer string) error {
-	if s := m.Config.Standalone; s != nil {
-		return s.inject(pod, mcpServer != "")
-	}
-	proxyCfg, err := mergeProxyConfig(pod.Annotations[podAnnotationProxyConfig])
+	port, err := mcpWorkloadPort(server.Spec.Endpoint, server.Namespace)
 	if err != nil {
-		return fmt.Errorf("merge %s: %w", podAnnotationProxyConfig, err)
+		return err
 	}
-	pod.Annotations[podAnnotationProxyConfig] = proxyCfg
-
-	// istio-proxy mounts a volume of this name, which is how the sidecar reaches
-	// the SPIFFE socket for its certificate. Both classes need it.
-	ensureVolume(&pod.Spec, corev1.Volume{
-		Name: volumeSpireSocket,
-		VolumeSource: corev1.VolumeSource{
-			CSI: &corev1.CSIVolumeSource{Driver: "csi.spiffe.io", ReadOnly: new(true)},
-		},
-	})
-
-	if mcpServer == "" {
-		mounts, err := mergeUserVolumeMounts(pod.Annotations[podAnnotationUserVolumeMount])
-		if err != nil {
-			return fmt.Errorf("merge %s: %w", podAnnotationUserVolumeMount, err)
-		}
-		pod.Annotations[podAnnotationUserVolumeMount] = mounts
-	}
-
+	pod.Annotations["runkora.io/mcp-port"] = strconv.Itoa(port)
 	return nil
 }

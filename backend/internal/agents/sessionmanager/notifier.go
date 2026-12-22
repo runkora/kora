@@ -102,7 +102,7 @@ func (NoopNotifier) SetSummary(_ context.Context, _ string, _ string) error { re
 // Each call is fire-and-forget with a short timeout so a slow or absent
 // kora-agents instance does not block the session-manager drain loop.
 // ProvisionSandbox uses a long timeout: a sandbox scheduled onto a fresh kora
-// node pays a cold image pull (sandbox-exec is large) plus istio/sidecar
+// node pays a cold image pull (sandbox-exec is large) plus sidecar
 // startup. Must exceed the kora-agents pod-ready wait (k8s.waitForPodReady).
 //
 // Each field is a distinct *httpclient.Base (rather than one shared Base) so

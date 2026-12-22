@@ -1,6 +1,5 @@
-{{- if .Values.standalone.enabled }}
 {{- $ns := include "kora.systemNamespace" . }}
-{{- $image := include "kora.imageRef" (dict "root" $ "image" .Values.standalone.identity.image) }}
+{{- $image := include "kora.imageRef" (dict "root" $ "image" .Values.workloadIdentity.image) }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -70,7 +69,7 @@ metadata:
   name: kora-workload-identity
   namespace: {{ $ns }}
 spec:
-  replicas: {{ .Values.standalone.identity.replicas }}
+  replicas: {{ .Values.workloadIdentity.kora.replicas }}
   selector:
     matchLabels:
       app.kubernetes.io/name: kora-workload-identity
@@ -79,12 +78,12 @@ spec:
       labels:
         app.kubernetes.io/name: kora-workload-identity
         runkora.io/kube-api-client: "true"
-        sidecar.istio.io/inject: "false"
+        {{- include "kora.meshOptOut" . | nindent 8 }}
     spec:
       serviceAccountName: kora-workload-identity
       {{- include "kora.imagePullSecrets" . | nindent 6 }}
-      {{- include "kora.scheduling" (dict "root" $ "name" "standalone") | nindent 6 }}
-      {{- if not (or .Values.global.topologySpreadConstraints .Values.standalone.topologySpreadConstraints) }}
+      {{- include "kora.scheduling" (dict "root" $ "name" "workloadIdentity" "component" "kora") | nindent 6 }}
+      {{- if not (or .Values.global.topologySpreadConstraints .Values.workloadIdentity.kora.topologySpreadConstraints) }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -103,19 +102,20 @@ spec:
       containers:
         - name: issuer
           image: {{ $image | quote }}
-          imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" .Values.standalone.identity.image) }}
+          imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" .Values.workloadIdentity.image) }}
           command: ["/app/kora", "serve"]
           env:
+            {{- include "kora.goMemLimitEnv" (dict "root" $ "name" "workloadIdentity" "component" "kora" "extraEnv" false) | nindent 12 }}
             - name: TRUST_DOMAIN
               value: {{ include "kora.trustDomain" . | quote }}
             - name: GATEWAY_NAME
-              value: {{ .Values.ingressGateway.name | quote }}
+              value: {{ .Values.gateway.name | quote }}
             - name: SYSTEM_NAMESPACE
               value: {{ $ns | quote }}
           securityContext:
             {{- include "kora.containerSecurityContext" (dict) | nindent 12 }}
           resources:
-            {{- toYaml .Values.standalone.identity.resources | nindent 12 }}
+            {{- toYaml .Values.workloadIdentity.kora.resources | nindent 12 }}
           volumeMounts:
             - name: signer
               mountPath: /var/run/kora/issuer
@@ -126,7 +126,7 @@ spec:
               port: 15022
             periodSeconds: 5
             failureThreshold: 1
-{{- if gt (int .Values.standalone.identity.replicas) 1 }}
+{{- if gt (int .Values.workloadIdentity.kora.replicas) 1 }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -140,5 +140,4 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: kora-workload-identity
-{{- end }}
 {{- end }}

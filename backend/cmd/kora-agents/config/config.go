@@ -47,7 +47,6 @@ type Config struct {
 		TenantNamespacePrefix string `yaml:"tenantNamespacePrefix"`
 		// SystemNamespace is where kora-agents itself runs.
 		SystemNamespace string `yaml:"systemNamespace"`
-		Standalone      bool   `yaml:"standalone"`
 		// TenantsPath is where the chart mounts the kora-tenants registry.
 		TenantsPath string `yaml:"tenantsPath"`
 	} `yaml:"kubernetes"`
@@ -179,12 +178,6 @@ type Config struct {
 		WorkloadsFile string `yaml:"workloadsFile"`
 		// SessionManager holds settings for the session-manager pods kora-agents provisions.
 		SessionManager struct {
-			// AuthorizationPolicyEnabled creates an Istio AuthorizationPolicy
-			// for each agent's pods and each tenant pool restricting the
-			// session-manager port to the kora-agents principal. Requires SPIFFE/mTLS, so the
-			// chart sets it from platform.spiffe.enabled AND
-			// agents.authorizationPolicy.enabled.
-			AuthorizationPolicyEnabled bool `yaml:"authorizationPolicyEnabled"`
 			// Landlock is enforce or bestEffort. enforce keeps agents off a node
 			// whose kernel cannot confine them; the chart sets it from agents.landlock.
 			Landlock string `yaml:"landlock"`

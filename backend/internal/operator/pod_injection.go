@@ -27,9 +27,9 @@ const (
 	workloadBundle    = "kora-workload-bundle"
 )
 
-// StandaloneInjection holds chart-rendered pod fragments. The webhook and
+// PodInjection holds chart-rendered pod fragments. The webhook and
 // system Deployments use the same native sidecars and volume definitions.
-type StandaloneInjection struct {
+type PodInjection struct {
 	Volumes     []corev1.Volume
 	Bootstrap   []corev1.Container
 	Agent       []corev1.Container
@@ -38,10 +38,10 @@ type StandaloneInjection struct {
 	ProxyMounts []corev1.VolumeMount
 }
 
-var errInvalidFragment = errors.New("invalid standalone pod fragment")
+var errInvalidFragment = errors.New("invalid pod fragment")
 
-func ParseStandaloneInjection(raw string) (*StandaloneInjection, error) {
-	var s StandaloneInjection
+func ParsePodInjection(raw string) (*PodInjection, error) {
+	var s PodInjection
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {
 		return nil, fmt.Errorf("decode pod fragments: %w", err)
 	}
@@ -54,9 +54,9 @@ func ParseStandaloneInjection(raw string) (*StandaloneInjection, error) {
 	case !validEnvoy(s.Service):
 		return nil, fmt.Errorf("%w: service Envoy sidecars", errInvalidFragment)
 	case len(s.Bootstrap) != 2 || s.Bootstrap[0].Name != "kora-capture-check" || s.Bootstrap[1].Name != "workload-identity":
-		return nil, fmt.Errorf("%w: standalone bootstrap containers", errInvalidFragment)
+		return nil, fmt.Errorf("%w: bootstrap containers", errInvalidFragment)
 	case len(s.Volumes) == 0:
-		return nil, fmt.Errorf("%w: missing standalone volumes", errInvalidFragment)
+		return nil, fmt.Errorf("%w: missing volumes", errInvalidFragment)
 	case len(s.ProxyEnv) == 0:
 		return nil, fmt.Errorf("%w: missing identity proxy environment", errInvalidFragment)
 	case len(s.ProxyMounts) == 0:
@@ -65,19 +65,19 @@ func ParseStandaloneInjection(raw string) (*StandaloneInjection, error) {
 	return &s, nil
 }
 
-func (s *StandaloneInjection) inject(pod *corev1.Pod, service bool) error {
+func (s *PodInjection) inject(pod *corev1.Pod, service bool) error {
 	if pod.Spec.HostNetwork || (pod.Spec.ShareProcessNamespace != nil && *pod.Spec.ShareProcessNamespace) {
 		return fmt.Errorf("workload requires private network and process namespaces")
 	}
 	for _, v := range pod.Spec.Volumes {
-		if protectedVolume(v.Name) {
+		if protectedVolume(v.Name) || isWorkloadSocket(v) {
 			return fmt.Errorf("reserved volume %q", v.Name)
 		}
 	}
 	if reason := validateRemaining(pod, 0); reason != "" {
 		return fmt.Errorf("unsafe workload: %s", reason)
 	}
-	delete(pod.Annotations, podAnnotationProxyConfig)
+	delete(pod.Annotations, "proxy.istio.io/config")
 	delete(pod.Annotations, "traffic.sidecar.istio.io/excludeOutboundPorts")
 	pod.Labels["sidecar.istio.io/inject"] = "false"
 	pod.Annotations[captureAnnotation] = "agent"
@@ -91,9 +91,11 @@ func (s *StandaloneInjection) inject(pod *corev1.Pod, service bool) error {
 	return nil
 }
 
+func isWorkloadSocket(v corev1.Volume) bool { return v.CSI != nil && v.CSI.Driver == "csi.spiffe.io" }
+
 func protectedVolume(name string) bool {
 	switch name {
-	case "kora-proof", "kora-bundle", "kora-sds", "kora-svid", "kora-envoy-config", "kora-envoy-admin", "kora-envoy-mcp", volumeIdentityProxy, volumeOPAConfig:
+	case volumeSpireSocket, "kora-proof", "kora-bundle", "kora-sds", "kora-svid", "kora-envoy-config", "kora-envoy-admin", "kora-envoy-mcp", volumeIdentityProxy, volumeOPAConfig:
 		return true
 	}
 	return false
@@ -116,7 +118,7 @@ func workloadCapabilities(sc *corev1.SecurityContext) string {
 
 func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext, allowWorkloadUID bool) string {
 	switch c.Name {
-	case "kora-capture-check", "workload-identity", "kora-envoy", "kora-envoy-config", containerIdentityProxy, containerOPA, "istio-proxy", "linkerd-proxy":
+	case "kora-capture-check", "workload-identity", "kora-envoy", "kora-envoy-config", containerIdentityProxy, containerOPA, "istio-proxy", "istio-init", "istio-validation", "linkerd-proxy":
 		return "reserved sidecar name"
 	}
 	for _, mount := range c.VolumeMounts {
@@ -148,7 +150,8 @@ func untrustedContainer(c corev1.Container, podSC *corev1.PodSecurityContext, al
 	return ""
 }
 
-func (s *StandaloneInjection) validate(pod *corev1.Pod, ns *corev1.Namespace, cfg InjectionConfig) string {
+func (v *PodValidator) rejectionReason(pod *corev1.Pod, ns *corev1.Namespace) string {
+	s := v.Config.PodInjection
 	if competingCapture(pod, ns) {
 		return "competing mesh interception"
 	}
@@ -163,7 +166,7 @@ func (s *StandaloneInjection) validate(pod *corev1.Pod, ns *corev1.Namespace, cf
 			return reason
 		}
 		mode = "agent"
-		m := PodMutator{Config: cfg}
+		m := PodMutator{Config: v.Config}
 		id, opa := m.policyContainers(pod.DeepCopy())
 		expected = slices.Concat(s.Agent, []corev1.Container{id, opa})
 		volumes = slices.Concat(volumes, policyVolumes())
@@ -238,7 +241,7 @@ func validateRemaining(pod *corev1.Pod, n int) string {
 
 // Check the same Service and port at registry publication and pod admission.
 // Redirecting either readiness probe to Envoy would block sidecar startup.
-func standaloneMCPPort(endpoint, namespace string) (int, error) {
+func mcpWorkloadPort(endpoint, namespace string) (int, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.User != nil || u.ForceQuery || u.Scheme != schemeHTTP ||
 		!integrations.InNamespaceService(u.Hostname(), namespace) || strings.HasSuffix(u.Host, ":") {
@@ -255,9 +258,6 @@ func standaloneMCPPort(endpoint, namespace string) (int, error) {
 }
 
 func (r *TenantReconciler) ensureWorkloadIdentity(ctx context.Context, tenant *KoraTenant) error {
-	if !standalone {
-		return nil
-	}
 	ns := tenantNamespace(tenant)
 	source := &corev1.ConfigMap{}
 	if err := r.Get(ctx, client.ObjectKey{Name: workloadBundle, Namespace: systemNamespace}, source); err != nil {
@@ -351,6 +351,11 @@ func sameMounts(got, want []corev1.VolumeMount) bool {
 }
 
 func volumesMatch(volumes, expected []corev1.Volume) bool {
+	for _, v := range volumes {
+		if isWorkloadSocket(v) && (v.Name != volumeSpireSocket || !slices.ContainsFunc(expected, isWorkloadSocket)) {
+			return false
+		}
+	}
 	for _, want := range expected {
 		i := slices.IndexFunc(volumes, func(v corev1.Volume) bool { return v.Name == want.Name })
 		if i < 0 {
