@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 # The mint endpoint returns a credential. The egress gateway refuses it to
 # every caller but the tool-gateway and kora-triggers, and the mesh refuses it
@@ -23,4 +24,5 @@ spec:
             notPrincipals:
               - "{{ include "kora.trustDomain" . }}/system/tool-gateway"
               - "{{ include "kora.trustDomain" . }}/system/kora-triggers"
+{{- end }}
 {{- end }}

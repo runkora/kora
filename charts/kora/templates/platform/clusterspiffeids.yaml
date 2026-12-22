@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 # kora's SPIFFE registrations, scoped to the system namespace and namespaces
 # labelled runkora.io/role=tenant.
@@ -113,4 +114,5 @@ spec:
         operator: Exists
       - key: runkora.io/run-id
         operator: Exists
+{{- end }}
 {{- end }}

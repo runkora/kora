@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if and .Values.platform.spiffe.enabled .Values.triggers.authorizationPolicy.enabled }}
 # AuthorizationPolicy: restrict who may reach kora-triggers at all.
 #
@@ -79,4 +80,5 @@ spec:
             ports:
               - "{{ .Values.global.metrics.port | default 9464 }}"
     {{- end }}
+{{- end }}
 {{- end }}

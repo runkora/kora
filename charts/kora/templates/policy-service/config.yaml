@@ -6,6 +6,10 @@ cmd/policy-service:
   metrics:
     port: {{ .Values.global.metrics.port | default 9464 }}
   bundle:
+    {{- if .Values.standalone.enabled }}
+    standalone: true
+    trustDomain: {{ include "kora.trustDomain" . | toJson }}
+    {{- end }}
     jwksURL: {{ printf "%s/api/v1/identity/.well-known/jwks.json" (include "kora.serviceURL" (dict "root" . "name" "kora-identity")) | toJson }}
     frontendHost: {{ include "kora.frontendHost" . | toJson }}
 {{ include "kora.observabilityConfigModule" . }}

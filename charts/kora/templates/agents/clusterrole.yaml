@@ -50,15 +50,19 @@ rules:
   - apiGroups: ["policy"]
     resources: ["poddisruptionbudgets"]
     verbs: ["delete"]
+  {{- if not .Values.standalone.enabled }}
   - apiGroups: ["networking.istio.io"]
     resources: ["destinationrules"]
     verbs: ["get", "create", "update", "delete"]
+  {{- end }}
   # AuthorizationPolicies restricting each agent's and each pool's pods'
   # session-manager port to the kora-agents principal, created in the tenant
   # namespace (internal/agents/k8s.go ensureAuthorizationPolicy).
+  {{- if not .Values.standalone.enabled }}
   - apiGroups: ["security.istio.io"]
     resources: ["authorizationpolicies"]
     verbs: ["get", "create", "update", "delete"]
+  {{- end }}
   # Read-only access to the cluster-scoped KoraTenant CR so kora-agents can
   # set it as ownerReferences on the resources it provisions. Enables the
   # ArgoCD resource-tree view and native k8s cascade delete

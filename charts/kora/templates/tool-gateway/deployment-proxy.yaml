@@ -45,6 +45,7 @@ spec:
             optional: true
         {{- include "kora.redisCAVolume" . | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "toolGateway") | nindent 8 }}
+      {{- include "kora.standalone.initSpec" . }}
       containers:
         - name: kora-tool-gateway
           image: {{ include "kora.image" (dict "root" $ "name" "toolGateway") | quote }}
@@ -83,6 +84,11 @@ spec:
           resources:
             {{- toYaml .Values.toolGateway.resources | nindent 12 }}
           volumeMounts:
+            {{- if .Values.standalone.enabled }}
+            - name: kora-envoy-mcp
+              mountPath: /run/kora/mcp
+              readOnly: true
+            {{- end }}
             {{- include "kora.spireVolumeMount" . | nindent 12 }}
             {{- include "kora.configVolumeMount" . | nindent 12 }}
             {{- include "kora.redisCAVolumeMount" . | nindent 12 }}

@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 # Client mTLS policy for callers of kora-mcp. Without this, a source Envoy has
 # no TLS transport socket for the kora-mcp cluster and its outbound mTLS
@@ -20,4 +21,5 @@ spec:
       mode: ISTIO_MUTUAL
       subjectAltNames:
         - "spiffe://{{ include "kora.trustDomain" . }}/system/kora-mcp"
+{{- end }}
 {{- end }}

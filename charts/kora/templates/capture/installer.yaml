@@ -1,0 +1,166 @@
+{{/* Stage these resources before installing workloads. Helm adopts only
+objects already marked for the same release and namespace. */}}
+{{- define "kora.capture.ownership" -}}
+annotations:
+  meta.helm.sh/release-name: {{ .Release.Name | quote }}
+  meta.helm.sh/release-namespace: {{ .Release.Namespace | quote }}
+{{- end }}
+
+{{- define "kora.capture.check" -}}
+{{- $img := .Values.standalone.capture.image }}
+- name: kora-capture-check
+  image: {{ include "kora.imageRef" (dict "root" . "image" $img) | quote }}
+  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" $img) }}
+  args: ["check"]
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1370
+    {{- include "kora.containerSecurityContext" (dict) | nindent 4 }}
+    seccompProfile:
+      type: RuntimeDefault
+{{- end }}
+{{- if .Values.standalone.enabled }}
+{{- $c := .Values.standalone.capture }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  {{- include "kora.capture.ownership" . | nindent 2 }}
+  name: {{ $c.namespace }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  {{- include "kora.capture.ownership" . | nindent 2 }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-cni
+  namespace: {{ $c.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  {{- include "kora.capture.ownership" . | nindent 2 }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-cni
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  {{- include "kora.capture.ownership" . | nindent 2 }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-cni
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kora-cni
+subjects:
+  - kind: ServiceAccount
+    name: kora-cni
+    namespace: {{ $c.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  {{- include "kora.capture.ownership" . | nindent 2 }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-cni-provider
+  namespace: {{ $c.ciliumNamespace | default "kube-system" }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["cilium-config"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  {{- include "kora.capture.ownership" . | nindent 2 }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-cni-provider
+  namespace: {{ $c.ciliumNamespace | default "kube-system" }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kora-cni-provider
+subjects:
+  - kind: ServiceAccount
+    name: kora-cni
+    namespace: {{ $c.namespace }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  {{- include "kora.capture.ownership" . | nindent 2 }}
+  name: kora-cni
+  namespace: {{ $c.namespace }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kora-cni
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kora-cni
+        sidecar.istio.io/inject: "false"
+    spec:
+      serviceAccountName: kora-cni
+      dnsPolicy: ClusterFirst
+      {{- include "kora.imagePullSecrets" . | nindent 6 }}
+      nodeSelector:
+        {{- mustMergeOverwrite (deepCopy $c.nodeSelector) (dict "kubernetes.io/os" "linux") | toYaml | nindent 8 }}
+      {{- with ($c.tolerations | default .Values.global.tolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: installer
+          image: {{ include "kora.imageRef" (dict "root" . "image" $c.image) | quote }}
+          imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" $c.image) }}
+          args: ["install"]
+          env:
+            - name: CONFLIST
+              value: {{ required "set the provider .conflist filename" $c.conflist | quote }}
+            - name: CILIUM_NAMESPACE
+              value: {{ $c.ciliumNamespace | default "kube-system" | quote }}
+            - name: DNS_IP
+              value: {{ $c.dnsIP | default "" | quote }}
+          securityContext:
+            privileged: true
+            readOnlyRootFilesystem: true
+            runAsUser: 0
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 15022
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            - name: bin
+              mountPath: /host/bin
+            - name: conf
+              mountPath: /host/conf
+      volumes:
+        - name: bin
+          hostPath:
+            path: {{ $c.binDir | quote }}
+            type: Directory
+        - name: conf
+          hostPath:
+            path: {{ $c.confDir | quote }}
+            type: Directory
+{{- end }}

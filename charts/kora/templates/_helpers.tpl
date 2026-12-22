@@ -105,7 +105,8 @@ Takes (dict "root" $ "image" <image map>).
 {{- end }}
 
 {{- define "kora.imagePullPolicy" -}}
-{{- $img := (index .root.Values .name).image -}}
+{{- $img := .image -}}
+{{- if not $img }}{{ $img = (index .root.Values .name).image }}{{ end -}}
 {{- $img.pullPolicy | default .root.Values.global.imagePullPolicy | default "IfNotPresent" }}
 {{- end }}
 
@@ -249,14 +250,19 @@ capabilities:
 {{- end }}
 
 {{/*
-Pod annotations that route the Istio sidecar's certificate through SPIRE and
+Standalone pods request CNI capture and disable Istio injection.
+With Istio, annotations route the sidecar's certificate through SPIRE and
 mount the SPIFFE workload socket. Annotation-driven so it works on any
 conforming Istio, with no custom injection template. IN_MESH keeps Istio's
 peer-metadata headers off calls that leave the mesh, so they cannot expose pod
-details to third parties. An optional drainSecs keeps the sidecar serving that
+details to third parties. An optional Istio drainSecs keeps the sidecar serving that
 long after SIGTERM so in-flight streams finish. Takes (dict "root" $ "drainSecs" <int>).
 */}}
 {{- define "kora.spireProxyAnnotations" -}}
+{{- if .root.Values.standalone.enabled }}
+runkora.io/capture: service
+sidecar.istio.io/inject: "false"
+{{- else }}
 proxy.istio.io/config: |
   holdApplicationUntilProxyStarts: true
   proxyMetadata:
@@ -269,23 +275,32 @@ proxy.istio.io/config: |
   terminationDrainDuration: {{ . }}s
   {{- end }}
 {{- end }}
+{{- end }}
 
 {{/*
-The SPIRE volume. Named workload-socket to shadow Istio's
+Standalone mounts the projected proof, public trust bundle and private proxy volumes.
+With SPIRE, workload-socket shadows Istio's
 own emptyDir of that name; the injector keeps the pod's definition, so the
 CSI socket lands at the path the proxy checks for an external SDS socket.
 */}}
 {{- define "kora.spireVolumes" -}}
+{{- if .Values.standalone.enabled }}
+{{ include "kora.workloadIdentity.volumes" . }}
+{{ include "kora.envoy.volumes" . }}
+{{- else }}
 - name: workload-socket
   csi:
     driver: csi.spiffe.io
     readOnly: true
 {{- end }}
+{{- end }}
 
 {{- define "kora.spireVolumeMount" -}}
+{{- if not .Values.standalone.enabled }}
 - name: workload-socket
   mountPath: /run/secrets/workload-spiffe-uds
   readOnly: true
+{{- end }}
 {{- end }}
 
 {{/*
@@ -540,6 +555,9 @@ Config modules of the shared platform packages. Take the root context.
 internal/platform/observability:
   logFormat: {{ .Values.global.logFormat | toJson }}
   tenantOtlpEndpoint: {{ $obs.otlpEndpoint | toJson }}
+  {{- if .Values.standalone.enabled }}
+  tenantOtlpDisabled: true
+  {{- end }}
   {{- if ne (toString $obs.samplingRate) "" }}
   samplingRate: {{ $obs.samplingRate | float64 }}
   {{- end }}
@@ -870,7 +888,7 @@ Where the Istio ingress gateway pods run and how to select them: kora's own
 (gateway.create) in the system namespace, or an existing one per gateway.byo.
 */}}
 {{- define "kora.gatewayWorkloadNamespace" -}}
-{{- if .Values.gateway.create -}}
+{{- if or .Values.gateway.create .Values.standalone.enabled -}}
 {{ include "kora.systemNamespace" . }}
 {{- else -}}
 {{ .Values.gateway.byo.namespace | default .Values.istio.namespace }}
@@ -878,7 +896,7 @@ Where the Istio ingress gateway pods run and how to select them: kora's own
 {{- end }}
 
 {{- define "kora.gatewayWorkloadSelector" -}}
-{{- if .Values.gateway.create -}}
+{{- if or .Values.gateway.create .Values.standalone.enabled -}}
 app: {{ .Values.ingressGateway.name }}
 {{- else -}}
 {{ toYaml .Values.gateway.byo.selector }}
@@ -933,4 +951,9 @@ app.kubernetes.io/component: events
 {{- end }}
 {{- define "kora.koraEvents.selectorLabels" -}}
 app: kora-events
+{{- end }}
+
+{{/* Standalone service capture reserves 8080 for authenticated application traffic. */}}
+{{- define "kora.operator.metricsPort" -}}
+{{ ternary 9465 8080 .Values.standalone.enabled }}
 {{- end }}

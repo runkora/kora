@@ -1,0 +1,4 @@
+standalone:
+  enabled: true
+gateway:
+  create: false

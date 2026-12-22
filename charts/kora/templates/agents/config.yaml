@@ -58,6 +58,7 @@ cmd/kora-agents:
   metrics:
     port: {{ .Values.global.metrics.port | default 9464 }}
   kubernetes:
+    standalone: {{ .Values.standalone.enabled }}
     systemNamespace: {{ include "kora.systemNamespace" . | toJson }}
   platform:
     trustDomain: {{ include "kora.trustDomain" . | toJson }}

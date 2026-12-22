@@ -1,0 +1,39 @@
+{{- if and .Values.standalone.enabled .Values.networkPolicy.enabled (.Capabilities.APIVersions.Has "cilium.io/v2/CiliumNetworkPolicy") }}
+# Cilium distinguishes the control plane from external CIDRs.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: {{ include "kora.systemNamespace" . }}
+  name: workload-kube-api
+spec:
+  endpointSelector:
+    matchLabels:
+      runkora.io/kube-api-client: "true"
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
+---
+# A remote API server can have a Cilium identity instead of matching ipBlock.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: {{ include "kora.systemNamespace" . }}
+  name: allow-apiserver-webhook
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "kora.operator.selectorLabels" . | nindent 6 }}
+  ingress:
+    - fromEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "9443"
+              protocol: TCP
+{{- end }}

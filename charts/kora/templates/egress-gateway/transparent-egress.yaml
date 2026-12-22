@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 # EnvoyFilter: TRANSPARENT egress encapsulation for sandbox pods.
 #
 # This is the enforced egress chokepoint (docs/adr/2026-06-06-jit-credential-
@@ -299,4 +300,5 @@ spec:
                 cluster: kora_egress_encap_cluster
                 tunneling_config:
                   hostname: "%REQUESTED_SERVER_NAME%:%DOWNSTREAM_LOCAL_PORT%"
+{{- end }}
 {{- end }}

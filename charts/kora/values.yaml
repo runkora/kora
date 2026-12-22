@@ -1292,3 +1292,68 @@ opaGateway:
   priorityClassName: ""
   podAnnotations: {}
   podLabels: {}
+
+standalone:
+  # -- Require networkPolicy.enabled=true, gateway.create=false and frontend.ingress.enabled=false.
+  # Keep the egress gateway ports at 8085 and 8086 and the triggers.authorizationPolicy values as shipped.
+  # For offline Cilium renders pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`. The operator serves metrics on port 9465.
+  # In the system namespace provision Secret kora-workload-issuer (ca.crt, ca.key, tls.crt, tls.key) and ConfigMap kora-workload-bundle (bundle.pem).
+  enabled: false
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  identity:
+    # -- Issuer replicas. Two or more enable a disruption budget.
+    replicas: 2
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+    image:
+      repository: kora-workload-identity
+      tag: ""
+      digest: ""
+  renderer:
+    image:
+      repository: kora-envoy-config
+      tag: ""
+      digest: ""
+  envoy:
+    # -- Worker threads per Envoy process.
+    concurrency: 2
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        memory: 256Mi
+    image:
+      registry: docker.io
+      repository: envoyproxy/envoy
+      tag: v1.36.4
+      digest: sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566
+  capture:
+    # -- Privileged installer namespace. Provision any global.imagePullSecrets here.
+    namespace: kora-cni
+    image:
+      repository: kora-cni
+      tag: ""
+      digest: ""
+    nodeSelector: {}
+    tolerations: []
+    binDir: /opt/cni/bin
+    confDir: /etc/cni/net.d
+    # -- Existing CNI provider list to chain.
+    conflist: 05-cilium.conflist
+    ciliumNamespace: kube-system
+    dnsIP: ""
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        memory: 128Mi

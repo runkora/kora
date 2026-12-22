@@ -73,8 +73,10 @@ spec:
         - port: 8097
         - port: 8098
         - port: 8099
+        {{- if not $.Values.standalone.enabled }}
         - port: 15006
         - port: 15008
+        {{- end }}
         - port: 15090
   egress:
     - to:
@@ -93,8 +95,10 @@ spec:
         - port: 8097
         - port: 8098
         - port: 8099
+        {{- if not $.Values.standalone.enabled }}
         - port: 15006
         - port: 15008
+        {{- end }}
 ---
 # mTLS traffic from tenant namespaces, one rule per destination: identity-proxy
 # exchanging tokens with identity on 8080, session-manager pushing events to
@@ -263,13 +267,9 @@ spec:
 {{- with .Values.global.metrics }}
 {{- if .scraperNamespace }}
 {{- if include "kora.metricsPrometheus" $ }}
-# Prometheus /metrics scrape traffic for every internal/platform/metrics
-# service, from the namespace named by global.metrics.scraperNamespace (empty
-# by default: nothing opens until an operator names where their scraper
-# runs). NetworkPolicy ingress alone is not sufficient to complete a scrape on
-# this mesh: Istio enforces mTLS east-west, so a scraper with no Istio sidecar
-# is still rejected at the target's Envoy regardless of this rule. See
-# docs/adr/2026-10-06-prometheus-metrics-endpoints.md, Decision.
+# The scraper namespace can reach metrics endpoints. Istio deployments also
+# require mesh authentication. Standalone triggers admit only system callers
+# on their application port and do not expose external metrics scraping.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -278,7 +278,15 @@ metadata:
   labels:
     {{- include "kora.labels" $ | nindent 4 }}
 spec:
+  {{- if $.Values.standalone.enabled }}
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values: [kora-triggers]
+  {{- else }}
   podSelector: {}
+  {{- end }}
   policyTypes:
     - Ingress
   ingress:
@@ -291,11 +299,10 @@ spec:
           protocol: TCP
 ---
 {{- end }}
-# The operator's own controller-runtime metrics (port 8080, fixed,
-# independent of global.metrics.exporter; see operator/deployment.yaml) are
-# scraped the same way, but scoped to the operator's own pods: 8080 is also
-# identity's and kora-agents' real API port, so a rule on podSelector: {}
-# would open their application traffic to the scraper namespace too.
+# The scraper namespace scopes direct access without a mesh certificate.
+# See docs/adr/2026-10-06-prometheus-metrics-endpoints.md.
+# Restrict controller-runtime scrapes to operator pods. The Istio profile
+# shares port 8080 with identity and kora-agents.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -315,7 +322,7 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: {{ .scraperNamespace }}
       ports:
-        - port: 8080
+        - port: {{ include "kora.operator.metricsPort" $ }}
           protocol: TCP
 ---
 {{- end }}
@@ -344,6 +351,7 @@ spec:
       ports:
         - port: 8090
           protocol: TCP
+{{- if not $.Values.standalone.enabled }}
 ---
 # xDS: every Envoy sidecar's config feed.
 apiVersion: networking.k8s.io/v1
@@ -364,6 +372,7 @@ spec:
               kubernetes.io/metadata.name: {{ $.Values.istio.namespace }}
       ports:
         - port: 15012
+{{- end }}
 ---
 # The API server is host-networked and cannot be selected by pod/namespace
 # selector, hence the open ipBlock.
@@ -543,11 +552,13 @@ spec:
         # kora-events: the event read API and stream.
         - port: 8099
           protocol: TCP
+        {{- if not $.Values.standalone.enabled }}
         - port: 15006
           protocol: TCP
         - port: 15008
           protocol: TCP
-{{- if $.Values.gateway.create }}
+        {{- end }}
+{{- if or $.Values.gateway.create $.Values.standalone.enabled }}
 ---
 # The load balancer's way into the listener and readiness ports, and the
 # gateway's way out to the edge OPA for ext_authz. Application ports come from
@@ -568,10 +579,12 @@ spec:
     - Egress
   ingress:
     - ports:
-        - port: {{ $.Values.gateway.ports.http }}
+        - port: {{ ternary "edge-http" (toString $.Values.gateway.ports.http) $.Values.standalone.enabled }}
           protocol: TCP
-        - port: {{ $.Values.gateway.ports.https }}
+        {{- if or (not $.Values.standalone.enabled) $.Values.gateway.tls.enabled }}
+        - port: {{ ternary "edge-https" (toString $.Values.gateway.ports.https) $.Values.standalone.enabled }}
           protocol: TCP
+        {{- end }}
         - port: 15021
           protocol: TCP
   egress:

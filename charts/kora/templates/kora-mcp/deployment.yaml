@@ -31,6 +31,7 @@ spec:
         {{- include "kora.spireVolumes" . | nindent 8 }}
         {{- include "kora.configVolume" (dict "root" $ "name" "koraMcp" "configMap" "kora-mcp-config" "modules" (include "kora.koraMcp.configModules" . | fromYaml)) | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "koraMcp") | nindent 8 }}
+      {{- include "kora.standalone.initSpec" . }}
       containers:
         - name: kora-mcp
           image: {{ include "kora.image" (dict "root" $ "name" "koraMcp") | quote }}
@@ -40,8 +41,10 @@ spec:
           env:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "koraMcp") | nindent 12 }}
             {{- include "kora.goMemLimitEnv" (dict "root" $ "name" "koraMcp") | nindent 12 }}
+            {{- if not .Values.standalone.enabled }}
             - name: SPIFFE_ENDPOINT_SOCKET
               value: "unix:///run/secrets/workload-spiffe-uds/socket"
+            {{- end }}
             {{- include "kora.extraEnv" (dict "root" $ "name" "koraMcp" "telemetry" true) | nindent 12 }}
           ports:
             - name: http

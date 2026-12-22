@@ -34,6 +34,7 @@ spec:
         {{- include "kora.spireVolumes" . | nindent 8 }}
         {{- include "kora.configVolume" (dict "root" $ "name" "slackMcp" "configMap" "kora-slack-mcp-config" "modules" (include "kora.slackMcp.configModules" . | fromYaml)) | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "slackMcp") | nindent 8 }}
+      {{- include "kora.standalone.initSpec" . }}
       containers:
         - name: kora-slack-mcp
           image: {{ include "kora.image" (dict "root" $ "name" "slackMcp") | quote }}
@@ -43,8 +44,10 @@ spec:
           env:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "slackMcp") | nindent 12 }}
             {{- include "kora.goMemLimitEnv" (dict "root" $ "name" "slackMcp") | nindent 12 }}
+            {{- if not .Values.standalone.enabled }}
             - name: SPIFFE_ENDPOINT_SOCKET
               value: "unix:///run/secrets/workload-spiffe-uds/socket"
+            {{- end }}
             {{- include "kora.extraEnv" (dict "root" $ "name" "slackMcp" "telemetry" true) | nindent 12 }}
           ports:
             - name: http

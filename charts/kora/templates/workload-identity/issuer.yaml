@@ -1,0 +1,144 @@
+{{- if .Values.standalone.enabled }}
+{{- $ns := include "kora.systemNamespace" . }}
+{{- $image := include "kora.imageRef" (dict "root" $ "image" .Values.standalone.identity.image) }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-workload-identity
+  namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-workload-identity
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, watch]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [replicasets, deployments]
+    verbs: [get]
+  - apiGroups: [runkora.io]
+    resources: [koratenants, mcpservers]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-workload-identity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kora-workload-identity
+subjects:
+  - kind: ServiceAccount
+    name: kora-workload-identity
+    namespace: {{ $ns }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-workload-identity
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app.kubernetes.io/name: kora-workload-identity
+  ports:
+    - name: tls-issuer
+      port: 8443
+      targetPort: 8443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-workload-identity
+  namespace: {{ $ns }}
+spec:
+  replicas: {{ .Values.standalone.identity.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kora-workload-identity
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kora-workload-identity
+        runkora.io/kube-api-client: "true"
+        sidecar.istio.io/inject: "false"
+    spec:
+      serviceAccountName: kora-workload-identity
+      {{- include "kora.imagePullSecrets" . | nindent 6 }}
+      {{- include "kora.scheduling" (dict "root" $ "name" "standalone") | nindent 6 }}
+      {{- if not (or .Values.global.topologySpreadConstraints .Values.standalone.topologySpreadConstraints) }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: kora-workload-identity
+      {{- end }}
+      securityContext:
+        {{- include "kora.podSecurityContext" (dict "uid" 1350) | nindent 8 }}
+      volumes:
+        - name: signer
+          secret:
+            secretName: kora-workload-issuer
+            defaultMode: 0440
+      containers:
+        - name: issuer
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" .Values.standalone.identity.image) }}
+          command: ["/app/kora", "serve"]
+          env:
+            - name: TRUST_DOMAIN
+              value: {{ include "kora.trustDomain" . | quote }}
+            - name: GATEWAY_NAME
+              value: {{ .Values.ingressGateway.name | quote }}
+            - name: SYSTEM_NAMESPACE
+              value: {{ $ns | quote }}
+          securityContext:
+            {{- include "kora.containerSecurityContext" (dict) | nindent 12 }}
+          resources:
+            {{- toYaml .Values.standalone.identity.resources | nindent 12 }}
+          volumeMounts:
+            - name: signer
+              mountPath: /var/run/kora/issuer
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 15022
+            periodSeconds: 5
+            failureThreshold: 1
+{{- if gt (int .Values.standalone.identity.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+  name: kora-workload-identity
+  namespace: {{ $ns }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kora-workload-identity
+{{- end }}
+{{- end }}

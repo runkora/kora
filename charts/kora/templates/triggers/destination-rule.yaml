@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 # East-west callers need client mTLS pinned to the workload's SPIFFE identity,
 # otherwise in-mesh requests fail with cx_connect_fail.
@@ -16,4 +17,5 @@ spec:
       mode: ISTIO_MUTUAL
       subjectAltNames:
         - "spiffe://{{ include "kora.trustDomain" . }}/system/kora-triggers"
+{{- end }}
 {{- end }}

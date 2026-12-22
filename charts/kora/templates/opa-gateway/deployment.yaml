@@ -32,6 +32,7 @@ spec:
         - name: opa-config
           configMap:
             name: kora-opa-gateway-config
+      {{- include "kora.standalone.initSpec" . }}
       containers:
         - name: opa
           image: {{ include "kora.image" (dict "root" $ "name" "opaGateway") | quote }}

@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 # AuthorizationPolicy: restrict the cross-tenant gateway bundle endpoint to
 # the opa-gateway workload only.
@@ -47,4 +48,4 @@ spec:
             notPrincipals:
               - "{{ include "kora.trustDomain" . }}/system/opa-gateway"
 {{- end }}
-
+{{- end }}

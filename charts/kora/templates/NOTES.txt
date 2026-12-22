@@ -3,7 +3,7 @@ kora {{ .Chart.AppVersion }} installed in namespace {{ include "kora.systemNames
 Hosts:
   dashboard  https://{{ include "kora.frontendHost" . }}
   api        https://{{ include "kora.apiHost" . }}
-{{- if .Values.gateway.create }}
+{{- if or .Values.gateway.create .Values.standalone.enabled }}
 
 Ingress gateway Service: {{ .Values.ingressGateway.name }} (type {{ .Values.ingressGateway.service.type }}).
 Point DNS for both hosts at it.
@@ -11,6 +11,12 @@ Point DNS for both hosts at it.
 
 Bound to the customer-owned Istio Gateway "{{ .Values.gateway.name }}". That gateway
 must carry the SPIRE wiring in deploy/reference/values/gateway-byo.yaml.
+{{- end }}
+
+{{- if .Values.standalone.enabled }}
+The issuer reads Secret kora-workload-issuer and ConfigMap kora-workload-bundle
+in {{ include "kora.systemNamespace" . }}.
+
 {{- end }}
 
 Prerequisites are verified by the operator's preflight. Check it with:

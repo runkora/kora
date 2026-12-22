@@ -8,12 +8,20 @@ metadata:
   labels:
     {{- include "kora.operator.labels" . | nindent 4 }}
 rules:
+  {{- if .Values.standalone.enabled }}
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["kora-workload-identity"]
+    verbs: ["get"]
+  {{- end }}
   - apiGroups: ["runkora.io"]
     resources: ["inferenceproviders"]
     verbs: ["get", "list", "watch"]
+  {{- if not .Values.standalone.enabled }}
   - apiGroups: ["networking.istio.io"]
     resources: ["serviceentries"]
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  {{- end }}
   {{- if .Values.slackMcp.enabled }}
   # The operator sets the Slack MCP server's replicas.
   - apiGroups: ["apps"]

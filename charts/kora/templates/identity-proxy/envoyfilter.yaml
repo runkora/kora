@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 # EnvoyFilter: identity-proxy ext_proc integration.
 #
 # The identity-proxy is the MANDATORY trust enforcement point for all kora
@@ -83,3 +84,4 @@ spec:
                           # identity-proxy container and istio-proxy (chart helper or operator webhook).
                           path: /run/kora/identity-proxy.sock
           http2_protocol_options: {}
+{{- end }}

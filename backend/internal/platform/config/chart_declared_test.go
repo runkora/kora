@@ -11,12 +11,17 @@ import (
 // decoded document per resource.
 func renderDocs(t *testing.T, templates ...string) []map[string]any {
 	t.Helper()
+	return renderDocsWithValues(t, "", templates...)
+}
+
+func renderDocsWithValues(t *testing.T, values string, templates ...string) []map[string]any {
+	t.Helper()
 	var args []string
 	for _, tpl := range templates {
 		args = append(args, "-s", tpl)
 	}
 	var docs []map[string]any
-	for doc := range strings.SplitSeq(renderChart(t, "", args...), "\n---\n") {
+	for doc := range strings.SplitSeq(renderChart(t, values, args...), "\n---\n") {
 		var m map[string]any
 		if err := yaml.Unmarshal([]byte(doc), &m); err != nil {
 			t.Fatalf("parse rendered document: %v\n%s", err, doc)

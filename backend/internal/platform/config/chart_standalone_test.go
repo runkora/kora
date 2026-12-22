@@ -1,0 +1,163 @@
+package config_test
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+
+	operatorConfig "github.com/runkora/kora/backend/cmd/operator/config"
+	"github.com/runkora/kora/backend/internal/operator"
+	"github.com/runkora/kora/backend/internal/platform/envoyconfig"
+	"github.com/runkora/kora/backend/internal/platform/ports"
+)
+
+const standaloneValues = "standalone: {enabled: true}\ngateway: {create: false}\n"
+
+func TestChartStandalone(t *testing.T) {
+	docs := renderDocsWithValues(t, standaloneValues+`global:
+  nodeSelector: {pool: kora}
+  tolerations: [{key: workloads, operator: Exists}]
+  imagePullPolicy: Always
+  metrics: {scraperNamespace: monitoring}
+ingressGateway: {replicaCount: 2}
+`)
+	var edge envoyconfig.Edge
+	budgets := map[string]bool{}
+	var metrics bool
+	want := map[string]bool{"kora-workload-identity": false, "kora-cni": false, "kora-gateway": false, "kora-operator": false, "kora-policy-service": false}
+	for _, doc := range docs {
+		version, _ := doc["apiVersion"].(string)
+		name, _ := field(doc, "metadata", "name").(string)
+		if strings.Contains(version, "istio.io") || strings.Contains(version, "spire.spiffe.io") {
+			t.Errorf("%s still requires %s", name, version)
+		}
+		if doc["kind"] == "PodDisruptionBudget" {
+			budgets[name] = true
+		}
+		if name == "allow-prometheus-scrape-ingress-operator" {
+			rule := field(doc, "spec", "ingress").([]any)[0]
+			metrics = field(doc, "spec", "podSelector", "matchLabels", "app") == "kora-operator" &&
+				field(field(rule, "ports").([]any)[0], "port") == float64(ports.StandaloneOperatorMetrics)
+		}
+		if doc["kind"] != "Deployment" && doc["kind"] != "DaemonSet" {
+			continue
+		}
+		if _, ok := want[name]; ok {
+			want[name] = true
+		}
+		template := field(doc, "spec", "template")
+		if doc["kind"] == "Deployment" && field(template, "spec", "nodeSelector", "pool") != "kora" {
+			t.Errorf("%s ignores global.nodeSelector", name)
+		}
+		if name == "kora-operator" && field(template, "metadata", "annotations", "prometheus.io/port") != strconv.Itoa(ports.StandaloneOperatorMetrics) {
+			t.Error("operator scrape annotation differs from the metrics listener")
+		}
+		if name == "kora-cni" || name == "kora-workload-identity" {
+			if ts, _ := field(template, "spec", "tolerations").([]any); len(ts) != 1 || field(ts[0], "key") != "workloads" {
+				t.Errorf("%s ignores global tolerations", name)
+			}
+			containers, _ := field(template, "spec", "containers").([]any)
+			if len(containers) != 1 {
+				t.Fatalf("expected one container for %s", name)
+			}
+			checkHTTPProbe(t, containers[0], "readinessProbe")
+		}
+		if field(template, "metadata", "labels", "spiffe.io/component") == nil {
+			continue
+		}
+		init, _ := field(template, "spec", "initContainers").([]any)
+		for i, n := range []string{"kora-capture-check", "workload-identity", "kora-envoy-config"} {
+			if len(init) <= i || field(init[i], "name") != n {
+				t.Errorf("%s needs %s at init index %d", name, n, i)
+			} else if n == "workload-identity" {
+				if field(init[i], "imagePullPolicy") != "Always" {
+					t.Errorf("%s ignores global.imagePullPolicy", name)
+				}
+				checkHTTPProbe(t, init[i], "startupProbe")
+				checkHTTPProbe(t, init[i], "readinessProbe")
+			}
+		}
+		if name == "kora-gateway" && len(init) >= 3 {
+			for _, e := range field(init[2], "env").([]any) {
+				if field(e, "name") == "EDGE_CONFIG" {
+					if err := json.Unmarshal([]byte(field(e, "value").(string)), &edge); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}
+		if field(template, "metadata", "annotations", "runkora.io/capture") != "service" {
+			t.Errorf("%s missing capture annotation", name)
+		}
+	}
+	if !metrics || !budgets["kora-gateway"] || !budgets["kora-workload-identity"] {
+		t.Errorf("operator scrape policy = %v, disruption budgets = %v", metrics, budgets)
+	}
+	if len(edge.Routes) < 4 || edge.Routes[0].Rewrite != "/v1/.well-known/oauth-protected-resource" ||
+		edge.Routes[2].Prefix != "/internal/declared/" || !edge.Routes[2].Deny || edge.Routes[len(edge.Routes)-1].Prefix != "/" {
+		t.Errorf("unexpected API route order or actions: %+v", edge.Routes)
+	}
+	for name, seen := range want {
+		if !seen {
+			t.Errorf("%s missing", name)
+		}
+	}
+}
+
+func checkHTTPProbe(t *testing.T, container any, kind string) {
+	t.Helper()
+	probe := field(container, kind)
+	if field(probe, "exec") != nil || field(probe, "httpGet", "path") != "/readyz" || field(probe, "httpGet", "port") != float64(ports.WorkloadReadiness) {
+		t.Errorf("%v %s must use the in-process readiness listener, got %v", field(container, "name"), kind, probe)
+	}
+}
+
+func TestChartStandaloneGuards(t *testing.T) {
+	for _, setting := range []string{
+		"standalone.identity.replicas=0", "standalone.envoy.concurrency=invalid",
+		"gateway.create=true", "frontend.ingress.enabled=true", "networkPolicy.enabled=false",
+		"egressGateway.connectPort=9085", "egressGateway.adminPort=9086",
+		"triggers.authorizationPolicy.enabled=false", "triggers.authorizationPolicy.systemPrincipals={other}",
+		"triggers.authorizationPolicy.meshPrincipals={other}", "triggers.authorizationPolicy.metricsScraperPrincipals={other}",
+		"triggers.authorizationPolicy.metricsScraperIPBlocks={10.0.0.0/8}",
+	} {
+		key, _, _ := strings.Cut(setting, "=")
+		if out, err := helmTemplate(t, standaloneValues, "--set", setting); err == nil || !strings.Contains(out, key) {
+			t.Errorf("expected standalone render to reject %s, got %v: %.300s", setting, err, out)
+		}
+	}
+	renderChart(t, "egressGateway: {connectPort: 9085, adminPort: 9086}\n")
+}
+
+func TestChartStandaloneEndpoints(t *testing.T) {
+	tls := renderChart(t, standaloneValues, "--set", "gateway.tls.enabled=true")
+	cfg := loadRendered[operatorConfig.Config](t, tls, "cmd/operator")
+	if _, err := operator.ParseStandaloneInjection(cfg.Install.StandaloneInjection); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"targetPort: edge-https", "port: edge-https", "secretName: \"kora-gateway-tls\"", "containerPort: " + strconv.Itoa(ports.StandaloneOperatorMetrics)} {
+		if !strings.Contains(tls, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	ingress := renderChart(t, standaloneValues, "--set", "gateway.ingress.enabled=true,gateway.ports.http=8888", "-s", "templates/platform/gateway-ingress.yaml")
+	if strings.Count(ingress, "number: 8888") != 2 {
+		t.Error("ingress does not route both hosts to the gateway Service port")
+	}
+}
+
+func TestChartStandaloneCiliumWebhook(t *testing.T) {
+	const capability = "cilium.io/v2/CiliumNetworkPolicy"
+	policy := renderChart(t, standaloneValues, "--api-versions", capability, "-s", "templates/capture/api-policy.yaml", "-s", "templates/workload-identity/networkpolicy.yaml")
+	for _, rule := range []string{"name: workload-kube-api", "toEntities:\n        - kube-apiserver", "port: \"6443\"", "name: workload-enrollment", "name: workload-issuer-egress", "port: " + strconv.Itoa(ports.WorkloadIssuer), "app: kora-operator", "fromEntities:\n        - kube-apiserver", "port: \"9443\""} {
+		if !strings.Contains(policy, rule) {
+			t.Errorf("missing API or issuer rule %q in %s", rule, policy)
+		}
+	}
+	for _, other := range []string{renderChart(t, standaloneValues), renderChart(t, "", "--api-versions", capability)} {
+		if strings.Contains(other, "kind: CiliumNetworkPolicy") {
+			t.Error("Cilium policy requires standalone enforcement and the Cilium API")
+		}
+	}
+}

@@ -1,0 +1,39 @@
+{{- if and .Values.standalone.enabled .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: workload-enrollment
+  namespace: {{ include "kora.systemNamespace" . }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kora-workload-identity
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              runkora.io/role: tenant
+      ports:
+        - port: 8443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: workload-issuer-egress
+  namespace: {{ include "kora.systemNamespace" . }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: spiffe.io/component
+        operator: Exists
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kora-workload-identity
+      ports:
+        - port: 8443
+{{- end }}

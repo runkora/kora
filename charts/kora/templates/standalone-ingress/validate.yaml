@@ -1,0 +1,26 @@
+{{- if .Values.standalone.enabled }}
+{{- range $field, $value := dict "identity.replicas" .Values.standalone.identity.replicas "envoy.concurrency" .Values.standalone.envoy.concurrency }}
+{{- if not (regexMatch "^[1-9][0-9]*$" (toString $value)) }}
+{{- fail (printf "standalone.%s must be a positive integer" $field) }}
+{{- end }}
+{{- end }}
+{{- if not .Values.networkPolicy.enabled }}
+{{- fail "standalone workloads require networkPolicy.enabled=true" }}
+{{- end }}
+{{- if or (ne (toString .Values.egressGateway.connectPort) "8085") (ne (toString .Values.egressGateway.adminPort) "8086") }}
+{{- fail "standalone capture requires egressGateway.connectPort=8085 and egressGateway.adminPort=8086" }}
+{{- end }}
+{{- $auth := .Values.triggers.authorizationPolicy }}
+{{- $expected := list "frontend" "ingress-gateway" "kora-mcp" }}
+{{- if not $auth.enabled }}
+{{- fail "standalone requires triggers.authorizationPolicy.enabled=true" }}
+{{- end }}
+{{- if not (deepEqual (sortAlpha $auth.systemPrincipals) (sortAlpha $expected)) }}
+{{- fail "standalone requires the default triggers.authorizationPolicy.systemPrincipals" }}
+{{- end }}
+{{- range $key := list "meshPrincipals" "metricsScraperPrincipals" "metricsScraperIPBlocks" }}
+{{- if index $auth $key }}
+{{- fail (printf "standalone requires empty triggers.authorizationPolicy.%s" $key) }}
+{{- end }}
+{{- end }}
+{{- end }}

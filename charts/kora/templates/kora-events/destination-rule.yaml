@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 {{- if .Values.platform.spiffe.enabled }}
 # SPIFFE-backed mutual TLS for traffic to kora-events, from the ingress
 # gateway, kora-triggers, kora-agents and kora-mcp.
@@ -16,4 +17,5 @@ spec:
       mode: ISTIO_MUTUAL
       subjectAltNames:
         - "spiffe://{{ include "kora.trustDomain" . }}/system/kora-events"
+{{- end }}
 {{- end }}

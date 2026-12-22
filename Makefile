@@ -1423,6 +1423,7 @@ generate-check: generate ## Fail if the generated deepcopy functions or CRDs are
 .PHONY: chart-lint
 chart-lint: ## Lint the Helm charts (helm lint with ci/ values)
 	@helm lint charts/kora -f charts/kora/ci/default-values.yaml
+	@helm lint charts/kora -f charts/kora/ci/default-values.yaml -f charts/kora/ci/standalone-values.yaml
 	@helm lint charts/kora -f charts/kora/ci/default-values.yaml -f charts/kora/ci/theme-values.yaml
 	@helm lint charts/kora -f charts/kora/ci/default-values.yaml -f charts/kora/ci/inference-gateway-ha-values.yaml
 	@helm lint charts/kora-crds

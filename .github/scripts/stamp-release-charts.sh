@@ -21,7 +21,7 @@ cp charts/kora/values.yaml "${work}"
 : > images.txt
 
 components=$(yq -o=json '.' "${work}" \
-  | jq -r 'to_entries[] | select((.value | type) == "object" and (.value.image.repository? // "") != "") | .key')
+  | jq -r 'paths(objects | select((.image.repository? // "") != "")) | join(".")')
 
 digest_of() {
   local digest
@@ -34,9 +34,15 @@ for key in ${components}; do
   registry=$(yq -r ".${key}.image.registry // \"\"" "${work}")
   repo=$(yq -r ".${key}.image.repository" "${work}")
   reg="${registry:-${REGISTRY}/${IMAGE_NAMESPACE}}"
+  digest=$(yq -r ".${key}.image.digest // \"\"" "${work}")
   tag=$(yq -r ".${key}.image.tag // \"\"" "${work}")
-  digest=$(digest_of "${reg}/${repo}:${tag:-${TAG}}")
-  yq -i ".${key}.image.digest = \"${digest}\"" "${work}"
+  if [ -z "${digest}" ]; then
+    digest=$(digest_of "${reg}/${repo}:${tag:-${TAG}}")
+    yq -i ".${key}.image.digest = \"${digest}\"" "${work}"
+  elif [ -n "${tag}" ] && [ "${digest}" != "$(digest_of "${reg}/${repo}:${tag}")" ]; then
+    echo "::error::${key}.image.digest does not match ${repo}:${tag}" >&2
+    exit 1
+  fi
   echo "${reg}/${repo}@${digest}" >> images.txt
 done
 

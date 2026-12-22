@@ -1,3 +1,4 @@
+{{- if not .Values.standalone.enabled }}
 # VirtualService for the kora frontend.
 #
 # Routes the frontend host through the kora Gateway (or the customer-owned one
@@ -29,3 +30,4 @@ spec:
             host: kora-frontend.{{ include "kora.systemNamespace" . }}.svc.cluster.local
             port:
               number: 80
+{{- end }}
