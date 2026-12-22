@@ -17,6 +17,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/ports"
+	"github.com/runkora/kora/backend/internal/platform/workloadassignment"
 )
 
 const (
@@ -202,7 +203,7 @@ func agentAdmission(pod *corev1.Pod, ns *corev1.Namespace) string {
 		if pod.Spec.ServiceAccountName != "sandbox" {
 			return "invalid sandbox account"
 		}
-	} else if pod.Spec.ServiceAccountName != "session-manager-pool" || pod.Labels["runkora.io/pool"] != "true" {
+	} else if pod.Spec.ServiceAccountName != "session-manager-pool" || pod.Labels[workloadassignment.PoolLabel] != "true" {
 		return "invalid pool account"
 	}
 	for _, v := range pod.Spec.Volumes {
@@ -221,7 +222,7 @@ func agentAdmission(pod *corev1.Pod, ns *corev1.Namespace) string {
 func serviceAdmission(pod *corev1.Pod) bool {
 	return pod.Labels[podLabelSpiffeService] == pod.Labels[podLabelMCPServer] &&
 		pod.Spec.ServiceAccountName != "sandbox" && pod.Spec.ServiceAccountName != "session-manager-pool" &&
-		pod.Labels[podLabelRole] != podRoleSandbox && pod.Labels["runkora.io/pool"] == ""
+		pod.Labels[podLabelRole] != podRoleSandbox && pod.Labels[workloadassignment.PoolLabel] == ""
 }
 
 func validateRemaining(pod *corev1.Pod, n int) string {

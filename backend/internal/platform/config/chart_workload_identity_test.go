@@ -163,6 +163,34 @@ func TestChartWorkloadCiliumWebhook(t *testing.T) {
 	}
 }
 
+func TestSPIRESystemComponentAdmission(t *testing.T) {
+	docs := renderDocsWithValues(t, "workloadIdentity: {provider: spire}\n", "templates/workload-identity/admission.yaml")
+	admit := admissionPolicyFrom(t, docs, "kora-system-component")
+	component := map[string]any{"spiffe.io/component": "operator"}
+	preflight := map[string]any{
+		"metadata": map[string]any{"name": "kora-preflight-test", "labels": component},
+		"spec":     map[string]any{"serviceAccountName": "kora-operator"},
+	}
+	for _, tc := range []struct {
+		name    string
+		request admission
+		want    bool
+	}{
+		{"unlabelled", admission{op: "CREATE"}, true},
+		{"controller", admission{op: "CREATE", user: rsCtrl, new: component, newSpec: "kora-operator"}, true},
+		{"wrong account", admission{op: "CREATE", user: rsCtrl, new: component, newSpec: "default"}, false},
+		{"direct pod", admission{op: "CREATE", user: "installer", new: component, newSpec: "kora-operator"}, false},
+		{"installer", admission{op: "CREATE", user: "installer", obj: preflight}, true},
+		{"unauthorised preflight", admission{op: "CREATE", obj: preflight}, false},
+		{"relabel", admission{op: "UPDATE", old: component, new: map[string]any{"spiffe.io/component": "identity"}, newSpec: "kora-identity"}, false},
+		{"remove", admission{op: "UPDATE", old: component}, false},
+	} {
+		if got := admit(tc.request); got != tc.want {
+			t.Errorf("%s: admitted = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestChartWorkloadSPIRE(t *testing.T) {
 	const values = "workloadIdentity: {provider: spire}\n"
 	raw := renderChart(t, values)
