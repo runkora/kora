@@ -58,6 +58,7 @@ jobs:
               - 'scripts/check-brand-tags.go'
               # Backend tests read these files.
               - 'charts/kora-crds/generated/**'
+              - 'charts/kora/values.yaml'
               - 'deploy/local/declarative/**'
               - 'docs/guides/declarative-resources.md'
               - '.github/actions/go-toolchain/**'
