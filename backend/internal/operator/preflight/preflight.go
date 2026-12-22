@@ -28,6 +28,8 @@ import (
 
 // Config is the contract to verify against.
 type Config struct {
+	Standalone           bool
+	CaptureNamespace     string
 	TrustDomain          string
 	SystemNamespace      string
 	IstioNamespace       string
@@ -100,28 +102,31 @@ func (r *Runner) Run(ctx context.Context) Result {
 		res.Checks = append(res.Checks, Check{Name: name, OK: ok, Message: msg})
 	}
 
-	inj, err := r.injectorConfig(ctx)
-	switch {
-	case err != nil:
-		add("istio-injector", false, err.Error())
-		add("istio-version", false, "injector configuration not found")
-		add("istio-cni", false, "injector configuration not found")
-	default:
-		add("istio-injector", true, fmt.Sprintf("revision %q, Istio %s", inj.revision, inj.version))
-		ok, msg := r.versionSupported(inj.version)
-		add("istio-version", ok, msg)
-		if inj.cniEnabled {
-			add("istio-cni", true, "pilot.cni.enabled is true")
-		} else {
-			add("istio-cni", false, "istiod is not configured with pilot.cni.enabled=true; the injected istio-init container needs NET_ADMIN, which the restricted pod security profile rejects")
+	if r.Config.Standalone {
+		res.Checks = append(res.Checks, r.standaloneChecks(ctx)...)
+	} else {
+		inj, err := r.injectorConfig(ctx)
+		switch {
+		case err != nil:
+			add("istio-injector", false, err.Error())
+			add("istio-version", false, "injector configuration not found")
+			add("istio-cni", false, "injector configuration not found")
+		default:
+			add("istio-injector", true, fmt.Sprintf("revision %q, Istio %s", inj.revision, inj.version))
+			ok, msg := r.versionSupported(inj.version)
+			add("istio-version", ok, msg)
+			if inj.cniEnabled {
+				add("istio-cni", true, "pilot.cni.enabled is true")
+			} else {
+				add("istio-cni", false, "istiod is not configured with pilot.cni.enabled=true; the injected istio-init container needs NET_ADMIN, which the restricted pod security profile rejects")
+			}
+		}
+		for _, check := range []func(context.Context) Check{
+			r.cniDaemonSet, r.meshTrustDomain, r.meshPathNormalization, r.systemNamespaceInjection, r.spireWorkloadAPI, r.clusterSPIFFEIDs, r.webhooks,
+		} {
+			res.Checks = append(res.Checks, check(ctx))
 		}
 	}
-	for _, check := range []func(context.Context) Check{
-		r.cniDaemonSet, r.meshTrustDomain, r.meshPathNormalization, r.systemNamespaceInjection, r.spireWorkloadAPI, r.clusterSPIFFEIDs, r.webhooks,
-	} {
-		res.Checks = append(res.Checks, check(ctx))
-	}
-
 	r.mu.Lock()
 	r.latest = &res
 	r.mu.Unlock()
@@ -474,4 +479,33 @@ func (l *Loop) Start(ctx context.Context) error {
 		}
 		timer.Reset(l.nextDelay(res.OK()))
 	}
+}
+
+func (r *Runner) standaloneChecks(ctx context.Context) []Check {
+	ds := &appsv1.DaemonSet{}
+	err := r.Client.Get(ctx, client.ObjectKey{Namespace: r.Config.CaptureNamespace, Name: "kora-cni"}, ds)
+	capture := Check{Name: "kora-cni", Message: "capture installer unavailable or incomplete"}
+	if err != nil {
+		capture.Message = err.Error()
+	} else if ds.Status.DesiredNumberScheduled > 0 && ds.Status.NumberReady == ds.Status.DesiredNumberScheduled && ds.Status.UpdatedNumberScheduled == ds.Status.DesiredNumberScheduled && ds.Status.ObservedGeneration >= ds.Generation {
+		capture.OK = true
+		capture.Message = "capture installer ready"
+	}
+	ns := &corev1.Namespace{}
+	mesh := Check{Name: "capture-owner", Message: "system namespace has conflicting mesh injection"}
+	if err = r.Client.Get(ctx, client.ObjectKey{Name: r.Config.SystemNamespace}, ns); err != nil {
+		mesh.Message = err.Error()
+	} else if ns.Labels["istio-injection"] != "enabled" && ns.Labels["istio.io/rev"] == "" && ns.Labels["istio.io/dataplane-mode"] != "ambient" {
+		mesh.OK = true
+		mesh.Message = "standalone capture"
+	}
+	issuer := Check{Name: "workload-identity", Message: "workload issuer unavailable"}
+	deployment := &appsv1.Deployment{}
+	if err = r.Client.Get(ctx, client.ObjectKey{Namespace: r.Config.SystemNamespace, Name: "kora-workload-identity"}, deployment); err != nil {
+		issuer.Message = err.Error()
+	} else if deployment.Status.AvailableReplicas > 0 && deployment.Status.ObservedGeneration >= deployment.Generation {
+		issuer.OK = true
+		issuer.Message = "workload issuer ready"
+	}
+	return []Check{capture, issuer, mesh, r.webhooks(ctx)}
 }

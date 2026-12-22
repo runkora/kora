@@ -68,6 +68,14 @@ func (r *TenantReconciler) ensureAgentEgressPolicy(ctx context.Context, tenant *
 	return r.ensureNetworkPolicy(ctx, tenant, agentEgressPolicy(tenantNamespace(tenant), tenant.Name, r.Collector))
 }
 
+// Agent and sandbox sidecars need an identity or mesh configuration before they can serve.
+func bootstrapEgress() networkingv1.NetworkPolicyEgressRule {
+	if standalone {
+		return networkingv1.NetworkPolicyEgressRule{To: namespacePeer(systemNamespace, map[string]string{"app.kubernetes.io/name": "kora-workload-identity"}), Ports: tcpPort(8443)}
+	}
+	return networkingv1.NetworkPolicyEgressRule{To: namespacePeer(istioNamespace, nil), Ports: tcpPort(15012)}
+}
+
 func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *networkingv1.NetworkPolicy {
 	egress := []networkingv1.NetworkPolicyEgressRule{
 		{
@@ -77,7 +85,7 @@ func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *network
 				{Protocol: new(corev1.ProtocolTCP), Port: portIntOrString(53)},
 			},
 		},
-		{To: namespacePeer(istioNamespace, nil), Ports: tcpPort(15012)},
+		bootstrapEgress(),
 	}
 	for _, svc := range agentPlatformServices {
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
@@ -118,6 +126,9 @@ func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *network
 // pod's Envoy refuse any other host at once, instead of the NetworkPolicy
 // leaving the connection to time out.
 func (r *TenantReconciler) ensureAgentEgressSidecar(ctx context.Context, tenant *KoraTenant) error {
+	if standalone {
+		return nil
+	}
 	return r.ensureSidecar(ctx, agentEgressSidecar(tenantNamespace(tenant), tenant.Name, r.Collector))
 }
 

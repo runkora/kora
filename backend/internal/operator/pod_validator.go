@@ -12,8 +12,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// PodValidator rejects tenant pods that lack Istio, identity-proxy, or OPA enforcement.
+// PodValidator checks Istio injection or standalone Envoy and workload identity.
+// Agent pods also require identity-proxy and OPA.
 type PodValidator struct {
+	Config  InjectionConfig
 	Client  client.Client
 	Decoder admission.Decoder
 
@@ -54,6 +56,9 @@ func (v *PodValidator) Handle(ctx context.Context, req admission.Request) admiss
 
 // rejectionReason returns why the pod must not run, or "" when it may.
 func (v *PodValidator) rejectionReason(pod *corev1.Pod, ns *corev1.Namespace) string {
+	if v.Config.Standalone != nil {
+		return v.Config.Standalone.validate(pod, ns, v.Config)
+	}
 	if !namespaceInjects(ns, v.IstioRevision) {
 		return fmt.Sprintf("namespace %q is not labeled for Istio injection (%s)", ns.Name, injectionLabelWanted(v.IstioRevision))
 	}
@@ -97,7 +102,7 @@ func namespaceInjects(ns *corev1.Namespace, revision string) bool {
 	if revision != "" {
 		return ns.Labels["istio.io/rev"] == revision
 	}
-	return ns.Labels["istio-injection"] == "enabled" || ns.Labels["istio.io/rev"] != ""
+	return ns.Labels["istio-injection"] == labelEnabled || ns.Labels["istio.io/rev"] != ""
 }
 
 func injectionLabelWanted(revision string) string {

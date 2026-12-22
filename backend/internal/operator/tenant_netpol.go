@@ -92,24 +92,7 @@ func sandboxEgressPolicy(ns, tenantName string) *networkingv1.NetworkPolicy {
 						{Protocol: new(corev1.ProtocolTCP), Port: portIntOrString(53)},
 					},
 				},
-				// istiod xDS (15012). The sandbox is in the mesh, so its
-				// Envoy sidecar needs xDS to fetch Listener/Cluster/Route
-				// config. Without it the sidecar never becomes ready and the
-				// pod cannot start.
-				{
-					To: []networkingv1.NetworkPolicyPeer{
-						{
-							NamespaceSelector: &metav1.LabelSelector{
-								MatchLabels: map[string]string{
-									"kubernetes.io/metadata.name": istioNamespace,
-								},
-							},
-						},
-					},
-					Ports: []networkingv1.NetworkPolicyPort{
-						{Protocol: new(corev1.ProtocolTCP), Port: portIntOrString(15012)},
-					},
-				},
+				bootstrapEgress(),
 				// kora-identity and kora-policy-service, on their own ports
 				// only: the mesh sidecars (identity-proxy for SVID→token
 				// exchange and JWKS, opa for bundle polling and route
@@ -207,6 +190,9 @@ var sandboxSystemServices = []string{"kora-identity", "kora-policy-service", egr
 
 // ensureSandboxEgressSidecar reconciles the Sidecar that limits a sandbox proxy to the Services it calls.
 func (r *TenantReconciler) ensureSandboxEgressSidecar(ctx context.Context, tenant *KoraTenant) error {
+	if standalone {
+		return nil
+	}
 	return r.ensureSidecar(ctx, sandboxEgressSidecar(tenantNamespace(tenant), tenant.Name))
 }
 

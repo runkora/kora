@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -138,7 +139,7 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 		_ = r.setTenantCondition(ctx, tenant, ConditionNamespaceReady, metav1.ConditionFalse,
-			"CreateFailed", err.Error())
+			namespaceFailureReason(err), err.Error())
 		_ = r.setTenantPhase(ctx, tenant, TenantPhaseDegraded)
 		return ctrl.Result{RequeueAfter: 15 * time.Second}, nil
 	}
@@ -165,6 +166,7 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	// failure shape: log, degrade, requeue. They're collapsed into a
 	// table rather than duplicating the boilerplate per step.
 	steps := []reconcileStep{
+		{name: "workload identity", run: func(ctx context.Context) error { return r.ensureWorkloadIdentity(ctx, tenant) }},
 		{
 			// Pull Secrets first: runtime pods and injected containers in this
 			// namespace cannot pull without them.
@@ -441,6 +443,15 @@ func (r *TenantReconciler) oauthClientToTenants(ctx context.Context, obj client.
 // private helpers
 // -----------------------------------------------------------------------------
 
+var errMeshCapture = errors.New("tenant namespace still has mesh capture enabled")
+
+func namespaceFailureReason(err error) string {
+	if errors.Is(err, errMeshCapture) {
+		return "CaptureConflict"
+	}
+	return "CreateFailed"
+}
+
 // ensureNamespace creates the tenant namespace if it does not exist, or patches
 // it if required labels are missing. Namespace creation is done via client-go
 // CreateOrUpdate so Helm never owns the namespace (avoiding the ownership
@@ -477,6 +488,12 @@ func (r *TenantReconciler) ensureNamespace(ctx context.Context, tenant *KoraTena
 		// injection label for the other Istio mode is gone. Istio's revision
 		// webhook only matches namespaces without istio-injection.
 		stale := staleInjectionLabel(r.IstioRevision)
+		if standalone {
+			if existing.Labels["istio.io/dataplane-mode"] == "ambient" || existing.Labels["istio.io/rev"] != "" || existing.Labels["istio-injection"] == labelEnabled {
+				return fmt.Errorf("%w: %q", errMeshCapture, ns)
+			}
+			stale = "spiffe.io/spire-managed"
+		}
 		_, hasStale := existing.Labels[stale]
 		if !hasRequiredLabels(existing.Labels, r.tenantNamespaceLabels(tenant)) || hasStale {
 			patch := client.MergeFrom(existing.DeepCopy())
@@ -755,7 +772,7 @@ func (r *TenantReconciler) applyPreflightGate(ctx context.Context, tenant *KoraT
 		return ctrl.Result{RequeueAfter: time.Minute}, true
 	}
 	_ = r.setTenantCondition(ctx, tenant, ConditionPrerequisitesSatisfied, metav1.ConditionTrue,
-		"Satisfied", "Istio and SPIRE prerequisites verified")
+		"Satisfied", "workload identity and networking prerequisites verified")
 	return ctrl.Result{}, false
 }
 
@@ -778,10 +795,14 @@ func (r *TenantReconciler) tenantNamespaceLabels(tenant *KoraTenant) map[string]
 		"runkora.io/tenant":            tenant.Name,
 		"app.kubernetes.io/managed-by": "kora-operator",
 	}
-	if r.IstioRevision != "" {
+	switch {
+	case standalone:
+		delete(labels, "spiffe.io/spire-managed")
+		labels["istio-injection"] = "disabled"
+	case r.IstioRevision != "":
 		labels["istio.io/rev"] = r.IstioRevision
-	} else {
-		labels["istio-injection"] = "enabled"
+	default:
+		labels["istio-injection"] = labelEnabled
 	}
 	if r.PodSecurity.Enforce != "" {
 		labels["pod-security.kubernetes.io/enforce"] = r.PodSecurity.Enforce

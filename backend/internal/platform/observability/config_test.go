@@ -40,6 +40,10 @@ func TestTenantOTLPEndpoint(t *testing.T) {
 	if got := TenantOTLPEndpoint(); got != "http://global:4317" {
 		t.Errorf("TenantOTLPEndpoint() = %q, want the rendered tenant endpoint", got)
 	}
+	DefaultConfig.TenantOTLPDisabled = true
+	if TenantOTLPEndpoint() != "" || TenantOTLPProtocol() != "" || CollectorAuthority() != "" || !otlpConfigured(signalTraces) {
+		t.Fatal("disabling tenant export must keep control plane telemetry and omit the collector from agent policy")
+	}
 }
 
 func TestApplyGoSetEnv(t *testing.T) {

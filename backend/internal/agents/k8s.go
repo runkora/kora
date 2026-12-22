@@ -117,6 +117,7 @@ type K8sProvisionerConfig struct {
 	// Also used to derive the egress-gateway service URL for sandbox
 	// HTTPS_PROXY (the gateway always lives in this namespace).
 	SystemNamespace string
+	Standalone      bool
 	// Patches are kustomize `patches:` entries loaded from disk at startup and
 	// applied to each provisioned resource after the default manifest is
 	// built. See docs/adr/2026-09-15-manifest-patches-configmap.md.
@@ -698,6 +699,11 @@ func (p *K8sProvisioner) buildSandboxPod(run Run, agentTypeSlug, namespace strin
 		},
 	}
 
+	if p.cfg.Standalone {
+		pod.Spec.ServiceAccountName = "sandbox"
+		delete(pod.Annotations, "proxy.istio.io/config")
+		delete(pod.Annotations, "traffic.sidecar.istio.io/excludeInboundPorts")
+	}
 	sandbox := p.cfg.Workloads.ForSandbox()
 	sandbox.applyToPodMeta(&pod.ObjectMeta)
 	sandbox.applyToPodSpec(&pod.Spec)
@@ -1984,6 +1990,9 @@ func (p *K8sProvisioner) ensureHeadlessService(ctx context.Context, name, namesp
 // the standard formula (spiffe://<td>/ns/<ns>/sa/<sa>), which doesn't match the
 // SPIRE-issued SPIFFE ID (spiffe://<td>/tenant/<ns>/agent/<slug>).
 func (p *K8sProvisioner) ensureDestinationRule(ctx context.Context, at AgentType, namespace string, owner metav1.OwnerReference, update bool) error {
+	if p.cfg.Standalone {
+		return nil
+	}
 	spiffeID := p.agentSpiffeID(at, namespace)
 	host := agentServiceHost(at.Slug, namespace)
 	name := agentDestinationRuleName(at.Slug, namespace)
@@ -2111,7 +2120,7 @@ func (p *K8sProvisioner) ensureAuthorizationPolicy(ctx context.Context, at Agent
 // ensureSessionManagerPolicy lets only kora-agents call the session-manager
 // port of the pods selector matches, and anyone read GET /health.
 func (p *K8sProvisioner) ensureSessionManagerPolicy(ctx context.Context, name, namespace string, selector map[string]any, owner metav1.OwnerReference, update bool) error {
-	if !p.cfg.AuthorizationPolicyEnabled {
+	if p.cfg.Standalone || !p.cfg.AuthorizationPolicyEnabled {
 		return nil
 	}
 	metadata := map[string]any{
@@ -2188,6 +2197,9 @@ func (p *K8sProvisioner) ensureSessionManagerPolicy(ctx context.Context, name, n
 }
 
 func (p *K8sProvisioner) deleteAuthorizationPolicy(ctx context.Context, slug, namespace string) error {
+	if p.cfg.Standalone {
+		return nil
+	}
 	err := p.dynamicClient.Resource(authorizationPolicyGVR).
 		Namespace(namespace).
 		Delete(ctx, agentAuthorizationPolicyName(slug), metav1.DeleteOptions{})
@@ -2195,6 +2207,9 @@ func (p *K8sProvisioner) deleteAuthorizationPolicy(ctx context.Context, slug, na
 }
 
 func (p *K8sProvisioner) deleteDestinationRule(ctx context.Context, slug, namespace string) error {
+	if p.cfg.Standalone {
+		return nil
+	}
 	if err := p.deleteOwnDestinationRule(ctx, agentDestinationRuleName(slug, namespace), slug, namespace); err != nil {
 		return err
 	}

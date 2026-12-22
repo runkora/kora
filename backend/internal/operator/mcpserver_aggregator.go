@@ -61,6 +61,8 @@ var (
 	// reach logs and errors. The message never repeats the endpoint. A query
 	// string is checked with the owning Integration in checkEndpointQuery.
 	ErrMCPServerBadEndpoint = errors.New("spec.endpoint must be a URL with no userinfo and no empty query")
+	// ErrMCPServerWorkloadEndpoint excludes endpoints the standalone gateway cannot dial.
+	ErrMCPServerWorkloadEndpoint = errors.New("spec.endpoint must use HTTP to a Service in the same namespace with a valid port")
 	// ErrMCPServerBadTransport is returned for an unsupported transport.
 	ErrMCPServerBadTransport = errors.New("unsupported transport (only streamable-http)")
 	// ErrMCPServerForwardNotGlobal is returned when a tenant-namespaced CR sets
@@ -91,6 +93,8 @@ type mcpServerRegistryEntry struct {
 	Transport                   string `json:"transport"`
 	ReintrospectIntervalSeconds int    `json:"reintrospect_interval_seconds"`
 	CallerIdentity              string `json:"caller_identity"`
+	// WorkloadID binds a tenant MCP workload to its exact SPIFFE URI.
+	WorkloadID string `json:"workload_id,omitempty"`
 	// AuthHeaders reference values in the kora-mcp-server-secrets Secret.
 	AuthHeaders []mcpAuthHeaderEntry `json:"auth_headers,omitempty"`
 	// AuthConnection names the Connection in the same tenant that the
@@ -320,7 +324,12 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 		if integrationOwner(srv) != nil {
 			integrationNamespace = srv.Namespace
 		}
+		workloadID := ""
+		if standalone && tenantID != "" && srv.Spec.Workload != nil {
+			workloadID = srv.workloadSpiffeID()
+		}
 		entries = append(entries, mcpServerRegistryEntry{
+			WorkloadID:                  workloadID,
 			IntegrationNamespace:        integrationNamespace,
 			TenantID:                    tenantID,
 			Name:                        srv.Name,
@@ -380,11 +389,8 @@ func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 	if len(name) > maxLabelValueLength {
 		return ErrMCPServerNameTooLong
 	}
-	if spec.Endpoint == "" {
-		return ErrMCPServerNoEndpoint
-	}
-	if u, err := url.Parse(spec.Endpoint); err != nil || u.User != nil || u.ForceQuery {
-		return ErrMCPServerBadEndpoint
+	if err := validateMCPServerEndpoint(spec, namespace); err != nil {
+		return err
 	}
 	if spec.Transport != "" && spec.Transport != transportStreamableHTTP {
 		return fmt.Errorf("%w: %q", ErrMCPServerBadTransport, spec.Transport)
@@ -404,6 +410,20 @@ func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 		return err
 	}
 	return validateMCPServerAuth(spec)
+}
+
+func validateMCPServerEndpoint(spec MCPServerSpec, namespace string) error {
+	if spec.Endpoint == "" {
+		return ErrMCPServerNoEndpoint
+	}
+	if standalone && namespace != systemNamespace && spec.Workload != nil {
+		_, err := standaloneMCPPort(spec.Endpoint, namespace)
+		return err
+	}
+	if u, err := url.Parse(spec.Endpoint); err != nil || u.User != nil || u.ForceQuery {
+		return ErrMCPServerBadEndpoint
+	}
+	return nil
 }
 
 // effectiveTransport defaults an empty transport to streamable-http.

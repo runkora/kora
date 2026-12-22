@@ -1,6 +1,11 @@
 package preflight
 
 import (
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,6 +97,49 @@ func TestPathNormalizationCheck(t *testing.T) {
 			}
 			if !tc.ok && c.Message == "" {
 				t.Fatal("failure needs a message")
+			}
+		})
+	}
+}
+
+func TestStandalonePreflight(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		desired, ready, updated int32
+		generation              int64
+		issuerGeneration        int64
+		labels                  map[string]string
+		wantFailure             string
+	}{
+		{"ready", 2, 2, 2, 1, 1, nil, ""},
+		{"zero workers", 0, 0, 0, 1, 1, nil, "kora-cni"},
+		{"partial coverage", 2, 1, 2, 1, 1, nil, "kora-cni"},
+		{"partial update", 2, 2, 1, 1, 1, nil, "kora-cni"},
+		{"stale generation", 2, 2, 2, 0, 1, nil, "kora-cni"},
+		{"missing issuer", 2, 2, 2, 1, -1, nil, "workload-identity"},
+		{"stale issuer", 2, 2, 2, 1, 0, nil, "workload-identity"},
+		{"injection", 2, 2, 2, 1, 1, map[string]string{"istio-injection": "enabled"}, "capture-owner"},
+		{"revision", 2, 2, 2, 1, 1, map[string]string{"istio.io/rev": "default"}, "capture-owner"},
+		{"ambient", 2, 2, 2, 1, 1, map[string]string{"istio.io/dataplane-mode": "ambient"}, "capture-owner"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{Standalone: true, CaptureNamespace: "capture", SystemNamespace: "system"}
+			c := fake.NewClientBuilder().WithObjects(
+				&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: cfg.SystemNamespace, Labels: tc.labels}},
+				&appsv1.DaemonSet{
+					ObjectMeta: metav1.ObjectMeta{Name: "kora-cni", Namespace: cfg.CaptureNamespace, Generation: 1},
+					Status:     appsv1.DaemonSetStatus{ObservedGeneration: tc.generation, DesiredNumberScheduled: tc.desired, NumberReady: tc.ready, UpdatedNumberScheduled: tc.updated},
+				})
+			if tc.issuerGeneration >= 0 {
+				c.WithObjects(&appsv1.Deployment{
+					ObjectMeta: metav1.ObjectMeta{Name: "kora-workload-identity", Namespace: cfg.SystemNamespace, Generation: 1},
+					Status:     appsv1.DeploymentStatus{ObservedGeneration: tc.issuerGeneration, AvailableReplicas: 1},
+				})
+			}
+			r := Runner{Config: cfg, Client: c.Build()}
+			result := r.Run(t.Context())
+			if result.OK() != (tc.wantFailure == "") || !strings.HasPrefix(result.Failures(), tc.wantFailure) {
+				t.Fatalf("expected failure %q, got %q", tc.wantFailure, result.Failures())
 			}
 		})
 	}
