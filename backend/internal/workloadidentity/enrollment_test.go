@@ -50,11 +50,11 @@ func deployedPod(namespace, name, account string, labels map[string]string) (*v1
 func TestSystemAssignment(t *testing.T) {
 	p, rs, dep := deployedPod("system", "kora-identity", "kora-identity", map[string]string{componentLabel: "identity"})
 	a := attestor{system: "system", domain: spiffeid.RequireTrustDomainFromString("demo.test"), api: fake.NewClientBuilder().WithObjects(rs, dep).Build()}
-	if id, err := a.assignment(t.Context(), p); err != nil || id.Path() != "/system/identity" {
+	if id, err := a.resolver().Resolve(t.Context(), p); err != nil || id.Path() != "/system/identity" {
 		t.Fatalf("assignment %s %v", id, err)
 	}
 	p.OwnerReferences[0].UID = "other"
-	if _, err := a.assignment(t.Context(), p); err == nil {
+	if _, err := a.resolver().Resolve(t.Context(), p); err == nil {
 		t.Fatal("accepted stale controller")
 	}
 }
@@ -171,11 +171,11 @@ func (failedReview) Get(context.Context, client.ObjectKey, client.Object, ...cli
 func TestAttestationRead(t *testing.T) {
 	key := client.ObjectKey{Namespace: "ns", Name: "pod"}
 	a := attestor{api: fake.NewClientBuilder().Build()}
-	if err := a.read(t.Context(), key, &v1.Pod{}); !errors.Is(err, errDenied) {
+	if _, err := a.resolver().LivePod(t.Context(), key, "pod"); !errors.Is(err, errDenied) {
 		t.Fatalf("missing pod: %v", err)
 	}
 	a.api = failedReview{}
-	if err := a.read(t.Context(), key, &v1.Pod{}); !errors.Is(err, context.Canceled) {
+	if _, err := a.resolver().LivePod(t.Context(), key, "pod"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("API failure: %v", err)
 	}
 }

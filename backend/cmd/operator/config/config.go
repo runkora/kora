@@ -55,11 +55,13 @@ type Declared struct {
 
 // Install contains chart-supplied settings.
 type Install struct {
+	SPIRE            bool     `yaml:"spire"`
 	CaptureNamespace string   `yaml:"captureNamespace"`
 	PodInjection     string   `yaml:"podInjection"`
 	EnvoyImage       string   `yaml:"envoyImage"`
 	TrustDomain      string   `yaml:"trustDomain"`
 	SystemNamespace  string   `yaml:"systemNamespace"`
+	SPIREClassName   string   `yaml:"spireClassName"`
 	ImagePullSecrets []string `yaml:"imagePullSecrets"`
 
 	// CollectorNamespace is the in-cluster namespace of the OTLP collector

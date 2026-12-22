@@ -42,7 +42,10 @@ const (
 )
 
 // Ready probes the helper's public certificate without opening a private key.
-func Ready(domain spiffeid.TrustDomain) (time.Time, error) {
+func Ready(domain spiffeid.TrustDomain, spire bool) (time.Time, error) {
+	if spire {
+		return readyUntil(domain, publicLeaf, filepath.Join(sdsDir, "bundle.pem"))
+	}
 	return readyUntil(domain, publicLeaf, bundlePath)
 }
 
@@ -144,10 +147,14 @@ func (h *helper) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return h.publish(svid, chain, key)
+}
+
+func (h *helper) publish(svid *x509svid.SVID, chain, key []byte) error {
 	if !validChange(h.previous, svid.ID) {
 		return errors.New("workload changed after bind")
 	}
-	if err = publishLeaf(h.sds, h.leaf, chain, key); err != nil {
+	if err := publishLeaf(h.sds, h.leaf, chain, key); err != nil {
 		return fmt.Errorf("publish leaf: %w", err)
 	}
 	h.previous = svid.ID

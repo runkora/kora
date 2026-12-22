@@ -22,10 +22,13 @@
 {{- if or (hasKey .Values.operator.preflight "supportedIstioMinors") (hasKey .Values.operator.injection.sandboxSidecars "istioProxy") }}
   {{- fail "Remove operator.preflight.supportedIstioMinors and operator.injection.sandboxSidecars.istioProxy from the chart values." }}
 {{- end }}
-{{- if ne .Values.workloadIdentity.provider "kora" }}
-  {{- fail "workloadIdentity.provider must be kora" }}
+{{- if not (has .Values.workloadIdentity.provider (list "kora" "spire")) }}
+  {{- fail "workloadIdentity.provider must be kora or spire" }}
 {{- end }}
-{{- if not (regexMatch "^[1-9][0-9]*$" (toString .Values.workloadIdentity.kora.replicas)) }}
+{{- if and (eq .Values.workloadIdentity.provider "spire") (empty (trim .Values.workloadIdentity.spire.className)) }}
+  {{- fail "workloadIdentity.spire.className must name the SPIRE registration class" }}
+{{- end }}
+{{- if and (eq .Values.workloadIdentity.provider "kora") (not (regexMatch "^[1-9][0-9]*$" (toString .Values.workloadIdentity.kora.replicas))) }}
   {{- fail "workloadIdentity.kora.replicas must be a positive integer" }}
 {{- end }}
 {{- if not (regexMatch "^[1-9][0-9]*$" (toString .Values.envoy.concurrency)) }}

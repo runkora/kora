@@ -50,12 +50,18 @@ jobs:
             echo '---'
             # The same release with a theme set.
             helm template kora charts/kora -n kora-system -f charts/kora/ci/default-values.yaml -f charts/kora/ci/theme-values.yaml --kube-version "${K8S_VERSION}"
+            echo '---'
+            helm template kora charts/kora -n kora-system -f charts/kora/ci/default-values.yaml -f charts/kora/ci/spire-values.yaml --kube-version "${K8S_VERSION}"
           } > rendered.yaml
           # Schema coverage:
           #   - kora CRs: extracted from charts/kora-crds into crd-schemas/.
           #   - CustomResourceDefinition: pulled from yannh/kubernetes-json-schema's
           #     non-standalone dir (the standalone-strict dir omits it).
+          #   - SPIRE CRs (ClusterSPIFFEID, ClusterFederatedTrustDomain,
+          #     ClusterStaticEntry): skipped — no public JSON schema source
+          #     publishes them.
           kubeconform -summary -strict \
+            -skip ClusterSPIFFEID,ClusterFederatedTrustDomain,ClusterStaticEntry \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
             -schema-location 'https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/{{.NormalizedKubernetesVersion}}/{{.ResourceKind}}.json' \

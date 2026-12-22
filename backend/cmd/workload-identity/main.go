@@ -44,10 +44,17 @@ func run(logger logging.Logger) error {
 		cfg := config.MustLoadService[settings]("cmd/workload-identity", config.Environment())
 		return workloadidentity.Serve(ctx, domain, os.Getenv("SYSTEM_NAMESPACE"), os.Getenv("GATEWAY_NAME"), time.Duration(cfg.LifetimeSeconds)*time.Second, logger)
 	case "helper":
+		socket, issuer := os.Getenv("SPIFFE_ENDPOINT_SOCKET"), os.Getenv("ISSUER_ADDR")
+		if (socket == "") == (issuer == "") {
+			return errors.New("configure exactly one workload identity provider")
+		}
 		return probes.WithReadiness(ctx, logger, 2*time.Second, func(context.Context) (time.Time, error) {
-			return workloadidentity.Ready(domain)
+			return workloadidentity.Ready(domain, socket != "")
 		}, func(ctx context.Context) error {
-			return workloadidentity.RunHelper(ctx, domain, os.Getenv("ISSUER_ADDR"), logger)
+			if socket != "" {
+				return workloadidentity.WatchSPIRE(ctx, domain, socket, logger)
+			}
+			return workloadidentity.RunHelper(ctx, domain, issuer, logger)
 		})
 	default:
 		return errors.New("unknown mode")

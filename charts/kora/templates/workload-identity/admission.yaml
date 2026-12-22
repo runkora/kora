@@ -67,6 +67,7 @@ metadata:
 spec:
   policyName: kora-workload-identity
   validationActions: ["Deny"]
+{{- if eq .Values.workloadIdentity.provider "kora" }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -97,3 +98,4 @@ metadata:
 spec:
   policyName: kora-workload-bundle
   validationActions: ["Deny"]
+{{- end }}

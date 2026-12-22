@@ -194,6 +194,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 - [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
+- [SPIRE attestation with kora traffic capture](2026-12-22-spire-attestation-with-kora-capture.md) — `Accepted` · 2026-12-22
 - [Standalone workload identity](2026-12-21-standalone-workload-identity.md) — `Accepted` · 2026-12-21
 - [Standalone Envoy for authenticated traffic](2026-12-21-standalone-envoy.md) — `Accepted` · 2026-12-21
 - [Chained workload traffic capture](2026-12-21-chained-workload-capture.md) — `Accepted` · 2026-12-21
@@ -402,4 +403,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-21 | [Chained workload traffic capture](2026-12-21-chained-workload-capture.md) | Accepted | — |
 | 2026-12-21 | [Standalone Envoy for authenticated traffic](2026-12-21-standalone-envoy.md) | Accepted | — |
 | 2026-12-21 | [Standalone workload identity](2026-12-21-standalone-workload-identity.md) | Accepted | — |
+| 2026-12-22 | [SPIRE attestation with kora traffic capture](2026-12-22-spire-attestation-with-kora-capture.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

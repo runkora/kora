@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+
 	operatorConfig "github.com/runkora/kora/backend/cmd/operator/config"
 	"github.com/runkora/kora/backend/internal/operator"
 	"github.com/runkora/kora/backend/internal/platform/envoyconfig"
@@ -157,6 +159,48 @@ func TestChartWorkloadCiliumWebhook(t *testing.T) {
 	}
 	if strings.Contains(renderChart(t, ""), "kind: CiliumNetworkPolicy") {
 		t.Error("Cilium policy requires the Cilium API")
+	}
+}
+
+func TestChartWorkloadSPIRE(t *testing.T) {
+	const values = "workloadIdentity: {provider: spire}\n"
+	raw := renderChart(t, values)
+	cfg := loadRendered[operatorConfig.Config](t, raw, "cmd/operator")
+	injection, err := operator.ParsePodInjection(cfg.Install.PodInjection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Install.SPIRE || len(injection.Bootstrap) != 2 || injection.Bootstrap[0].Name != "kora-capture-check" {
+		t.Fatal("expected SPIRE and capture with a workload helper")
+	}
+	containers := slices.Concat(injection.Bootstrap, injection.Agent, injection.Service, []corev1.Container{{Name: "identity-proxy", VolumeMounts: injection.ProxyMounts}})
+	mounted := false
+	for _, volume := range injection.Volumes {
+		if volume.CSI == nil || volume.CSI.Driver != "csi.spiffe.io" {
+			continue
+		}
+		for _, c := range containers {
+			for _, m := range c.VolumeMounts {
+				if m.Name != volume.Name {
+					continue
+				}
+				if mounted || c.Name != "workload-identity" || !m.ReadOnly {
+					t.Fatalf("unexpected SPIFFE socket mount in %s", c.Name)
+				}
+				mounted = true
+			}
+		}
+	}
+	if !mounted || strings.Contains(raw, "name: kora-proof") {
+		t.Fatal("expected the SPIFFE socket in place of a projected token")
+	}
+	if strings.Count(raw, "kind: ClusterSPIFFEID") != 5 || !strings.Contains(raw, "name: kora-cni") {
+		t.Fatal("missing workload registrations or capture")
+	}
+	for _, unwanted := range []string{"kora-workload-issuer", "kora-workload-bundle", "runkora.io/workload-identity", "kind: VirtualService", "kind: EnvoyFilter", "name: workload-enrollment"} {
+		if strings.Contains(raw, unwanted) {
+			t.Errorf("unexpected %q", unwanted)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -79,6 +80,44 @@ func TestWorkloadPreflight(t *testing.T) {
 			result := r.Run(t.Context())
 			if result.OK() != (tc.wantFailure == "") || !strings.HasPrefix(result.Failures(), tc.wantFailure) {
 				t.Fatalf("expected failure %q, got %q", tc.wantFailure, result.Failures())
+			}
+		})
+	}
+}
+
+func TestWorkloadSPIRERegistrations(t *testing.T) {
+	for _, tc := range []struct {
+		name                        string
+		tenant, missing, failed, ok bool
+	}{
+		{"before tenant creation", false, false, false, true},
+		{"registration absent", false, true, false, false},
+		{"tenant awaiting reconciliation", true, false, false, false},
+		{"controller error", false, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := fake.NewClientBuilder()
+			if tc.tenant {
+				b.WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "example", Labels: map[string]string{"runkora.io/role": "tenant"}}})
+			}
+			for _, name := range []string{"kora-system-component", "kora-tenant-agent", "kora-tenant-pool", "kora-tenant-service", "kora-tenant-sandbox"} {
+				if tc.missing && name == "kora-tenant-agent" {
+					continue
+				}
+				obj := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"className": "spire"}}}
+				obj.SetGroupVersionKind(clusterSPIFFEIDGVK.GroupVersion().WithKind("ClusterSPIFFEID"))
+				obj.SetName(name)
+				obj.SetLabels(map[string]string{"app.kubernetes.io/part-of": "kora"})
+				if name == "kora-system-component" {
+					obj.Object["status"] = map[string]any{"stats": map[string]any{}}
+				} else if tc.failed {
+					obj.Object["status"] = map[string]any{"stats": map[string]any{"entryFailures": int64(1)}}
+				}
+				b.WithObjects(obj)
+			}
+			r := Runner{Client: b.Build(), Config: Config{SPIRE: true, SPIREClassName: "spire"}}
+			if got := r.clusterSPIFFEIDs(t.Context()); got.OK != tc.ok {
+				t.Fatalf("check = %+v", got)
 			}
 		})
 	}

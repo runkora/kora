@@ -13,6 +13,7 @@ observability:
 # Defaults for a binary run outside the chart. The chart renders every key per install.
 install:
   systemNamespace: kora-system
+  spireClassName: spire-system-spire
   injection:
     identityProxyImage: ghcr.io/runkora/kora-identity-proxy:latest
     identityProxyPullPolicy: IfNotPresent

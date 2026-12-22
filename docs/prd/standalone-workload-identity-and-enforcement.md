@@ -2,7 +2,7 @@
 
 **Status:** Approved
 **Created:** 2026-12-21
-**Last Updated:** 2026-12-21
+**Last Updated:** 2026-12-22
 **Owner:** kora Core Team
 **Stakeholders:** Platform operators, security reviewers and agent developers
 
@@ -10,7 +10,7 @@
 
 ## Executive Summary
 
-kora will run on Kubernetes 1.34 without Istio or SPIRE. kora will issue SPIFFE identities and enforce access through Envoy and OPA. A single Helm-managed installer will add traffic interception to the existing pod network on selected workers.
+kora will run on Kubernetes 1.34 without Istio or SPIRE. Workloads will receive SPIFFE identities from kora or an existing SPIRE deployment. Envoy and OPA will enforce access with either issuer. A single Helm-managed installer will add traffic interception to the existing pod network on selected workers.
 
 ## Problem Statement
 

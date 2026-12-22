@@ -7,9 +7,11 @@ Hosts:
 Ingress gateway Service: {{ .Values.gateway.name }} (type {{ .Values.gateway.service.type }}).
 Point DNS for both hosts at it.
 
+{{- if eq .Values.workloadIdentity.provider "kora" }}
 The issuer reads Secret kora-workload-issuer and ConfigMap kora-workload-bundle
 in {{ include "kora.systemNamespace" . }}.
 
+{{- end }}
 
 Prerequisites are verified by the operator's preflight. Check it with:
 

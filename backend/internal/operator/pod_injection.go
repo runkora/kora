@@ -259,26 +259,28 @@ func mcpWorkloadPort(endpoint, namespace string) (int, error) {
 
 func (r *TenantReconciler) ensureWorkloadIdentity(ctx context.Context, tenant *KoraTenant) error {
 	ns := tenantNamespace(tenant)
-	source := &corev1.ConfigMap{}
-	if err := r.Get(ctx, client.ObjectKey{Name: workloadBundle, Namespace: systemNamespace}, source); err != nil {
-		return fmt.Errorf("read workload bundle: %w", err)
-	}
-	if source.Data["bundle.pem"] == "" {
-		return fmt.Errorf("missing public workload bundle")
-	}
-	dst := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: workloadBundle, Namespace: ns}}
-	_, err := controllerutil.CreateOrPatch(ctx, r.Client, dst, func() error {
-		if dst.Data == nil {
-			dst.Data = map[string]string{}
+	if !spireIdentity {
+		source := &corev1.ConfigMap{}
+		if err := r.Get(ctx, client.ObjectKey{Name: workloadBundle, Namespace: systemNamespace}, source); err != nil {
+			return fmt.Errorf("read workload bundle: %w", err)
 		}
-		dst.Data["bundle.pem"] = source.Data["bundle.pem"]
-		return controllerutil.SetControllerReference(tenant, dst, r.Scheme)
-	})
-	if err != nil {
-		return fmt.Errorf("project tenant workload bundle: %w", err)
+		if source.Data["bundle.pem"] == "" {
+			return fmt.Errorf("missing public workload bundle")
+		}
+		dst := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: workloadBundle, Namespace: ns}}
+		_, err := controllerutil.CreateOrPatch(ctx, r.Client, dst, func() error {
+			if dst.Data == nil {
+				dst.Data = map[string]string{}
+			}
+			dst.Data["bundle.pem"] = source.Data["bundle.pem"]
+			return controllerutil.SetControllerReference(tenant, dst, r.Scheme)
+		})
+		if err != nil {
+			return fmt.Errorf("project tenant workload bundle: %w", err)
+		}
 	}
 	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: ns}}
-	_, err = controllerutil.CreateOrPatch(ctx, r.Client, sa, func() error {
+	_, err := controllerutil.CreateOrPatch(ctx, r.Client, sa, func() error {
 		sa.AutomountServiceAccountToken = new(false)
 		return controllerutil.SetControllerReference(tenant, sa, r.Scheme)
 	})

@@ -70,7 +70,9 @@ func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *network
 			},
 		},
 	}
-	egress = append(egress, bootstrapEgress())
+	if !spireIdentity {
+		egress = append(egress, bootstrapEgress())
+	}
 	for _, svc := range agentPlatformServices {
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
 			To:    namespacePeer(systemNamespace, map[string]string{"app": svc.app}),

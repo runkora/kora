@@ -8,7 +8,7 @@ release: ${TAG}
 kubernetes:
   tested: ["1.34", "1.35", "1.36", "1.37"]
 workloadIdentity:
-  providers: ["kora"]
+  providers: ["kora", "spire"]
 postgresql:
   supported: ["14", "15", "16", "17", "18"]
 tooling:

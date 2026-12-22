@@ -75,6 +75,10 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- include "kora.configVolumeMount" . | nindent 12 }}
+            # Preflight fetches its own SVID as proof SPIRE issues identities.
+            {{- if eq .Values.workloadIdentity.provider "spire" }}
+            {{- include "kora.spireSocketMount" . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}

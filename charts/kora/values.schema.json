@@ -185,7 +185,7 @@
       "required": ["provider"],
       "properties": {
         "provider": {
-          "enum": ["kora"]
+          "enum": ["kora", "spire"]
         }
       }
     },

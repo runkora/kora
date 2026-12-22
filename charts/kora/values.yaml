@@ -1175,7 +1175,7 @@ opaGateway:
   podLabels: {}
 
 workloadIdentity:
-  # -- Workload certificate issuer.
+  # -- Workload certificate issuer. Use `kora` or `spire`.
   provider: kora
   image:
     repository: kora-workload-identity
@@ -1195,6 +1195,9 @@ workloadIdentity:
     affinity: {}
     topologySpreadConstraints: []
     priorityClassName: ""
+  spire:
+    # -- Registration class served by the SPIRE controller manager.
+    className: spire-system-spire
 
 envoy:
   renderer:
