@@ -36,7 +36,7 @@ func ownerRefFixture(t *testing.T, cfg K8sProvisionerConfig, tenantName string) 
 	}, typed, dc
 }
 
-// ownerRefDynamicClient is a fake dynamic client for the Istio objects, seeded with the KoraTenant tenantName.
+// ownerRefDynamicClient seeds the fake client with the named tenant.
 func ownerRefDynamicClient(tenantName string) *dynamicfake.FakeDynamicClient {
 	scheme := runtime.NewScheme()
 	kinds := map[schema.GroupVersionResource]string{
@@ -247,19 +247,7 @@ func TestProvisionAgentType_BackfillsOwnerRefOnExistingObjects(t *testing.T) {
 		&autoscalingv2.HorizontalPodAutoscaler{ObjectMeta: metav1.ObjectMeta{Name: "coder", Namespace: ns}},
 	)
 
-	scheme := runtime.NewScheme()
-	kinds := map[schema.GroupVersionResource]string{
-		koraTenantGVR: "KoraTenantList",
-	}
-	tenant := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "runkora.io/v1alpha1",
-		"kind":       "KoraTenant",
-		"metadata":   map[string]any{"name": tenantID, "uid": "tenant-uid-" + tenantID},
-		"spec":       map[string]any{},
-	}}
-	tenant.SetUID(types.UID("tenant-uid-" + tenantID))
-	// Pre-existing (unowned) Istio objects — mirror the pre-upgrade state.
-	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, kinds, tenant)
+	dc := ownerRefDynamicClient(tenantID)
 
 	p := &K8sProvisioner{
 		client:        typed,
