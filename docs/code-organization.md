@@ -26,7 +26,7 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `kora-events` | Event spine: relays `event_outbox` into the event log, serves the event read API and streams, and deletes expired events, backed by `internal/koraevents` | `8099`; metrics `9464` | ✅ |
 | `skills-service` | Agent Skills: serves each tenant's skill Marketplaces from GitHub repositories with a Redis cache, and the tenant's skill bundles, backed by `internal/skills` | `8098` (`/v1`, `/internal`); metrics `9464` | ✅ |
 | `session-manager` | Per-tenant pool of pods, each bound to one agent, that runs each run's agent harness (Claude Code, Codex or OpenCode) over ACP; workspace + idle lifecycle | `8090`; metrics `9464` (Go-side only, no chart wiring: there is no `charts/kora/templates/session-manager/`, so no Service port, scrape annotation, or NetworkPolicy allowance) | none |
-| `operator` | Kubernetes operator: reconciles Tenant/Platform CRDs, renders Helm/Istio, mutating pod webhook (injects the identity-proxy sidecar), projects declared resources into their owning services, projects each `Integration` into its trigger source, connection and MCP server | health `8081`, webhook `9443` | none |
+| `operator` | Kubernetes operator: reconciles Tenant/Platform CRDs, injects workload identity and policy sidecars, projects declared resources into their owning services, projects each `Integration` into its trigger source, connection and MCP server | health `8081`, webhook `9443` | none |
 | `identity-proxy` | Envoy `ext_proc` gRPC sidecar: injects platform Bearer tokens into agent outbound calls (SPIFFE→JWT exchange) | unix socket; health `9090` | none |
 | `workload-identity` | Workload issuer and pod helper for SPIFFE certificate enrollment and rotation | issuer `8443`, helper readiness `15022` | none |
 | `envoy-config` | Renders the standalone proxy bootstrap before Envoy starts | none | none |
@@ -52,7 +52,7 @@ A metrics port `9464` listens only when `OTEL_METRICS_EXPORTER` names `prometheu
 | `agents` | Agent control plane: types, runs, sessions, pubsub, k8s, authz; sub-packages `grading/`, `sandbox/`, `sessionmanager/` |
 | `policyservice` | Authz data plane; sub-packages `api/`, `bundle/`, `grants/`, `principalroles/`, `roles/`, `routes/`, `tenantbudget/`, `vocabulary/` |
 | `policygw` | In-app authorization API HTTP transport, served by policy-service on port 8084 (delegates evaluation to policy-service) |
-| `operator` | K8s reconciliation: tenant/platform controllers, Helm render, Istio templates, pod webhook, projection of declared resources, the `Integration` reconciler and the `kora-integrations` registry |
+| `operator` | K8s reconciliation: tenant/platform controllers, pod admission, projection of declared resources, the `Integration` reconciler and the `kora-integrations` registry |
 | `identityproxy` | `ext_proc` server, token cache, refresh loop |
 | `example` | Reference implementation, not production. Full feature layout (`models`, `repository`, `postgres`, `service`, `handlers`) with tests, demonstrating the pattern |
 | `egressgw` | The `egress-gateway` service: CONNECT proxy, connection selection, the connections catalog and the mint endpoint for an integration's connection |

@@ -33,16 +33,15 @@ spec:
       # Values are quoted because label and annotation values are strings, and
       # an unquoted `true` in values.yaml reaches the API server as a boolean.
       labels:
-        {{- range $k, $v := merge (dict "app" "kora-sandbox-headroom") $warming.podLabels }}
+        {{- range $k, $v := merge (dict "app" "kora-sandbox-headroom") (include "kora.meshOptOut" . | fromYaml) $warming.podLabels }}
         {{ $k }}: {{ $v | quote }}
         {{- end }}
-      # kora ships no node autoscaler annotations. The operator sets whatever
-      # their autoscaler needs through podAnnotations. The mesh annotation wins
-      # over podAnnotations.
+      {{- with $warming.podAnnotations }}
       annotations:
-        {{- range $k, $v := merge (dict "sidecar.istio.io/inject" "false") $warming.podAnnotations }}
+        {{- range $k, $v := . }}
         {{ $k }}: {{ $v | quote }}
         {{- end }}
+      {{- end }}
     spec:
       priorityClassName: kora-sandbox-headroom
       {{- include "kora.imagePullSecrets" . | nindent 6 }}
@@ -68,7 +67,8 @@ spec:
         {{- $parts := list
           (dict "name" "sandbox" "res" (dict "cpu" $size.cpu "memory" $size.memory "ephemeral-storage" $size.disk))
           (dict "name" "scratch" "res" (dict "ephemeral-storage" "1Gi"))
-          (dict "name" "istio-proxy" "res" $sidecars.istioProxy)
+          (dict "name" "envoy" "res" .Values.envoy.resources.requests)
+          (dict "name" "workload-identity" "res" (first (include "kora.workloadIdentity.helper" . | fromYamlArray)).resources.requests)
           (dict "name" "identity-proxy" "res" $sidecars.identityProxy)
           (dict "name" "opa" "res" $sidecars.opa) }}
         {{- range $parts }}

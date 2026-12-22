@@ -20,8 +20,8 @@ const EgressGatewayAdmin = 8086
 // the sandbox unreachable with nothing to show for it.
 const SandboxExecGRPC = 50051
 
-// StandaloneOperatorMetrics keeps Prometheus scrapes outside service capture.
-const StandaloneOperatorMetrics = 9465
+// OperatorMetrics keeps Prometheus scrapes outside service capture.
+const OperatorMetrics = 9465
 
 // WorkloadIssuer serves certificate enrollment over TLS.
 const WorkloadIssuer = 8443

@@ -6,7 +6,6 @@ metadata:
   labels:
     {{- include "kora.operator.labels" . | nindent 4 }}
 rules:
-  {{- if .Values.standalone.enabled }}
   - apiGroups: [""]
     resources: ["serviceaccounts"]
     verbs: ["create"]
@@ -14,7 +13,6 @@ rules:
     resources: ["serviceaccounts"]
     resourceNames: ["sandbox"]
     verbs: ["get", "patch"]
-  {{- end }}
   # Tenant namespaces: creation, injection and Pod Security labels.
   - apiGroups: [""]
     resources: ["namespaces"]
@@ -41,25 +39,6 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["get", "list", "watch", "create", "patch"]
-  # Restricts an MCP server's callers to the tool-gateway principal.
-  {{- if not .Values.standalone.enabled }}
-  - apiGroups: ["security.istio.io"]
-    resources: ["authorizationpolicies"]
-    verbs: ["get", "list", "watch", "create", "patch"]
-  {{- end }}
-  # Names the SPIFFE SAN a caller must expect on an MCP server's workload.
-  {{- if not .Values.standalone.enabled }}
-  - apiGroups: ["networking.istio.io"]
-    resources: ["destinationrules"]
-    verbs: ["get", "list", "watch", "create", "patch"]
-  {{- end }}
-  # Limits agent and sandbox pods' Envoy to the platform services
-  # (docs/adr/2026-09-30-agent-pod-egress-lockdown.md).
-  {{- if not .Values.standalone.enabled }}
-  - apiGroups: ["networking.istio.io"]
-    resources: ["sidecars"]
-    verbs: ["get", "list", "watch", "create", "patch"]
-  {{- end }}
   # The agent-busy and sandbox-busy PodDisruptionBudgets in each tenant namespace
   # (docs/adr/2026-11-22-agent-cold-tier.md, Amendment 1).
   - apiGroups: ["policy"]
@@ -122,13 +101,6 @@ rules:
   - apiGroups: ["admissionregistration.k8s.io"]
     resources: ["mutatingwebhookconfigurations", "validatingwebhookconfigurations"]
     verbs: ["list", "watch"]
-  # Preflight reads SPIRE registrations and finds istiod through the injector ConfigMap.
-  # The DaemonSet rule above covers CNI presence; the CSI driver and CRD checks need no RBAC.
-  {{- if not .Values.standalone.enabled }}
-  - apiGroups: ["spire.spiffe.io"]
-    resources: ["clusterspiffeids"]
-    verbs: ["list"]
-  {{- end }}
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["get", "create", "update"]

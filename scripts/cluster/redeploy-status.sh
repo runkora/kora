@@ -29,8 +29,11 @@ SERVICES=(
   "tool-gateway        kora-tool-gateway         kora-system            deployment/kora-tool-gateway"
   "tool-gw-publisher   kora-tool-gateway         kora-system            deployment/kora-tool-gateway-publisher"
   "operator            kora-operator             kora-operator          deployment/kora-operator"
-  "example             kora-example              kora-tenant-example    deployment/kora-example"
+  "example             kora-example              -                      on-demand"
   "session-manager     kora-session-manager      kora-tenant-example    deployment/session-manager-pool"
+  "workload-identity   kora-workload-identity    kora-system            deployment/kora-workload-identity"
+  "cni                 kora-cni                  kora-cni               daemonset/kora-cni"
+  "envoy-config        kora-envoy-config         kora-system            release"
   "identity-proxy      kora-identity-proxy       kora-system            sidecar"
   "migrate             kora-migrate              kora-system            release"
   "sandbox-base        kora-sandbox-base         -                       on-demand"
@@ -53,8 +56,8 @@ registry_digest() {
 # The spec image is what redeploy.sh pinned, which is the question being asked.
 #
 # Containers are matched by image name (kora-foo), not workload name: the
-# tool-gateway publisher runs the kora-tool-gateway image, and every meshed pod
-# carries istio-proxy/identity-proxy sidecars we must not read the digest from.
+# tool-gateway publisher runs the kora-tool-gateway image, and
+# sidecars have their own digests.
 cluster_digest() {
   local namespace="$1" workload="$2" image="$3"
   if [ "$namespace" = "-" ] || [ "$workload" = "on-demand" ] || [ "$workload" = "sidecar" ] || [ "$workload" = "release" ]; then

@@ -74,7 +74,7 @@ func TestAgentEgressPolicy(t *testing.T) {
 			want := append([]string{
 				"kube-system/k8s-app=kube-dns:53/UDP",
 				"kube-system/k8s-app=kube-dns:53/TCP",
-				istioNamespace + "/:15012/TCP",
+				systemNamespace + "/app.kubernetes.io/name=kora-workload-identity:8443/TCP",
 				systemNamespace + "/app=kora-identity:8080/TCP",
 				systemNamespace + "/app=kora-agents:8080/TCP",
 				systemNamespace + "/app=kora-inference-gateway:8081/TCP",
@@ -88,45 +88,5 @@ func TestAgentEgressPolicy(t *testing.T) {
 				t.Errorf("allowed =\n%v\nwant\n%v", got, want)
 			}
 		})
-	}
-}
-
-func TestAgentEgressSidecar(t *testing.T) {
-	s := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{Namespace: "observability", Port: 4317})
-
-	if s.GetKind() != "Sidecar" || s.GetNamespace() != "kora-tenant-acme" || s.GetName() != agentEgressName {
-		t.Fatalf("object = %s %s/%s", s.GetKind(), s.GetNamespace(), s.GetName())
-	}
-	spec := s.Object["spec"].(map[string]any)
-	if mode := spec["outboundTrafficPolicy"].(map[string]any)["mode"]; mode != "REGISTRY_ONLY" {
-		t.Errorf("mode = %v, want REGISTRY_ONLY", mode)
-	}
-	if sel := spec["workloadSelector"].(map[string]any)["labels"].(map[string]any); sel["runkora.io/managed-agent"] != "true" {
-		t.Errorf("workload selector = %v, want agent pods", sel)
-	}
-	hosts := spec["egress"].([]any)[0].(map[string]any)["hosts"].([]any)
-	want := []any{
-		systemNamespace + "/kora-identity." + systemNamespace + ".svc.cluster.local",
-		systemNamespace + "/kora-agents." + systemNamespace + ".svc.cluster.local",
-		systemNamespace + "/kora-inference-gateway." + systemNamespace + ".svc.cluster.local",
-		systemNamespace + "/kora-tool-gateway." + systemNamespace + ".svc.cluster.local",
-		systemNamespace + "/kora-policy-service." + systemNamespace + ".svc.cluster.local",
-		systemNamespace + "/kora-skills-service." + systemNamespace + ".svc.cluster.local",
-		"kube-system/kube-dns.kube-system.svc.cluster.local",
-		"observability/*",
-	}
-	if !slices.Equal(hosts, want) {
-		t.Errorf("hosts = %v, want %v", hosts, want)
-	}
-
-	external := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{Host: "otel.example.com", Port: 4317, CIDRs: []string{"203.0.113.0/24"}})
-	extHosts := external.Object["spec"].(map[string]any)["egress"].([]any)[0].(map[string]any)["hosts"].([]any)
-	if last := extHosts[len(extHosts)-1]; last != "*/otel.example.com" {
-		t.Errorf("external collector host = %v, want */otel.example.com", last)
-	}
-
-	noCollector := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{})
-	if n := len(noCollector.Object["spec"].(map[string]any)["egress"].([]any)[0].(map[string]any)["hosts"].([]any)); n != len(agentPlatformServices)+1 {
-		t.Errorf("hosts without a collector = %d, want %d", n, len(agentPlatformServices)+1)
 	}
 }

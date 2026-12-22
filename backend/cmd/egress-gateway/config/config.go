@@ -23,16 +23,9 @@ type Config struct {
 	} `yaml:"app"`
 
 	Server struct {
-		// HTTPPort is the CONNECT port the gateway binds. It carries istio
-		// CONNECT-specific config (an EnvoyFilter adding CONNECT upgrade, a
-		// Service port named "http-connect", mTLS-from-sandbox filter chains),
-		// so it serves ONLY the credential-broker CONNECT pipeline. A plain
-		// HTTP GET to this port does not match the CONNECT filter chains.
+		// HTTPPort serves the credential broker CONNECT pipeline.
 		HTTPPort int `yaml:"httpPort"`
-		// AdminHTTPPort is a separate, plain-HTTP port serving the read-only
-		// admin API (health + GET /api/v1/connections). It carries no
-		// CONNECT-specific istio config, so istio treats it like any other
-		// service port and the frontend BFF can reach it with a normal GET.
+		// AdminHTTPPort serves the read-only API.
 		AdminHTTPPort       int    `yaml:"adminHTTPPort"`
 		BasePath            string `yaml:"basePath"`
 		ShutdownTimeoutSecs int    `yaml:"shutdownTimeoutSecs"`

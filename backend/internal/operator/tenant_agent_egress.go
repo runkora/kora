@@ -4,31 +4,19 @@ package operator
 
 import (
 	"context"
-	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/runkora/kora/backend/internal/platform/ports"
 )
 
-// agentEgressName names both the NetworkPolicy and the Istio Sidecar.
+// agentEgressName names the agent NetworkPolicy.
 const agentEgressName = "agent-egress"
 
 // agentPodLabels select agent pods; kora-agents sets them on every one.
 var agentPodLabels = map[string]string{"runkora.io/managed-agent": "true"}
-
-// kubeDNSHost keeps a dedicated listener for DNS over TCP in the agent and sandbox Sidecars. Without it an agent pod's
-// lookup goes to the blackhole cluster and a sandbox's tunnels to the egress gateway.
-const kubeDNSHost = "kube-system/kube-dns.kube-system.svc.cluster.local"
-
-// sidecarGVK is Istio's, which is not in the operator's scheme.
-var sidecarGVK = schema.GroupVersionKind{Group: "networking.istio.io", Version: "v1", Kind: "Sidecar"}
 
 // agentPlatformService is a system-namespace service an agent pod calls. The
 // port is the container port, which is what a NetworkPolicy matches.
@@ -47,7 +35,7 @@ var agentPlatformServices = []agentPlatformService{
 }
 
 // AgentCollector is the OTLP collector agent pods export to: in the cluster
-// (Namespace), or outside it at CIDRs, reached by Host through a ServiceEntry.
+// (Namespace), or outside it at CIDRs.
 // Neither set opens nothing.
 type AgentCollector struct {
 	Namespace string
@@ -68,12 +56,8 @@ func (r *TenantReconciler) ensureAgentEgressPolicy(ctx context.Context, tenant *
 	return r.ensureNetworkPolicy(ctx, tenant, agentEgressPolicy(tenantNamespace(tenant), tenant.Name, r.Collector))
 }
 
-// Agent and sandbox sidecars need an identity or mesh configuration before they can serve.
 func bootstrapEgress() networkingv1.NetworkPolicyEgressRule {
-	if standalone {
-		return networkingv1.NetworkPolicyEgressRule{To: namespacePeer(systemNamespace, map[string]string{"app.kubernetes.io/name": "kora-workload-identity"}), Ports: tcpPort(8443)}
-	}
-	return networkingv1.NetworkPolicyEgressRule{To: namespacePeer(istioNamespace, nil), Ports: tcpPort(15012)}
+	return networkingv1.NetworkPolicyEgressRule{To: namespacePeer(systemNamespace, map[string]string{"app.kubernetes.io/name": "kora-workload-identity"}), Ports: tcpPort(8443)}
 }
 
 func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *networkingv1.NetworkPolicy {
@@ -85,8 +69,8 @@ func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *network
 				{Protocol: new(corev1.ProtocolTCP), Port: portIntOrString(53)},
 			},
 		},
-		bootstrapEgress(),
 	}
+	egress = append(egress, bootstrapEgress())
 	for _, svc := range agentPlatformServices {
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
 			To:    namespacePeer(systemNamespace, map[string]string{"app": svc.app}),
@@ -120,64 +104,6 @@ func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *network
 			Egress:      egress,
 		},
 	}
-}
-
-// ensureAgentEgressSidecar reconciles the Istio Sidecar that has the agent
-// pod's Envoy refuse any other host at once, instead of the NetworkPolicy
-// leaving the connection to time out.
-func (r *TenantReconciler) ensureAgentEgressSidecar(ctx context.Context, tenant *KoraTenant) error {
-	if standalone {
-		return nil
-	}
-	return r.ensureSidecar(ctx, agentEgressSidecar(tenantNamespace(tenant), tenant.Name, r.Collector))
-}
-
-// ensureSidecar creates the Sidecar, or merge-patches an existing one so config changes reach existing tenants.
-func (r *TenantReconciler) ensureSidecar(ctx context.Context, desired *unstructured.Unstructured) error {
-	err := r.Create(ctx, desired)
-	if err == nil || !apierrors.IsAlreadyExists(err) {
-		return err
-	}
-	if err := r.Patch(ctx, desired, client.Merge, client.FieldOwner("kora-operator")); err != nil {
-		return fmt.Errorf("patch Sidecar %q in %q: %w", desired.GetName(), desired.GetNamespace(), err)
-	}
-	return nil
-}
-
-func agentEgressSidecar(ns, tenantName string, collector AgentCollector) *unstructured.Unstructured {
-	hosts := make([]any, 0, len(agentPlatformServices)+2)
-	for _, svc := range agentPlatformServices {
-		hosts = append(hosts, systemServiceHost(svc.app))
-	}
-	hosts = append(hosts, kubeDNSHost)
-	switch {
-	case collector.inCluster():
-		hosts = append(hosts, collector.Namespace+"/*")
-	case collector.external():
-		// The install's ServiceEntry for the collector, in whichever namespace it lives.
-		hosts = append(hosts, "*/"+collector.Host)
-	}
-	sidecar := tenantSidecar(ns, agentEgressName, tenantName, agentPodLabels, hosts)
-	sidecar.Object["spec"].(map[string]any)["outboundTrafficPolicy"] = map[string]any{"mode": "REGISTRY_ONLY"}
-	return sidecar
-}
-
-// tenantSidecar is an operator-owned Sidecar in a tenant namespace that limits the selected pods' Envoy to hosts.
-func tenantSidecar(ns, name, tenantName string, selector map[string]string, hosts []any) *unstructured.Unstructured {
-	sidecar := &unstructured.Unstructured{Object: map[string]any{
-		"metadata": map[string]any{"name": name, "namespace": ns, "labels": toAnyMap(tenantPolicyLabels(tenantName))},
-		"spec": map[string]any{
-			"workloadSelector": map[string]any{"labels": toAnyMap(selector)},
-			"egress":           []any{map[string]any{"hosts": hosts}},
-		},
-	}}
-	sidecar.SetGroupVersionKind(sidecarGVK)
-	return sidecar
-}
-
-// systemServiceHost is a Sidecar egress host for a system-namespace Service.
-func systemServiceHost(app string) string {
-	return fmt.Sprintf("%s/%s.%s.svc.cluster.local", systemNamespace, app, systemNamespace)
 }
 
 func tenantPolicyLabels(tenantName string) map[string]string {

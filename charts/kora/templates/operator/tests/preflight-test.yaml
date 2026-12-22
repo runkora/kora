@@ -7,12 +7,12 @@ metadata:
   namespace: {{ include "kora.systemNamespace" . }}
   labels:
     {{- include "kora.operator.labels" . | nindent 4 }}
+    {{- include "kora.meshOptOut" . | nindent 4 }}
     spiffe.io/component: operator
     runkora.io/kube-api-client: "true"
   annotations:
     helm.sh/hook: test
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
-    sidecar.istio.io/inject: "false"
 spec:
   serviceAccountName: kora-operator
   restartPolicy: Never
@@ -20,9 +20,6 @@ spec:
   securityContext:
     {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 4 }}
   volumes:
-    {{- if not .Values.standalone.enabled }}
-    {{- include "kora.spireVolumes" . | nindent 4 }}
-    {{- end }}
     {{- include "kora.configVolume" (dict "root" $ "name" "operator" "configMap" "kora-operator-config" "modules" (include "kora.operator.configModules" . | fromYaml)) | nindent 4 }}
   containers:
     - name: preflight
@@ -33,5 +30,4 @@ spec:
       securityContext:
         {{- include "kora.containerSecurityContext" (dict) | nindent 8 }}
       volumeMounts:
-        {{- include "kora.spireVolumeMount" . | nindent 8 }}
         {{- include "kora.configVolumeMount" . | nindent 8 }}

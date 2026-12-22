@@ -30,7 +30,6 @@ type Config struct {
 	RefreshThreshold time.Duration
 
 	// HealthAddr is the TCP address the HTTP health server listens on.
-	// Istio probes it via the sidecar at /app-health/identity-proxy/readyz.
 	HealthAddr string
 
 	// EnvoyReadyTimeout is the maximum time to wait for Envoy to signal it is

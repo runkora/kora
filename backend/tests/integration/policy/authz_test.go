@@ -2,14 +2,14 @@
 
 // Package policy_test runs end-to-end authorisation tests against a live cluster.
 //
-// These tests exec into the tenant example pod and make real HTTP requests
+// These tests exec into a temporary agent pod and make real HTTP requests
 // through the Envoy sidecar → ext_authz → OPA sidecar chain with real JWTs
 // from the identity-proxy. They also test the policy.Evaluator fetching
 // bundles from the running policy-service.
 //
 // Prerequisites:
 //
-//	make dev-cluster && make cluster-deploy   (cluster running with services)
+//	make up   (cluster running with services)
 //	make auth-device-k3d                      (fresh user token at /tmp/kora_credentials.json)
 //
 // Run:
@@ -42,21 +42,6 @@ const (
 	defaultFrontendURL      = "https://local.runkora.io:8443"
 	defaultTenantID         = "example"
 	defaultTenantNamespace  = "kora-tenant-example"
-	defaultExamplePodLabel  = "app=kora-example"
-
-	// examplePodID is the SPIFFE ID of the kora-example pod, a tenant service.
-	// It must match the ClusterSPIFFEID-issued SVID so the identity-proxy JWT
-	// sub claim lines up with the grant principal_id checked by OPA.
-	examplePodID = "spiffe://runkora.test/tenant/kora-tenant-example/service/example"
-
-	// testAgentID is the agent principal the evaluator tests check.
-	testAgentID = "spiffe://runkora.test/tenant/kora-tenant-example/agent/example"
-
-	// skipAgentGrantSeeding explains why the tests that seed an AGENT or SERVICE
-	// grant are skipped. Only a SYSTEM caller may write those grants, and
-	// ensureGrant sends the user's token, so the write returns 403 until the
-	// suite has a way to seed one. Tracked in runkora/kora#713.
-	skipAgentGrantSeeding = "AGENT and SERVICE grants are written by SYSTEM callers only; the user token ensureGrant sends is refused with 403. See runkora/kora#713"
 )
 
 func policyServiceURL(t *testing.T) string {
@@ -78,113 +63,92 @@ func agentClaims(principalID string) *token.PlatformClaims {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Layer 1: live Envoy ext_authz through the OPA sidecar
+// Agent policy through the OPA sidecar and the in-process evaluator
 // ═══════════════════════════════════════════════════════════════════════════
 
-func TestLiveCluster_Layer1_AllowWithGrant(t *testing.T) {
-	t.Skip(skipAgentGrantSeeding)
-	ensureGrant(t, "SERVICE", examplePodID, []string{"inference:invoke", "inference:list"})
+func TestLiveCluster_Agent(t *testing.T) {
+	pod, principal := policyAgentPod(t)
 	waitForBundleRefresh(t)
-
-	pod := findExamplePod(t)
-	status := kubectlExecWget(t, pod, "http://kora-inference-gateway.kora-system.svc/v1/models")
-
-	// 503 is acceptable — OPA allowed the request but the upstream has no
-	// providers configured. Only 403 means the policy denied the request.
-	if status == 403 {
-		t.Error("expected OPA to allow the request (got 403)")
-	}
-}
-
-func TestLiveCluster_Layer1_DenyWithoutGrant(t *testing.T) {
-	pod := findExamplePod(t)
-	// The example pod should have no grant for platform:roles:read.
-	status := kubectlExecWget(t, pod, "http://kora-policy-service.kora-system.svc/api/v1/policy/roles")
-	if status != 403 {
-		t.Errorf("expected 403 for unauthorized route, got %d", status)
-	}
-}
-
-func TestLiveCluster_Layer1_PlatformBypass(t *testing.T) {
-	pod := findExamplePod(t)
-	// Identity exchange is a platform-internal path — allowed without JWT.
-	// The POST returns a non-403 error (empty body → 400/500), which proves
-	// OPA's ext_authz did not block it.
-	status := kubectlExecWget(t, pod, "http://kora-identity.kora-system.svc.cluster.local/api/v1/identity/exchange")
-	if status == 403 {
-		t.Error("expected platform bypass to allow identity exchange (got 403)")
-	}
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Layer 2: policy.Evaluator against real bundle endpoint
-// ═══════════════════════════════════════════════════════════════════════════
-
-func TestLiveCluster_Layer2_EvaluatorAgainstRealBundle(t *testing.T) {
-	url := policyServiceURL(t)
-	evaluator := policy.NewEvaluator(url+"/api/v1/policy/bundles", 30*time.Second, logging.NewLogger())
-	ctx := context.Background()
-
-	t.Skip(skipAgentGrantSeeding)
-	ensureGrant(t, "AGENT", testAgentID, []string{"inference:invoke"})
-	waitForBundleRefresh(t)
-
-	// Allow
-	result, err := evaluator.Check(ctx, policy.CheckInput{
-		Claims:       agentClaims(testAgentID),
-		ResourceType: "inference",
-		Action:       "invoke",
+	const inference = "http://kora-inference-gateway.kora-system.svc.cluster.local/v1"
+	t.Run("AllowWithGrant", func(t *testing.T) {
+		if status := kubectlExecWget(t, pod, inference+"/models"); status != http.StatusOK {
+			t.Errorf("list models with inference:list: got %d", status)
+		}
 	})
-	if err != nil {
-		t.Fatalf("evaluator.Check: %v", err)
-	}
-	if !result.Allow {
-		t.Errorf("expected allow, got deny (reason: %s)", result.Reason)
-	}
-
-	// Deny
-	result, err = evaluator.Check(ctx, policy.CheckInput{
-		Claims:       agentClaims(testAgentID),
-		ResourceType: "platform",
-		PathSegments: []string{"tenants"},
-		Action:       "manage",
+	t.Run("DenyWithoutGrant", func(t *testing.T) {
+		if status := kubectlExecWget(t, pod, inference+"/budgets/principals"); status != http.StatusForbidden {
+			t.Errorf("read budgets without platform:budgets:read: got %d", status)
+		}
 	})
-	if err != nil {
-		t.Fatalf("evaluator.Check: %v", err)
-	}
-	if result.Allow {
-		t.Error("expected deny for scope not in grant")
-	}
+	t.Run("PlatformBypass", func(t *testing.T) {
+		const jwks = "http://kora-identity.kora-system.svc.cluster.local/api/v1/identity/.well-known/jwks.json"
+		if status := kubectlExecWget(t, pod, jwks); status != http.StatusOK {
+			t.Errorf("fetch public keys: got %d", status)
+		}
+	})
+	t.Run("EvaluatorAgainstRealBundle", func(t *testing.T) {
+		evaluator := policy.NewEvaluator(policyServiceURL(t)+"/api/v1/policy/bundles", 30*time.Second, logging.NewLogger())
+		claims := agentClaims(principal)
+		for _, tt := range []struct {
+			input   policy.CheckInput
+			allowed bool
+		}{
+			{policy.CheckInput{Claims: claims, ResourceType: "inference", Action: "list"}, true},
+			{policy.CheckInput{Claims: claims, ResourceType: "platform", PathSegments: []string{"budgets"}, Action: "read"}, false},
+		} {
+			result, err := evaluator.Check(t.Context(), tt.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Allow != tt.allowed {
+				t.Errorf("%s:%s allowed = %t, want %t (%s)", tt.input.ResourceType, tt.input.Action, result.Allow, tt.allowed, result.Reason)
+			}
+		}
+	})
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-func findExamplePod(t *testing.T) string {
+// Provision through the scheduler. Only a bound pod can exercise the full
+// identity-proxy and OPA chain. The model name is required but no run is started.
+func policyAgentPod(t *testing.T) (podName, principal string) {
 	t.Helper()
-	out, err := exec.Command("kubectl", "get", "pod",
-		"-n", defaultTenantNamespace,
-		"-l", defaultExamplePodLabel,
-		"-o", "jsonpath={.items[0].metadata.name}",
-	).Output()
-	if err != nil {
-		t.Fatalf("find example pod: %v", err)
+	slug := fmt.Sprintf("policy-check-%d", time.Now().UnixNano())
+	if !createFixture(t, gatewayClient(), gatewayAPIURL(t)+"/api/v1/agent-types", map[string]any{
+		"name": slug, "slug": slug, "model_id": "policy/integration",
+		"grant_scopes": []string{"inference:list"},
+	}) {
+		t.Fatalf("agent %s already exists", slug)
 	}
-	pod := strings.TrimSpace(string(out))
-	if pod == "" {
-		t.Fatal("no example pod found")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	for ctx.Err() == nil {
+		out, err := exec.CommandContext(ctx, "kubectl", "-n", defaultTenantNamespace, "get", "pods",
+			"-l", "spiffe.io/agent="+slug, "-o", "jsonpath={.items[0].metadata.name}").Output()
+		if pod := strings.TrimSpace(string(out)); err == nil && pod != "" {
+			if err := exec.CommandContext(ctx, "kubectl", "-n", defaultTenantNamespace, "wait",
+				"--for=condition=Ready", "pod/"+pod, "--timeout=180s").Run(); err != nil {
+				t.Fatalf("wait for agent pod %s: %v", pod, err)
+			}
+			return pod, "spiffe://runkora.test/tenant/" + defaultTenantNamespace + "/agent/" + slug
+		}
+		time.Sleep(time.Second)
 	}
-	return pod
+	t.Fatalf("waiting for bound pod of %s: %v", slug, ctx.Err())
+	return "", ""
 }
 
 func kubectlExecWget(t *testing.T, pod, url string) int {
 	t.Helper()
-	cmd := exec.Command("kubectl", "exec", pod,
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "kubectl", "exec", pod,
 		"-n", defaultTenantNamespace,
-		"-c", "kora-example",
+		"-c", "session-manager",
 		"--",
-		"wget", "-q", "-O-", "-S", "--timeout=5", url,
+		"wget", "-O", "/dev/null", "-S", "-T", "10", url,
 	)
 	output, err := cmd.CombinedOutput()
 	outStr := string(output)
@@ -221,64 +185,62 @@ func kubectlExecWget(t *testing.T, pod, url string) int {
 	return 0
 }
 
-func ensureGrant(t *testing.T, principalType, principalID string, scopes []string) {
+// createFixture deletes only records created by this request. Grants can
+// already exist on a developer's cluster.
+func createFixture(t *testing.T, client *http.Client, url string, body map[string]any) bool {
 	t.Helper()
-
-	url := policyServiceURL(t)
-	userToken := loadUserToken(t)
-
-	body := map[string]any{
-		"principal_type": principalType,
-		"principal_id":   principalID,
-		"scopes":         scopes,
-	}
-	jsonBody, _ := json.Marshal(body)
-
-	req, err := http.NewRequest("POST", url+"/api/v1/policy/grants", bytes.NewReader(jsonBody))
+	bearer := "Bearer " + loadUserToken(t)
+	payload, err := json.Marshal(body)
 	if err != nil {
-		t.Fatalf("create grant request: %v", err)
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+userToken)
-
-	resp, err := http.DefaultClient.Do(req)
+	req.Header.Set("Authorization", bearer)
+	resp, err := client.Do(req)
 	if err != nil {
-		t.Fatalf("create grant: %v", err)
+		t.Fatalf("create %s: %v", url, err)
 	}
 	defer resp.Body.Close()
 
-	// A conflict or idempotent response can refer to a pre-existing grant.
-	// Only revoke a grant that this request created.
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusConflict:
-		return
+		return false
 	case http.StatusCreated:
 	default:
-		t.Fatalf("create grant: unexpected status %d", resp.StatusCode)
+		t.Fatalf("create %s: %s", url, resp.Status)
 	}
 	var created struct {
 		ID string `json:"id"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil || created.ID == "" {
-		t.Fatalf("create grant: missing grant ID: %v", err)
+		t.Fatalf("create %s: missing ID: %v", url, err)
 	}
 	t.Cleanup(func() {
-		delReq, err := http.NewRequest(http.MethodDelete, url+"/api/v1/policy/grants/"+created.ID, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		delReq, err := http.NewRequestWithContext(ctx, http.MethodDelete, url+"/"+created.ID, nil)
 		if err != nil {
-			t.Errorf("cleanup grant: %v", err)
+			t.Error(err)
 			return
 		}
-		delReq.Header.Set("Authorization", "Bearer "+userToken)
-		deleted, err := http.DefaultClient.Do(delReq)
+		delReq.Header.Set("Authorization", bearer)
+		deleted, err := client.Do(delReq)
 		if err != nil {
-			t.Errorf("cleanup grant: %v", err)
+			t.Errorf("cleanup %s: %v", url, err)
 			return
 		}
 		defer deleted.Body.Close()
 		if deleted.StatusCode != http.StatusNoContent && deleted.StatusCode != http.StatusNotFound {
-			t.Errorf("cleanup grant %s: status %d", created.ID, deleted.StatusCode)
+			t.Errorf("cleanup %s/%s: %s", url, created.ID, deleted.Status)
 		}
 	})
+	return true
 }
 
 func loadUserToken(t *testing.T) string {
@@ -336,7 +298,7 @@ func frontendURL(t *testing.T) string {
 }
 
 // gatewayClient returns an HTTP client suitable for talking to the local dev
-// Istio gateway. TLS verification is skipped because the local cert is
+// gateway. TLS verification is skipped because the local cert is
 // mkcert-issued and may not be trusted by the test runner's root store.
 // Redirects are not followed so 3xx responses surface directly.
 func gatewayClient() *http.Client {
@@ -368,17 +330,14 @@ func jwtSub(t *testing.T, rawToken string) string {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Layer 3: OPA gateway ext_authz (external Istio ingress)
+// Layer 3: OPA gateway ext_authz (external ingress)
 //
-// These tests hit the cluster through the public Istio ingress gateway at
+// These tests hit the cluster through the public ingress gateway at
 // api.local.runkora.io:8443. The opa-gateway pod acts as the
 // ext_authz filter — authz_gateway.rego is evaluated for every request.
 //
 // Prerequisites: same as Layer 1/2 plus the opa-gateway pod must be Ready
 // (its readiness probe waits for the gateway bundle to activate).
-// If inference-gateway was restarted since the last policy-service start,
-// run: make cluster-update-service SERVICE=inference-gateway
-// to re-register the /v1/ routes in the policy service route store.
 // ═══════════════════════════════════════════════════════════════════════════
 
 func TestLiveCluster_Layer3_Gateway_NoToken(t *testing.T) {
@@ -423,8 +382,8 @@ func TestLiveCluster_Layer3_Gateway_HealthBypass(t *testing.T) {
 		t.Fatalf("request: %v", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 403 {
-		t.Error("expected infrastructure bypass to allow /health (got 403)")
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("unexpected health response: %s", resp.Status)
 	}
 }
 
@@ -440,8 +399,8 @@ func TestLiveCluster_Layer3_Gateway_FrontendHostBypass(t *testing.T) {
 		t.Fatalf("request: %v", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 403 {
-		t.Error("expected frontend host bypass (got 403)")
+	if resp.StatusCode != http.StatusOK && (resp.StatusCode < 301 || resp.StatusCode > 308 || resp.Header.Get("Location") == "") {
+		t.Errorf("unexpected frontend response: %s", resp.Status)
 	}
 }
 
@@ -449,7 +408,10 @@ func TestLiveCluster_Layer3_Gateway_AllowWithGrant(t *testing.T) {
 	userToken := loadUserToken(t)
 	userSub := jwtSub(t, userToken)
 
-	ensureGrant(t, "HUMAN", userSub, []string{"inference:invoke", "inference:list"})
+	createFixture(t, http.DefaultClient, policyServiceURL(t)+"/api/v1/policy/grants", map[string]any{
+		"principal_type": "HUMAN", "principal_id": userSub,
+		"scopes": []string{"inference:invoke", "inference:list"},
+	})
 	waitForGatewayBundleRefresh(t)
 
 	req, err := http.NewRequest("GET", gatewayAPIURL(t)+"/v1/models", nil)
@@ -462,10 +424,7 @@ func TestLiveCluster_Layer3_Gateway_AllowWithGrant(t *testing.T) {
 		t.Fatalf("request: %v", err)
 	}
 	defer resp.Body.Close()
-
-	// 503 is acceptable — OPA allowed the request but the upstream had no
-	// providers configured. Only 403 means the gateway policy denied it.
-	if resp.StatusCode == 403 {
-		t.Error("expected OPA gateway to allow the request with grant (got 403)")
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("unexpected models response: %s", resp.Status)
 	}
 }

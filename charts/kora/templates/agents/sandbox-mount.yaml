@@ -91,8 +91,8 @@ spec:
       labels:
         {{- include "kora.sandboxMount.labels" . | nindent 8 }}
         {{- include "kora.sandboxMount.selectorLabels" . | nindent 8 }}
+        {{- include "kora.meshOptOut" . | nindent 8 }}
       annotations:
-        sidecar.istio.io/inject: "false"
         # Restarts the agent when its config changes.
         checksum/config: {{ include "kora.configModules" $config | sha256sum }}
     spec:

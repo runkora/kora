@@ -2,12 +2,13 @@
 objects already marked for the same release and namespace. */}}
 {{- define "kora.capture.ownership" -}}
 annotations:
+  argocd.argoproj.io/sync-wave: "-1"
   meta.helm.sh/release-name: {{ .Release.Name | quote }}
   meta.helm.sh/release-namespace: {{ .Release.Namespace | quote }}
 {{- end }}
 
 {{- define "kora.capture.check" -}}
-{{- $img := .Values.standalone.capture.image }}
+{{- $img := .Values.cni.image }}
 - name: kora-capture-check
   image: {{ include "kora.imageRef" (dict "root" . "image" $img) | quote }}
   imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" $img) }}
@@ -19,8 +20,8 @@ annotations:
     seccompProfile:
       type: RuntimeDefault
 {{- end }}
-{{- if .Values.standalone.enabled }}
-{{- $c := .Values.standalone.capture }}
+{{- $c := .Values.cni }}
+{{- if $c.createNamespace }}
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -30,6 +31,7 @@ metadata:
     {{- include "kora.labels" . | nindent 4 }}
     pod-security.kubernetes.io/enforce: privileged
 ---
+{{- end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -114,7 +116,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: kora-cni
-        sidecar.istio.io/inject: "false"
+        {{- include "kora.meshOptOut" . | nindent 8 }}
     spec:
       serviceAccountName: kora-cni
       dnsPolicy: ClusterFirst
@@ -131,6 +133,7 @@ spec:
           imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" . "image" $c.image) }}
           args: ["install"]
           env:
+            {{- include "kora.goMemLimitEnv" (dict "root" $ "name" "cni" "extraEnv" false) | nindent 12 }}
             - name: CONFLIST
               value: {{ required "set the provider .conflist filename" $c.conflist | quote }}
             - name: CILIUM_NAMESPACE
@@ -163,4 +166,3 @@ spec:
           hostPath:
             path: {{ $c.confDir | quote }}
             type: Directory
-{{- end }}

@@ -180,7 +180,7 @@ func newReplicaFrom(t *testing.T, r replica) *Service {
 	}
 	logger := logging.NewLoggerWithOutput(logs)
 	store := routes.NewStore()
-	compiler := bundle.NewCompiler(bundle.Config{JWKSURL: "http://127.0.0.1:1/jwks", Issuer: "kora", Audience: "kora-platform"}, store)
+	compiler := bundle.NewCompiler(bundle.Config{TrustDomain: "example.test", JWKSURL: "http://127.0.0.1:1/jwks", Issuer: "kora", Audience: "kora-platform"}, store)
 	srv := bundle.NewServer(compiler, r.grants, vocab, storedRoles{}, noTenantBudget{}, r.principalRoles, r.routes, declarative.NewRegistry(registry), timing, logger)
 	return NewService(r.grants, vocab, storedRoles{}, noTenantBudget{}, srv, store, r.routes, logger)
 }
@@ -211,7 +211,9 @@ func served(t *testing.T, s *Service, tenantID string) *servedBundle {
 // servedGateway fetches the pod's gateway bundle.
 func servedGateway(t *testing.T, s *Service) *servedBundle {
 	t.Helper()
-	return serve(t, s.bundleSrv.ServeGatewayHTTP, httptest.NewRequest(http.MethodGet, "/bundles/gateway", nil))
+	req := httptest.NewRequest(http.MethodGet, "/bundles/gateway", nil)
+	req.Header.Set("X-Forwarded-Client-Cert", "URI=spiffe://example.test/system/opa-gateway")
+	return serve(t, s.bundleSrv.ServeGatewayHTTP, req)
 }
 
 func serve(t *testing.T, handler http.HandlerFunc, req *http.Request) *servedBundle {

@@ -39,14 +39,12 @@ var protectedPaths = [][]string{
 	{"spec", "initContainers", "*", "volumeMounts"},
 }
 
-// IdentityLabels select a pod for SPIRE attestation and sidecar injection.
+// IdentityLabels select a pod for workload attestation and sidecar injection.
 // Changing one moves the pod off its attested identity. They are protected on
 // the resource and on the StatefulSet pod template, and are equally off limits
 // to the first-class pod labels in agents.WorkloadsConfig.
 var IdentityLabels = []string{
 	"spiffe.io/agent",
-	"spiffe.io/spire-managed-identity",
-	"runkora.io/identity-proxy",
 	"runkora.io/tenant",
 	"runkora.io/agent-type",
 	"runkora.io/role",

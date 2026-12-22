@@ -18,7 +18,7 @@
 # consumed and the response carries its replacement. Losing the response means
 # re-authenticating from scratch with auth-device.sh.
 #
-# Note: the in-cluster Istio gateway does not admit unauthenticated calls to
+# Note: the kora gateway does not admit unauthenticated calls to
 # the session endpoint, so refreshing against https://api.local.… fails
 # with an empty 403. Use `make auth-refresh-k3d`, which port-forwards to the
 # identity service directly.

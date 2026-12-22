@@ -30,8 +30,6 @@ var (
 	errSpanDeprovisionAgentType           = errors.New("deprovision agent type")
 	errSpanDeprovisionK8sResources        = errors.New("deprovision k8s resources")
 	errSpanEnsureAgentGrant               = errors.New("ensure agent grant")
-	errSpanEnsureAuthorizationPolicy      = errors.New("ensure authorization policy")
-	errSpanEnsureDestinationRule          = errors.New("ensure destination rule")
 	errSpanEnsureHeadlessService          = errors.New("ensure headless service")
 	errSpanEnsureTenantPool               = errors.New("ensure tenant pool")
 	errSpanForwardMessageToSessionManager = errors.New("forward message to session-manager")

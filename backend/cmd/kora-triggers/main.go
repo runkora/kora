@@ -16,7 +16,7 @@
 //
 // Tokens are still minted by identity, which remains the sole token authority.
 // This binary holds no signing key: it asks identity for each trigger's
-// short-lived SERVICE token over the mesh, authenticated by its own SPIRE SVID.
+// short-lived SERVICE token over the mesh, authenticated by its own SVID.
 //
 // See docs/adr/2026-06-20-extended-trigger-types.md.
 package main

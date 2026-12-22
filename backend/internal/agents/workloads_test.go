@@ -82,14 +82,11 @@ func TestBuildStatefulSet_AppliesWorkloadCustomization(t *testing.T) {
 	}
 }
 
-// Platform labels and mesh annotations survive customization, because they are
-// what SPIRE and the sidecar injector select on.
-func TestBuildStatefulSet_KeepsIdentityLabelsAndMeshAnnotations(t *testing.T) {
+func TestBuildStatefulSet_KeepsIdentityLabels(t *testing.T) {
 	cfg := splitPoolConfig()
 	// Validation rejects these at startup; this proves the builder does not
 	// depend on that to keep the platform's own keys.
 	cfg.Workloads.SessionManager.PodLabels = map[string]string{"runkora.io/tenant": "someone-else", "app": "hijacked"}
-	cfg.Workloads.SessionManager.PodAnnotations = map[string]string{"proxy.istio.io/config": "{}"}
 	p := &K8sProvisioner{cfg: cfg}
 	at := AgentType{ID: "agent-1", Slug: "coder", TenantID: "example"}
 
@@ -101,9 +98,6 @@ func TestBuildStatefulSet_KeepsIdentityLabelsAndMeshAnnotations(t *testing.T) {
 	}
 	if meta.Labels["app"] != "coder" {
 		t.Errorf("app: got %q, want the agent slug", meta.Labels["app"])
-	}
-	if meta.Annotations["proxy.istio.io/config"] == "{}" {
-		t.Error("mesh annotation was overwritten by podAnnotations")
 	}
 }
 

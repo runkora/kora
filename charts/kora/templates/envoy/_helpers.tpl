@@ -24,8 +24,8 @@ seccompProfile:
 {{- define "kora.envoy.containers" -}}
 {{- $r := .root }}
 - name: kora-envoy-config
-  image: {{ include "kora.imageRef" (dict "root" $r "image" $r.Values.standalone.renderer.image) | quote }}
-  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $r "image" $r.Values.standalone.renderer.image) }}
+  image: {{ include "kora.imageRef" (dict "root" $r "image" $r.Values.envoy.renderer.image) | quote }}
+  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $r "image" $r.Values.envoy.renderer.image) }}
   command: ["/app/kora"]
   args:
     - {{ printf "--system-namespace=%s" (include "kora.systemNamespace" $r) | quote }}
@@ -74,10 +74,10 @@ seccompProfile:
     - name: kora-envoy-config
       mountPath: /etc/kora/envoy
 - name: kora-envoy
-  image: {{ include "kora.imageRef" (dict "root" $r "image" $r.Values.standalone.envoy.image) | quote }}
-  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $r "image" $r.Values.standalone.envoy.image) }}
+  image: {{ include "kora.imageRef" (dict "root" $r "image" $r.Values.envoy.image) | quote }}
+  imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $r "image" $r.Values.envoy.image) }}
   command: ["/usr/local/bin/envoy"]
-  args: ["-c", "/etc/kora/envoy/bootstrap.json", "--concurrency", {{ $r.Values.standalone.envoy.concurrency | quote }}, "--log-level", "warning"]
+  args: ["-c", "/etc/kora/envoy/bootstrap.json", "--concurrency", {{ $r.Values.envoy.concurrency | quote }}, "--log-level", "warning"]
   {{- if .edge }}
   # Keep serving in-flight requests while the Service removes this endpoint.
   lifecycle:
@@ -109,8 +109,8 @@ seccompProfile:
   securityContext:
     {{- include "kora.envoy.security" . | nindent 4 }}
   resources:
-    {{- $resources := $r.Values.standalone.envoy.resources }}
-    {{- if .edge }}{{ $resources = $r.Values.ingressGateway.resources | default $resources }}{{ end }}
+    {{- $resources := $r.Values.envoy.resources }}
+    {{- if .edge }}{{ $resources = $r.Values.gateway.resources | default $resources }}{{ end }}
     {{- toYaml $resources | nindent 4 }}
   volumeMounts:
     - name: kora-sds

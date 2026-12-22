@@ -1,38 +1,15 @@
 package preflight
 
 import (
+	"strings"
+	"testing"
+	"time"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"strings"
-	"testing"
-	"time"
 )
-
-func TestVersionSupported(t *testing.T) {
-	r := &Runner{Config: Config{SupportedIstioMinors: []string{"1.31", "1.30"}}}
-	for version, want := range map[string]bool{"1.31.1": true, "1.30.4": true, "1.29.8": false, "1.32.0": false, "garbage": false} {
-		if ok, _ := r.versionSupported(version); ok != want {
-			t.Errorf("%s: supported=%v want %v", version, ok, want)
-		}
-	}
-}
-
-func TestClaimsAllManagedPods(t *testing.T) {
-	selectsAll := map[string]any{"podSelector": map[string]any{"matchLabels": map[string]any{"spiffe.io/spire-managed-identity": "true"}}}
-	if !claimsAllManagedPods(selectsAll) {
-		t.Error("default registration should be flagged")
-	}
-	withFallback := map[string]any{"fallback": true, "podSelector": selectsAll["podSelector"]}
-	if claimsAllManagedPods(withFallback) {
-		t.Error("fallback registration is fine")
-	}
-	scoped := map[string]any{"namespaceSelector": map[string]any{}, "podSelector": selectsAll["podSelector"]}
-	if claimsAllManagedPods(scoped) {
-		t.Error("namespace-scoped registration is fine")
-	}
-}
 
 // TestLoop_RetriesSoonAfterFailure pins the startup behaviour: a failed run is
 // retried after RetryInterval (never longer than Interval), a passing run waits
@@ -51,17 +28,6 @@ func TestLoop_RetriesSoonAfterFailure(t *testing.T) {
 	}
 }
 
-func TestClaimsAllManagedPods_MatchExpressions(t *testing.T) {
-	spec := map[string]any{
-		"podSelector": map[string]any{
-			"matchExpressions": []any{map[string]any{"key": "spiffe.io/spire-managed-identity", "operator": "Exists"}},
-		},
-	}
-	if !claimsAllManagedPods(spec) {
-		t.Fatal("a matchExpressions catch-all must be detected")
-	}
-}
-
 func TestResult_OKAndFailures(t *testing.T) {
 	r := Result{Checks: []Check{{Name: "a", OK: true}, {Name: "b", OK: false, Message: "nope"}}}
 	if r.OK() {
@@ -75,34 +41,7 @@ func TestResult_OKAndFailures(t *testing.T) {
 	}
 }
 
-func TestPathNormalizationCheck(t *testing.T) {
-	cases := map[string]struct {
-		mesh string
-		ok   bool
-	}{
-		"unset":                    {"trustDomain: x\n", true},
-		"empty":                    {"", true},
-		"BASE":                     {"pathNormalization:\n  normalization: BASE\n", true},
-		"MERGE_SLASHES":            {"pathNormalization:\n  normalization: MERGE_SLASHES\n", true},
-		"DECODE_AND_MERGE_SLASHES": {"pathNormalization:\n  normalization: DECODE_AND_MERGE_SLASHES\n", true},
-		"NONE":                     {"pathNormalization:\n  normalization: NONE\n", false},
-		"unknown":                  {"pathNormalization:\n  normalization: BOGUS\n", false},
-		"invalid yaml":             {"pathNormalization: [", false},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			c := pathNormalizationCheck("istio-path-normalization", tc.mesh)
-			if c.OK != tc.ok {
-				t.Fatalf("ok=%v want %v (%s)", c.OK, tc.ok, c.Message)
-			}
-			if !tc.ok && c.Message == "" {
-				t.Fatal("failure needs a message")
-			}
-		})
-	}
-}
-
-func TestStandalonePreflight(t *testing.T) {
+func TestWorkloadPreflight(t *testing.T) {
 	for _, tc := range []struct {
 		name                    string
 		desired, ready, updated int32
@@ -123,7 +62,7 @@ func TestStandalonePreflight(t *testing.T) {
 		{"ambient", 2, 2, 2, 1, 1, map[string]string{"istio.io/dataplane-mode": "ambient"}, "capture-owner"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := Config{Standalone: true, CaptureNamespace: "capture", SystemNamespace: "system"}
+			cfg := Config{CaptureNamespace: "capture", SystemNamespace: "system"}
 			c := fake.NewClientBuilder().WithObjects(
 				&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: cfg.SystemNamespace, Labels: tc.labels}},
 				&appsv1.DaemonSet{

@@ -1,6 +1,0 @@
-dependencies:
-- name: gateway
-  repository: oci://ghcr.io/istio/release/charts
-  version: 1.31.1
-digest: sha256:887a99c9df2317b61fd39c7d0b4117a528348abb5bd2e6b4644036a6bfdc8ca2
-generated: "2026-09-30T22:13:32.783539+10:00"

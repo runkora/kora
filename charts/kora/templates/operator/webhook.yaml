@@ -18,7 +18,6 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
-  # Run before Istio injection so Istio reads the required annotations.
   name: aaa-kora-agent-pod-mutator
   labels:
     {{- include "kora.operator.labels" . | nindent 4 }}

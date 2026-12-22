@@ -6,15 +6,8 @@
 // platform Bearer token into the Authorization header so downstream kora
 // services can verify the caller without knowing about SPIRE.
 //
-// Secrets and deployment-specific values are supplied via environment variables:
-//
-//	KORA_IDENTITY_SERVICE_URL  Full base URL of the identity service
-//	                            e.g. http://kora-identity.kora-system.svc.cluster.local
-//	                            Plain HTTP — Istio handles mTLS transparently.
-//	KORA_SVID_FILE             Public certificate path from the standalone helper.
-//	                           When set it takes precedence over the SPIRE socket.
-//	SPIFFE_ENDPOINT_SOCKET      Path to SPIRE Agent workload API socket (optional;
-//	                            defaults to the value in config/base.yaml)
+// KORA_IDENTITY_SERVICE_URL points to the identity exchange endpoint.
+// KORA_SVID_FILE points to the public leaf published by the identity helper.
 //
 // All other tunables (socket path, timeouts, backoff values, service name) are
 // configured in cmd/identity-proxy/config/{base,local,development,production}.yaml.
@@ -30,7 +23,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 
 	identityProxyConfig "github.com/runkora/kora/backend/cmd/identity-proxy/config"
 	"github.com/runkora/kora/backend/internal/identityproxy"
@@ -99,18 +92,9 @@ func run(ctx context.Context, cfg *identityProxyConfig.Config, logger logging.Lo
 		return fmt.Errorf("KORA_IDENTITY_SERVICE_URL must be set")
 	}
 
-	// SPIFFE_ENDPOINT_SOCKET may be overridden via env; the YAML base.yaml
-	// provides a sensible default for the standard SPIRE Agent mount path.
-	spiffeSocket := os.Getenv("SPIFFE_ENDPOINT_SOCKET")
-	if spiffeSocket == "" {
-		spiffeSocket = cfg.Proxy.SpiffeSocketDefault
-	}
-
 	publicLeaf := os.Getenv("KORA_SVID_FILE")
 	if publicLeaf == "" {
-		logger.Info(ctx, "connecting to SPIRE workload API",
-			logging.Field{Key: "socket", Value: spiffeSocket},
-		)
+		return fmt.Errorf("KORA_SVID_FILE must be set")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -131,11 +115,7 @@ func run(ctx context.Context, cfg *identityProxyConfig.Config, logger logging.Lo
 
 	// Wire up the identity-proxy components.
 	cache := identityproxy.NewTokenCache()
-	// The platform identity client uses plain HTTP — Istio's Envoy sidecar
-	// upgrades the outbound connection to mTLS using the pod's SPIRE SVID
-	// automatically. Doing our own mTLS via go-spiffe would produce a
-	// double-TLS situation where Envoy sees an opaque stream and never injects
-	// the XFCC header. See docs/adr/2026-03-19-multi-service-backend-deployment-structure.md Service-to-Service Communication.
+	// Envoy authenticates the connection to the identity service.
 	exchanger := identityclient.NewClient(identityURL, logger)
 	refresher := identityproxy.NewRefresher(cache, exchanger, logger, proxyCfg)
 	// Per-run delegation token attachment (docs/adr/2026-07-23-delegated-agent-identity.md,
@@ -144,31 +124,16 @@ func run(ctx context.Context, cfg *identityProxyConfig.Config, logger logging.Lo
 	delegations := identityproxy.NewDelegationManager(exchanger, logger, proxyCfg)
 	server := identityproxy.NewServer(cache, delegations, exchanger, refresher, logger, proxyCfg)
 
-	// Watch SVID rotations in the background. workloadapi.WatchX509Context
-	// blocks until ctx is canceled; the watcher invalidates the token cache
-	// and triggers a re-exchange whenever the SPIRE Agent delivers a new SVID,
-	// and — in per-run sandbox pods — teaches the delegation manager its own
-	// run identity from the SVID path (sandbox mode).
+	// The public leaf identifies the bound agent and the sandbox run.
 	go func() {
-		watcher := identityproxy.NewMultiWatcher(
-			refresher.OnSVIDRotation(ctx),
-			delegations.SVIDWatcher(ctx),
-		)
-		if publicLeaf != "" {
-			if err := identityproxy.WatchCertificate(ctx, publicLeaf, watcher); err != nil {
-				cache.Revoke()
-				logger.Error(ctx, "workload certificate unavailable", logging.Field{Key: "error", Value: err.Error()})
-				cancel()
-			}
-			return
-		}
-		if err := workloadapi.WatchX509Context(ctx, watcher,
-			workloadapi.WithAddr(spiffeSocket),
-		); err != nil && ctx.Err() == nil {
-			// Log unexpected watch terminations (not clean cancellations).
-			logger.Warn(ctx, "SVID watch terminated unexpectedly",
-				logging.Field{Key: "error", Value: err.Error()},
-			)
+		err := identityproxy.WatchCertificate(ctx, publicLeaf, func(id spiffeid.ID) {
+			refresher.OnSVIDRotation(ctx, id)
+			delegations.ObserveSVID(ctx, id)
+		})
+		if err != nil {
+			cache.Revoke()
+			logger.Error(ctx, "workload certificate unavailable", logging.Field{Key: "error", Value: err.Error()})
+			cancel()
 		}
 	}()
 

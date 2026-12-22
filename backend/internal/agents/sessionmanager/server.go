@@ -140,10 +140,7 @@ func (c *Controller) GroupedBy() string { return "" }
 //     token and cannot obtain one: the call never leaves the pod, so the
 //     identity-proxy ext_proc sidecar never sees it, and there is no inbound
 //     request to forward a bearer from. Loopback is therefore the only
-//     identity signal available. Off-pod traffic arrives through the Envoy
-//     inbound listener with a non-loopback source (Istio uses 127.0.0.6 for
-//     inbound passthrough, deliberately not matched here) and is rejected;
-//     the mesh AuthorizationPolicy rejects it a layer earlier.
+//     identity signal available. Envoy binds forwarded connections to 127.0.0.6.
 //
 //   - Everything else — the session-control surface that can start, message,
 //     interrupt, and kill any run — requires a valid platform token AND that
@@ -184,10 +181,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 // isLoopbackRequest reports whether the request originated on this pod's
 // loopback interface.
 //
-// Only 127.0.0.1 and ::1 count. Istio's inbound passthrough sources requests
-// from 127.0.0.6, which IS a loopback address by net.IP.IsLoopback but means
-// "arrived from off-pod through Envoy" — exactly the traffic these routes must
-// refuse — so the check is an explicit match, not IsLoopback.
+// Only 127.0.0.1 and ::1 count. Envoy forwards off-pod requests from 127.0.0.6.
 func isLoopbackRequest(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

@@ -103,9 +103,7 @@ func TestMiddleware_InternalRoutesAreLoopbackOnly(t *testing.T) {
 		// inside this container; the hop never leaves the pod.
 		{"ipv4 loopback", "127.0.0.1:41234", true, http.StatusOK},
 		{"ipv6 loopback", "[::1]:41234", true, http.StatusOK},
-		// Istio sources inbound passthrough from 127.0.0.6 — loopback by
-		// address, but it means the request came from off-pod through Envoy.
-		{"istio inbound passthrough", "127.0.0.6:41234", false, http.StatusForbidden},
+		{"forwarded request", "127.0.0.6:41234", false, http.StatusForbidden},
 		{"another pod", "10.42.1.9:41234", false, http.StatusForbidden},
 	}
 

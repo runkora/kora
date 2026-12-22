@@ -1,11 +1,10 @@
-{{- if .Values.networkPolicy.enabled }}
 # Allows sandbox pods in tenant namespaces to reach the egress gateway on
 # its CONNECT port. Without this, the kora-system default-deny-all
 # NetworkPolicy blocks every CONNECT from the sandbox and the credential
 # broker is unreachable.
 #
 # Selector: pods labelled runkora.io/role=sandbox in any tenant namespace
-# (runkora.io/role=tenant). Mesh sidecars on those pods (identity-proxy, opa)
+# (runkora.io/role=tenant). Sidecars on those pods (identity-proxy, opa)
 # call kora-system services directly via the broader allow-rule on the
 # tenant side; this rule only authorizes the sandbox-exec → egress-gateway
 # CONNECT path.
@@ -33,7 +32,7 @@ spec:
           protocol: TCP
 ---
 # The tool-gateway asks the egress gateway's admin port for the token an
-# integration's MCP server takes. allow-mesh-sidecar does not open that port.
+# integration's MCP server takes. allow-platform-services does not open that port.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -146,5 +145,4 @@ spec:
         - namespaceSelector:
             matchLabels:
               runkora.io/role: tenant
-{{- end }}
 {{- end }}

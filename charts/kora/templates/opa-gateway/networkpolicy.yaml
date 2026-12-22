@@ -1,6 +1,5 @@
-{{- if .Values.networkPolicy.enabled }}
-# Allows the Istio IngressGateway to reach the OPA gateway pod.
-# Port 9191: gRPC ext_authz calls from the IngressGateway Envoy.
+# Allows the gateway to reach the OPA gateway pod.
+# Port 9191: gRPC ext_authz calls from the gateway Envoy.
 # Port 8282: OPA diagnostic listener (health/readiness probes only).
 # Port 8181, OPA's management API, is intentionally NOT opened here: it stays
 # loopback-only so nothing outside the pod can read the tenant's grant bundle.
@@ -19,10 +18,7 @@ spec:
       {{- include "kora.opaGateway.selectorLabels" . | nindent 6 }}
   ingress:
     - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ include "kora.gatewayWorkloadNamespace" . }}
-          podSelector:
+        - podSelector:
             matchLabels:
               {{- include "kora.gatewayWorkloadSelector" $ | nindent 14 }}
       ports:
@@ -30,4 +26,3 @@ spec:
           protocol: TCP
         - port: 8282
           protocol: TCP
-{{- end }}

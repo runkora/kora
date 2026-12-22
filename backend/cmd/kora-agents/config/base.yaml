@@ -110,9 +110,6 @@ agents:
   # means no customization.
   workloadsFile: /etc/kora/workloads/workloads.yaml
   sessionManager:
-    # Restricts each agent pod's session-manager port to the kora-agents
-    # SPIFFE principal at the mesh layer. Requires SPIFFE.
-    authorizationPolicyEnabled: true
     # enforce keeps agents off a node whose kernel lacks Landlock ABI v2.
     # bestEffort runs them with whatever confinement the kernel supports.
     landlock: enforce

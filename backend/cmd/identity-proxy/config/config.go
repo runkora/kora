@@ -15,9 +15,6 @@ import (
 //
 //  1. cmd/identity-proxy/config/base.yaml  — service defaults
 //  2. cmd/identity-proxy/config/{env}.yaml — service env overrides (optional)
-//
-// Secrets (KORA_IDENTITY_SERVICE_URL, SPIFFE_ENDPOINT_SOCKET) are supplied
-// via environment variables and must not appear in YAML files.
 type Config struct {
 	App struct {
 		Version string `yaml:"version"`
@@ -32,11 +29,10 @@ type Config struct {
 	} `yaml:"server"`
 
 	Proxy struct {
-		SpiffeSocketDefault  string `yaml:"spiffeSocketDefault"`
-		PollIntervalSecs     int    `yaml:"pollIntervalSecs"`
-		RefreshThresholdSecs int    `yaml:"refreshThresholdSecs"`
-		BackoffInitialMs     int    `yaml:"backoffInitialMs"`
-		BackoffMaxSecs       int    `yaml:"backoffMaxSecs"`
+		PollIntervalSecs     int `yaml:"pollIntervalSecs"`
+		RefreshThresholdSecs int `yaml:"refreshThresholdSecs"`
+		BackoffInitialMs     int `yaml:"backoffInitialMs"`
+		BackoffMaxSecs       int `yaml:"backoffMaxSecs"`
 		// DelegationNegativeTTLSecs is how long a "run has no delegation"
 		// (autonomous) answer is cached before re-consulting the identity
 		// service (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 4).

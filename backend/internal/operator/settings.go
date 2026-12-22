@@ -4,17 +4,9 @@ package operator
 // the life of the process. Read by every aggregator and reconciler that
 // names the system namespace.
 var (
-	// standalone selects the chart-supplied identities, proxies and network policies.
-	standalone bool
 	// systemNamespace is where kora's services and the aggregated registries live.
 	systemNamespace = "kora-system"
 
-	// istioNamespace is where the customer's istiod runs; tenant network policies
-	// admit xDS traffic to it.
-	istioNamespace = "istio-system"
-
-	// trustDomain is the SPIFFE trust domain, which names platform principals in
-	// the AuthorizationPolicies the operator generates.
 	trustDomain = ""
 
 	// platformMCPServers are the MCP servers kora runs in the system namespace
@@ -34,9 +26,7 @@ type PlatformMCPServer struct {
 
 // Settings are the install-time values main wires in before starting the manager.
 type Settings struct {
-	Standalone         bool
 	SystemNamespace    string
-	IstioNamespace     string
 	TrustDomain        string
 	PlatformMCPServers []PlatformMCPServer
 }
@@ -44,12 +34,8 @@ type Settings struct {
 // Apply sets the package-level install settings. Call once, before any
 // reconciler or aggregator is constructed.
 func Apply(s Settings) {
-	standalone = s.Standalone
 	if s.SystemNamespace != "" {
 		systemNamespace = s.SystemNamespace
-	}
-	if s.IstioNamespace != "" {
-		istioNamespace = s.IstioNamespace
 	}
 	if s.TrustDomain != "" {
 		trustDomain = s.TrustDomain

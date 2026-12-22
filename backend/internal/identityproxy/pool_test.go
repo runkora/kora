@@ -12,16 +12,10 @@ import (
 
 	ext_procv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
-	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
-
-func x509Context(id string) *workloadapi.X509Context {
-	return &workloadapi.X509Context{SVIDs: []*x509svid.SVID{{ID: spiffeid.RequireFromString(id)}}}
-}
 
 type countingExchanger struct {
 	calls     atomic.Int32
@@ -36,20 +30,19 @@ func (c *countingExchanger) Exchange(context.Context) (string, time.Time, error)
 	return "agent-token", time.Now().Add(5 * time.Minute), nil
 }
 
-const (
-	poolID  = "spiffe://runkora.test/tenant/kora-tenant-a/pool/pool-abc12"
-	agentID = "spiffe://runkora.test/tenant/kora-tenant-a/agent/reviewer"
-	otherID = "spiffe://runkora.test/tenant/kora-tenant-a/agent/other"
+var (
+	poolID  = spiffeid.RequireFromString("spiffe://runkora.test/tenant/kora-tenant-a/pool/pool-abc12")
+	agentID = spiffeid.RequireFromString("spiffe://runkora.test/tenant/kora-tenant-a/agent/reviewer")
+	otherID = spiffeid.RequireFromString("spiffe://runkora.test/tenant/kora-tenant-a/agent/other")
 )
 
 // A pool pod makes no exchange on its pool SVID and exchanges once the bind
 // delivers the agent SVID (docs/adr/2026-11-22-agent-cold-tier.md).
-func TestSVIDWatcher_PoolSVIDWaitsForBind(t *testing.T) {
+func TestSVIDRotation_PoolSVIDWaitsForBind(t *testing.T) {
 	exc := &countingExchanger{exchanged: make(chan struct{}, 1)}
 	r := NewRefresher(NewTokenCache(), exc, discardLogger(), testConfig())
-	watcher := r.OnSVIDRotation(t.Context())
 
-	watcher.OnX509ContextUpdate(x509Context(poolID))
+	r.OnSVIDRotation(t.Context(), poolID)
 	if !r.awaitPool(t.Context(), time.Hour) {
 		t.Fatal("awaitPool = false after a pool SVID")
 	}
@@ -60,7 +53,7 @@ func TestSVIDWatcher_PoolSVIDWaitsForBind(t *testing.T) {
 		t.Fatalf("exchanges on a pool SVID = %d, want 0", n)
 	}
 
-	watcher.OnX509ContextUpdate(x509Context(agentID))
+	r.OnSVIDRotation(t.Context(), agentID)
 	if !closedChan(r.svid.bound) {
 		t.Fatal("not bound after the agent SVID")
 	}
@@ -77,7 +70,7 @@ func TestSVIDWatcher_PoolSVIDWaitsForBind(t *testing.T) {
 // An agent pod's first SVID is not a pool SVID.
 func TestAwaitPool_AgentSVID(t *testing.T) {
 	r := NewRefresher(NewTokenCache(), &countingExchanger{}, discardLogger(), testConfig())
-	r.svid.observe(x509Context(agentID))
+	r.svid.observe(agentID)
 	if r.awaitPool(t.Context(), time.Hour) {
 		t.Error("awaitPool = true for an agent SVID")
 	}
@@ -96,20 +89,19 @@ func TestAwaitPool_NoSVID(t *testing.T) {
 
 // A SPIFFE ID other than the bound one drops the token and signals a stop.
 // A rotation of the same ID changes nothing (docs/adr/2026-11-22-agent-cold-tier.md).
-func TestSVIDWatcher_IdentityChangeDropsTheToken(t *testing.T) {
-	for name, next := range map[string]string{"another agent": otherID, "a pool ID": poolID} {
+func TestSVIDRotation_IdentityChangeDropsTheToken(t *testing.T) {
+	for name, next := range map[string]spiffeid.ID{"another agent": otherID, "a pool ID": poolID} {
 		t.Run(name, func(t *testing.T) {
 			cache := NewTokenCache()
 			r := NewRefresher(cache, &countingExchanger{exchanged: make(chan struct{}, 2)}, discardLogger(), testConfig())
-			watcher := r.OnSVIDRotation(t.Context())
-			watcher.OnX509ContextUpdate(x509Context(agentID))
+			r.OnSVIDRotation(t.Context(), agentID)
 			cache.Set("agent-token", time.Now().Add(5*time.Minute))
 
-			watcher.OnX509ContextUpdate(x509Context(agentID))
+			r.OnSVIDRotation(t.Context(), agentID)
 			if closedChan(r.svid.changed) {
 				t.Fatal("a rotation of the same ID counted as a change")
 			}
-			watcher.OnX509ContextUpdate(x509Context(next))
+			r.OnSVIDRotation(t.Context(), next)
 			if !closedChan(r.svid.changed) {
 				t.Fatal("no change signalled for a new SPIFFE ID")
 			}
@@ -139,8 +131,8 @@ func TestServePool(t *testing.T) {
 	}
 
 	srv, r := newServer()
-	r.svid.observe(x509Context(poolID))
-	r.svid.observe(x509Context(agentID))
+	r.svid.observe(poolID)
+	r.svid.observe(agentID)
 	fixedUntil, err := srv.servePool(t.Context())
 	if err != nil || fixedUntil.IsZero() {
 		t.Fatalf("servePool on a bound pool pod = %v, %v; want a retry window", fixedUntil, err)
@@ -150,7 +142,7 @@ func TestServePool(t *testing.T) {
 	}
 
 	srv, r = newServer()
-	r.svid.observe(x509Context(agentID))
+	r.svid.observe(agentID)
 	if fixedUntil, err = srv.servePool(t.Context()); err != nil || !fixedUntil.IsZero() {
 		t.Errorf("servePool on an agent pod = %v, %v; want no window", fixedUntil, err)
 	}
@@ -204,7 +196,7 @@ func TestRevokedCache_LateExchange(t *testing.T) {
 	cache := NewTokenCache()
 	exc := &gatedExchanger{entered: make(chan struct{}), release: make(chan struct{}), token: "agent-token"}
 	r := NewRefresher(cache, exc, discardLogger(), testConfig())
-	r.svid.observe(x509Context(agentID))
+	r.svid.observe(agentID)
 	done := make(chan struct{})
 	go func() {
 		r.exchangeWithBackoff(t.Context())
@@ -212,7 +204,7 @@ func TestRevokedCache_LateExchange(t *testing.T) {
 	}()
 	<-exc.entered
 
-	r.OnSVIDRotation(t.Context()).OnX509ContextUpdate(x509Context(otherID))
+	r.OnSVIDRotation(t.Context(), otherID)
 	close(exc.release)
 	<-done
 	if _, _, ok := cache.Get(); ok {
@@ -252,8 +244,8 @@ func TestServeUntilIdentityChange_StopsWithOpenStream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.svid.observe(x509Context(agentID))
-	r.svid.observe(x509Context(otherID))
+	r.svid.observe(agentID)
+	r.svid.observe(otherID)
 	if err := srv.serveUntilIdentityChange(grpcErr); !errors.Is(err, errIdentityChanged) {
 		t.Fatalf("serveUntilIdentityChange = %v, want errIdentityChanged", err)
 	}

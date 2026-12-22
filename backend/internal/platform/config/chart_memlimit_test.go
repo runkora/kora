@@ -56,6 +56,8 @@ koraEvents:
 `)
 	const mi128, mi256, mi512 = "120795955", "241591910", "483183820"
 	want := map[string][]string{
+		"kora-workload-identity":      {mi256},
+		"kora-cni":                    {mi128},
 		"kora-frontend":               nil,
 		"kora-gateway":                nil,
 		"kora-events":                 nil,

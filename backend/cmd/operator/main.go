@@ -30,7 +30,6 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/declared"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/config"
-	ip "github.com/runkora/kora/backend/internal/platform/inferenceproviders/v1alpha1"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/ports"
@@ -38,7 +37,6 @@ import (
 
 const (
 	webhookServiceName = "kora-operator-webhook"
-	spiffeSocket       = "unix:///run/secrets/workload-spiffe-uds/socket"
 )
 
 func main() {
@@ -56,9 +54,7 @@ func main() {
 		platformMCP = append(platformMCP, operator.PlatformMCPServer(p))
 	}
 	operator.Apply(operator.Settings{
-		Standalone:         oc.Current.Install.Standalone,
 		SystemNamespace:    oc.Current.Install.SystemNamespace,
-		IstioNamespace:     oc.Current.Install.IstioNamespace,
 		TrustDomain:        oc.Current.Install.TrustDomain,
 		PlatformMCPServers: platformMCP,
 	})
@@ -184,15 +180,9 @@ func runPreflightOnce(ctx context.Context, restCfg *rest.Config, logger logging.
 func preflightConfig() preflight.Config {
 	install := oc.Current.Install
 	return preflight.Config{
-		Standalone: install.Standalone, CaptureNamespace: install.CaptureNamespace,
-		TrustDomain:          install.TrustDomain,
-		SystemNamespace:      install.SystemNamespace,
-		IstioNamespace:       install.IstioNamespace,
-		IstioRevision:        install.IstioRevision,
-		SPIREClassName:       install.SPIREClassName,
-		SupportedIstioMinors: install.Preflight.SupportedIstioMinors,
-		SPIFFESocket:         spiffeSocket,
-		WebhookNames:         []string{webhookcert.Webhooks.Mutating, webhookcert.Webhooks.Validating},
+		CaptureNamespace: install.CaptureNamespace,
+		SystemNamespace:  install.SystemNamespace,
+		WebhookNames:     []string{webhookcert.Webhooks.Mutating, webhookcert.Webhooks.Validating},
 	}
 }
 
@@ -248,9 +238,7 @@ func initManager(restCfg *rest.Config) (ctrl.Manager, error) {
 		Scheme: operator.NewScheme(),
 		Cache: cache.Options{
 			SyncPeriod: &syncPeriod,
-			// The operator's Role covers InferenceProviders and ServiceEntries in the system namespace only.
 			ByObject: map[client.Object]cache.ByObject{
-				&ip.InferenceProvider{}: {Namespaces: map[string]cache.Config{install.SystemNamespace: {}}},
 				// The operator caches only the sandbox image warmer DaemonSets.
 				&appsv1.DaemonSet{}: {Label: operator.WarmerSelector()},
 				// The operator caches only the Secrets a TriggerSource may reference.
@@ -273,27 +261,18 @@ func initManager(restCfg *rest.Config) (ctrl.Manager, error) {
 		}),
 	}
 
-	if install.Standalone {
-		opts.Metrics.BindAddress = ":" + strconv.Itoa(ports.StandaloneOperatorMetrics)
-	} else {
-		opts.Cache.ByObject[operator.NewServiceEntry()] = cache.ByObject{Namespaces: map[string]cache.Config{install.SystemNamespace: {}}}
-	}
+	opts.Metrics.BindAddress = ":" + strconv.Itoa(ports.OperatorMetrics)
 	return ctrl.NewManager(restCfg, opts)
 }
 
 func initWebhooks(mgr ctrl.Manager) error {
 	install := oc.Current.Install
-	var sidecars *operator.StandaloneInjection
-	if install.Standalone {
-		var err error
-		sidecars, err = operator.ParseStandaloneInjection(install.StandaloneInjection)
-		if err != nil {
-			return fmt.Errorf("load standalone injection: %w", err)
-		}
+	sidecars, err := operator.ParsePodInjection(install.PodInjection)
+	if err != nil {
+		return fmt.Errorf("load pod injection: %w", err)
 	}
 	injection := operator.InjectionConfig{
-		Standalone:              sidecars,
-		SystemNamespace:         install.SystemNamespace,
+		PodInjection:            sidecars,
 		ImagePullSecrets:        install.ImagePullSecrets,
 		OTLPEndpoint:            observability.TenantOTLPEndpoint(),
 		OTLPProtocol:            observability.TenantOTLPProtocol(),
@@ -307,7 +286,6 @@ func initWebhooks(mgr ctrl.Manager) error {
 		OPAResources:            install.Injection.OPAResources,
 		StartupProbeSeconds:     install.Injection.StartupProbeSeconds,
 		SandboxSidecars: operator.SandboxSidecars{
-			IstioProxy:    install.Injection.SandboxSidecars.IstioProxy,
 			IdentityProxy: install.Injection.SandboxSidecars.IdentityProxy,
 			OPA:           install.Injection.SandboxSidecars.OPA,
 		}}
@@ -319,14 +297,8 @@ func initWebhooks(mgr ctrl.Manager) error {
 			Config:  injection,
 		},
 	})
-	mgr.GetWebhookServer().Register("/validate-pod", &webhook.Admission{
-		Handler: &operator.PodValidator{
-			Config:        injection,
-			Client:        mgr.GetClient(),
-			Decoder:       decoder,
-			IstioRevision: install.IstioRevision,
-		},
-	})
+	validator := &operator.PodValidator{Config: injection, Client: mgr.GetClient(), Decoder: decoder}
+	mgr.GetWebhookServer().Register("/validate-pod", &webhook.Admission{Handler: validator})
 	mgr.GetWebhookServer().Register("/validate-connection", &webhook.Admission{
 		Handler: &operator.ConnectionValidator{
 			Client:  mgr.GetClient(),
@@ -360,7 +332,6 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 		Logger:                logger,
 		BundlePollingMinDelay: install.Injection.BundlePollingMinDelay,
 		BundlePollingMaxDelay: install.Injection.BundlePollingMaxDelay,
-		IstioRevision:         install.IstioRevision,
 		PodSecurity: operator.PodSecurityLabels{
 			Enforce: install.PodSecurity.Enforce,
 			Warn:    install.PodSecurity.Warn,
@@ -382,7 +353,7 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 		return fmt.Errorf("add tenant registry seed: %w", err)
 	}
 
-	if err := initProviderAndSandboxControllers(mgr, logger); err != nil {
+	if err := initSandboxImageController(mgr, logger); err != nil {
 		return err
 	}
 
@@ -528,14 +499,8 @@ func bundledSandboxImages(in map[string]oc.BundledSandboxImage) map[string]opera
 	return out
 }
 
-func initProviderAndSandboxControllers(mgr ctrl.Manager, logger logging.Logger) error {
+func initSandboxImageController(mgr ctrl.Manager, logger logging.Logger) error {
 	install := oc.Current.Install
-	if !install.Standalone {
-		providerReconciler := &operator.InferenceProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}
-		if err := providerReconciler.SetupWithManager(mgr); err != nil {
-			return err
-		}
-	}
 	sandboxImageReconciler := &operator.SandboxImageReconciler{
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
@@ -546,12 +511,7 @@ func initProviderAndSandboxControllers(mgr ctrl.Manager, logger logging.Logger) 
 		Sidecars: operator.WarmerSidecars{
 			IdentityProxy: install.Injection.IdentityProxyImage,
 			OPA:           install.Injection.OPAImage,
-			Istio: func(ctx context.Context) (preflight.ProxyImage, error) {
-				if install.Standalone {
-					return preflight.ProxyImage{Ref: install.EnvoyImage, PullSecrets: install.ImagePullSecrets}, nil
-				}
-				return preflight.IstioProxyImage(ctx, mgr.GetClient(), install.IstioNamespace, install.IstioRevision)
-			},
+			Envoy:         install.EnvoyImage,
 		},
 		Resync: oc.Current.SyncPeriod(),
 	}

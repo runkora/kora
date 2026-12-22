@@ -89,7 +89,6 @@ func realMain() error {
 	routeRepo := routes.NewPostgresRepository(pool)
 
 	bundleCfg := bundle.Config{
-		Standalone:         psc.Current.Bundle.Standalone,
 		TrustDomain:        psc.Current.Bundle.TrustDomain,
 		JWKSURL:            psc.Current.Bundle.JWKSURL,
 		Issuer:             psc.Current.Bundle.Issuer,
@@ -229,7 +228,7 @@ func policyServiceRoutes() []routescopes.RouteScope {
 		// /routes/register is called by other platform services at startup with
 		// a SYSTEM/SERVICE SPIFFE-derived token; gated by platform:routes:write
 		// in the future. The handler limits each caller to its own service, and
-		// Istio AuthorizationPolicy restricts this path to in-mesh callers.
+		// Envoy restricts this path to in-mesh callers.
 		{PathPrefix: "/api/v1/policy/routes/register", Method: "POST", RequiredScope: ""},
 	}
 }

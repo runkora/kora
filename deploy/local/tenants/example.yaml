@@ -2,7 +2,7 @@
 #
 # The operator will:
 #   1. Auto-derive the namespace as "kora-tenant-example" (spec.namespace omitted)
-#   2. Create that namespace with SPIRE + Istio injection labels
+#   2. Create that namespace with the tenant labels
 #   3. Add this tenant to the kora-tenants ConfigMap registry
 #   4. The identity service picks up the registry update automatically
 #

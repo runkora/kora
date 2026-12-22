@@ -36,9 +36,6 @@ func helmTemplate(t *testing.T, values string, extra ...string) (string, error) 
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm not installed")
 	}
-	if deps, _ := filepath.Glob(filepath.Join(chart, "charts", "*.tgz")); len(deps) == 0 {
-		t.Skip("chart dependencies not built")
-	}
 	file := filepath.Join(t.TempDir(), "values.yaml")
 	if err := os.WriteFile(file, []byte(values), 0o644); err != nil {
 		t.Fatal(err)
@@ -99,8 +96,8 @@ func TestChartHeadroomReservesDefaultSandboxPod(t *testing.T) {
 		}
 	}
 	want := map[corev1.ResourceName]string{
-		corev1.ResourceCPU:              "2900m",
-		corev1.ResourceMemory:           "4416Mi",
+		corev1.ResourceCPU:              "2715m",
+		corev1.ResourceMemory:           "4360Mi",
 		corev1.ResourceEphemeralStorage: "11Gi",
 	}
 	for name, w := range want {

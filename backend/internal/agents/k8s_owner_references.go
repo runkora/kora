@@ -85,8 +85,6 @@ func applyOwnerRef(meta *metav1.ObjectMeta, ref metav1.OwnerReference) {
 
 // mergeOwnerRefs returns refs with ref merged in — replacing any existing
 // entry that matches on (APIVersion, Kind, Name), otherwise appending.
-// Also used to backfill unstructured (Istio) objects on the update path via
-// SetOwnerReferences(mergeOwnerRefs(GetOwnerReferences(), ref)).
 func mergeOwnerRefs(refs []metav1.OwnerReference, ref metav1.OwnerReference) []metav1.OwnerReference {
 	for i, existing := range refs {
 		if existing.APIVersion == ref.APIVersion && existing.Kind == ref.Kind && existing.Name == ref.Name {
@@ -95,50 +93,6 @@ func mergeOwnerRefs(refs []metav1.OwnerReference, ref metav1.OwnerReference) []m
 		}
 	}
 	return append(refs, ref)
-}
-
-// setUnstructuredOwnerRef mirrors applyOwnerRef for the unstructured objects
-// (Istio DestinationRule, AuthorizationPolicy) that the provisioner creates
-// via the dynamic client.
-func setUnstructuredOwnerRef(metadata map[string]any, ref metav1.OwnerReference) {
-	if ref.Kind == "" || ref.Name == "" {
-		return
-	}
-	controller := false
-	if ref.Controller != nil {
-		controller = *ref.Controller
-	}
-	block := false
-	if ref.BlockOwnerDeletion != nil {
-		block = *ref.BlockOwnerDeletion
-	}
-	entry := map[string]any{
-		"apiVersion":         ref.APIVersion,
-		"kind":               ref.Kind,
-		"name":               ref.Name,
-		"uid":                string(ref.UID),
-		"controller":         controller,
-		"blockOwnerDeletion": block,
-	}
-	// Best-effort merge against the existing slice. The type assertion drops
-	// its ok flag on purpose: if metadata["ownerReferences"] is anything other
-	// than []any (nil, an unexpected shape, corrupt input) we start over from
-	// nil and append — the ref still lands. Per-entry assertions inside the
-	// loop skip malformed entries individually rather than fail the whole
-	// merge.
-	existing, _ := metadata["ownerReferences"].([]any)
-	for i, raw := range existing {
-		e, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		if e["apiVersion"] == ref.APIVersion && e["kind"] == ref.Kind && e["name"] == ref.Name {
-			existing[i] = entry
-			metadata["ownerReferences"] = existing
-			return
-		}
-	}
-	metadata["ownerReferences"] = append(existing, entry)
 }
 
 // podOwnerRef is a non-controller OwnerReference for pod. Non-controller

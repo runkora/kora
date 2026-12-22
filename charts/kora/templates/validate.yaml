@@ -1,0 +1,36 @@
+{{- range $field := list "standalone" "istio" "ingressGateway" "platform" "spire" }}
+  {{- if hasKey $.Values $field }}
+    {{- fail (printf "%s is unsupported. Configure workloadIdentity.provider, cni and gateway." $field) }}
+  {{- end }}
+{{- end }}
+{{- range $section, $keys := dict
+  "gateway" (list "create" "byo")
+  "agents" (list "authorizationPolicy")
+  "triggers" (list "authorizationPolicy")
+  "frontend" (list "ingress")
+  "egressGateway" (list "transparentEgress")
+  "networkPolicy" (list "enabled")
+  "cni" (list "enabled")
+  "envoy" (list "enabled")
+  "workloadIdentity" (list "enabled") }}
+  {{- range $key := $keys }}
+    {{- if hasKey (index $.Values $section) $key }}
+      {{- fail (printf "%s.%s is unsupported. Remove it from the chart values." $section $key) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if or (hasKey .Values.operator.preflight "supportedIstioMinors") (hasKey .Values.operator.injection.sandboxSidecars "istioProxy") }}
+  {{- fail "Remove operator.preflight.supportedIstioMinors and operator.injection.sandboxSidecars.istioProxy from the chart values." }}
+{{- end }}
+{{- if ne .Values.workloadIdentity.provider "kora" }}
+  {{- fail "workloadIdentity.provider must be kora" }}
+{{- end }}
+{{- if not (regexMatch "^[1-9][0-9]*$" (toString .Values.workloadIdentity.kora.replicas)) }}
+  {{- fail "workloadIdentity.kora.replicas must be a positive integer" }}
+{{- end }}
+{{- if not (regexMatch "^[1-9][0-9]*$" (toString .Values.envoy.concurrency)) }}
+  {{- fail "envoy.concurrency must be a positive integer" }}
+{{- end }}
+{{- if or (ne (toString .Values.egressGateway.connectPort) "8085") (ne (toString .Values.egressGateway.adminPort) "8086") }}
+  {{- fail "Traffic capture requires egressGateway.connectPort=8085 and egressGateway.adminPort=8086" }}
+{{- end }}

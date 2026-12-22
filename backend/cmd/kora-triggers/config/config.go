@@ -39,7 +39,7 @@ type Config struct {
 	Identity struct {
 		// InternalURL is the in-cluster base URL for identity. Used to mint
 		// each trigger's short-lived SERVICE token. Authentication is the
-		// mesh's mTLS peer identity (SPIRE SVID via XFCC), so no credential
+		// mesh's mTLS peer identity (SVID via XFCC), so no credential
 		// material is configured here.
 		InternalURL string `yaml:"internalURL"`
 	} `yaml:"identity"`

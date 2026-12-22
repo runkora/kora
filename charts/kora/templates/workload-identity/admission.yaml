@@ -1,4 +1,3 @@
-{{- if .Values.standalone.enabled }}
 {{- $helper := first (include "kora.workloadIdentity.helper" . | fromYamlArray) }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -98,4 +97,3 @@ metadata:
 spec:
   policyName: kora-workload-bundle
   validationActions: ["Deny"]
-{{- end }}

@@ -43,10 +43,6 @@ type TenantReconciler struct {
 	// BundlePollingMaxDelay is the maximum OPA bundle polling interval in seconds.
 	BundlePollingMaxDelay int
 
-	// IstioRevision selects the injection label written on tenant namespaces:
-	// istio.io/rev=<revision> when set, istio-injection=enabled otherwise.
-	IstioRevision string
-
 	// PodSecurity holds the Pod Security Admission levels labeled onto every
 	// tenant namespace. Empty entries are not written.
 	PodSecurity PodSecurityLabels
@@ -203,7 +199,7 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		},
 		{
 			// Admit only this tenant's agent pods to a sandbox's exec port. The
-			// port is outside the inbound mesh, so nothing else narrows the set
+			// port is outside inbound capture, so nothing else narrows the set
 			// of callers that can reach it.
 			name: "sandbox ingress NetworkPolicy",
 			run:  func(ctx context.Context) error { return r.ensureSandboxIngressPolicy(ctx, tenant) },
@@ -213,22 +209,6 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			// (docs/adr/2026-09-30-agent-pod-egress-lockdown.md).
 			name: "agent egress NetworkPolicy",
 			run:  func(ctx context.Context) error { return r.ensureAgentEgressPolicy(ctx, tenant) },
-		},
-		{
-			// Has the agent pod's Envoy refuse any other host at once.
-			name: "agent egress Sidecar",
-			run:  func(ctx context.Context) error { return r.ensureAgentEgressSidecar(ctx, tenant) },
-		},
-		{
-			// Keeps every other Service out of the sandbox proxy's config.
-			name: "sandbox egress Sidecar",
-			run:  func(ctx context.Context) error { return r.ensureSandboxEgressSidecar(ctx, tenant) },
-		},
-		{
-			// A new connection per token exchange, so a bound pool pod never
-			// reuses a connection opened on its pool certificate.
-			name: "agent identity DestinationRule",
-			run:  func(ctx context.Context) error { return r.ensureAgentIdentityRule(ctx, tenant) },
 		},
 		{
 			// Refuse a voluntary eviction of an agent pod a run holds, and of a sandbox pod.
@@ -484,16 +464,10 @@ func (r *TenantReconciler) ensureNamespace(ctx context.Context, tenant *KoraTena
 	case err != nil:
 		return fmt.Errorf("get namespace %q: %w", ns, err)
 	default:
-		// Namespace exists: ensure required labels are present and the
-		// injection label for the other Istio mode is gone. Istio's revision
-		// webhook only matches namespaces without istio-injection.
-		stale := staleInjectionLabel(r.IstioRevision)
-		if standalone {
-			if existing.Labels["istio.io/dataplane-mode"] == "ambient" || existing.Labels["istio.io/rev"] != "" || existing.Labels["istio-injection"] == labelEnabled {
-				return fmt.Errorf("%w: %q", errMeshCapture, ns)
-			}
-			stale = "spiffe.io/spire-managed"
+		if existing.Labels["istio.io/dataplane-mode"] == "ambient" || existing.Labels["istio.io/rev"] != "" || existing.Labels["istio-injection"] == labelEnabled {
+			return fmt.Errorf("%w: %q", errMeshCapture, ns)
 		}
+		const stale = "spiffe.io/spire-managed"
 		_, hasStale := existing.Labels[stale]
 		if !hasRequiredLabels(existing.Labels, r.tenantNamespaceLabels(tenant)) || hasStale {
 			patch := client.MergeFrom(existing.DeepCopy())
@@ -776,33 +750,12 @@ func (r *TenantReconciler) applyPreflightGate(ctx context.Context, tenant *KoraT
 	return ctrl.Result{}, false
 }
 
-// tenantNamespaceLabels returns the labels every tenant namespace must carry:
-// kora's markers, the Istio injection label for the configured revision, and
-// the Pod Security Admission levels. Re-applied on every reconcile.
-// staleInjectionLabel is the Istio injection label the configured mode does
-// not use: istio-injection under a named revision, istio.io/rev otherwise.
-func staleInjectionLabel(revision string) string {
-	if revision != "" {
-		return "istio-injection"
-	}
-	return "istio.io/rev"
-}
-
 func (r *TenantReconciler) tenantNamespaceLabels(tenant *KoraTenant) map[string]string {
 	labels := map[string]string{
-		"spiffe.io/spire-managed":      "true",
+		"istio-injection":              "disabled",
 		"runkora.io/role":              "tenant",
 		"runkora.io/tenant":            tenant.Name,
 		"app.kubernetes.io/managed-by": "kora-operator",
-	}
-	switch {
-	case standalone:
-		delete(labels, "spiffe.io/spire-managed")
-		labels["istio-injection"] = "disabled"
-	case r.IstioRevision != "":
-		labels["istio.io/rev"] = r.IstioRevision
-	default:
-		labels["istio-injection"] = labelEnabled
 	}
 	if r.PodSecurity.Enforce != "" {
 		labels["pod-security.kubernetes.io/enforce"] = r.PodSecurity.Enforce

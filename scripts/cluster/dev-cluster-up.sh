@@ -51,7 +51,7 @@ if ! docker inspect kora-postgres &>/dev/null; then
 fi
 
 # ── inotify headroom ──────────────────────────────────────────────────────
-# Every meshed pod, the kubelet, and each kora service that hot-reloads a
+# Every protected pod, the kubelet, and each kora service that hot-reloads a
 # ConfigMap opens inotify instances. Docker's Linux VM ships with
 # fs.inotify.max_user_instances=128, which a full kora cluster exhausts.
 # kora-identity then cannot watch the tenant registry ("too many open files"),
@@ -150,7 +150,7 @@ echo "  Context:       k3d-${CLUSTER_NAME}"
 echo ""
 echo "  Next steps:"
 echo ""
-echo "    make cluster-platform   # SPIRE, Istio and kora from deploy/reference/helmfile.yaml.gotmpl"
+echo "    make cluster-platform   # kora from deploy/reference/helmfile.yaml.gotmpl"
 echo "    make cluster-deploy     # build service images + apply workload fixtures"
 echo ""
 echo "  See deploy/local/README.md for the full annotated sequence."

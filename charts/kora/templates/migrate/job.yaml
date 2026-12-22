@@ -22,8 +22,6 @@ spec:
         {{- include "kora.migrate.labels" . | nindent 8 }}
         {{- include "kora.podLabels" (dict "root" $ "name" "migrate") | nindent 8 }}
       annotations:
-        # A plain Postgres connection needs no SVID and no Envoy.
-        sidecar.istio.io/inject: "false"
         checksum/config: {{ include (print $.Template.BasePath "/migrate/config.yaml") . | sha256sum }}
         {{- include "kora.podAnnotations" (dict "root" $ "name" "migrate") | nindent 8 }}
     spec:

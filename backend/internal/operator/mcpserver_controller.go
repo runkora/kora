@@ -145,11 +145,7 @@ func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 // credentialRecheckInterval matches the tenant reconciler's periodic requeue.
 const credentialRecheckInterval = 5 * time.Minute
 
-// reconcilePolicies applies the policies fronting a server's workload, both in
-// the CR's namespace and owned by it: ingress admitting the tool-gateway, and an
-// AuthorizationPolicy naming its principal. The gateway's own egress is a single
-// chart rule, so there is nothing to reconcile in the system namespace. A server
-// with no workload selector has no pods here, so nothing is applied.
+// reconcilePolicies admits the tool gateway to the serving port. Envoy checks the caller identity.
 func (r *MCPServerReconciler) reconcilePolicies(ctx context.Context, srv *MCPServer) (mcpPolicyResult, error) {
 	if srv.Spec.Workload == nil || len(srv.Spec.Workload.Selector) == 0 {
 		return mcpPolicyResult{}, nil
@@ -178,40 +174,10 @@ func (r *MCPServerReconciler) reconcilePolicies(ctx context.Context, srv *MCPSer
 		return mcpPolicyResult{}, err
 	}
 
-	// The NetworkPolicy alone admits the gateway's address, not its identity.
-	// Applying it without the AuthorizationPolicy would leave the server open to
-	// anything that reaches the port, so an unset trust domain fails the
-	// reconcile rather than half-applying.
 	if trustDomain == "" {
 		return mcpPolicyResult{}, fmt.Errorf(
 			"MCPServer %q needs a trust domain to name the tool-gateway's identity: set global.trustDomain", srv.Name)
 	}
-	if standalone {
-		return mcpPolicyResult{applies: true, pods: len(pods.Items)}, nil
-	}
-	authz := srv.authorizationPolicy(port)
-	if err := controllerutil.SetControllerReference(srv, authz, r.Scheme); err != nil {
-		return mcpPolicyResult{}, fmt.Errorf("own authorization policy for %q: %w", srv.Name, err)
-	}
-	if err := r.apply(ctx, authz); err != nil {
-		return mcpPolicyResult{}, err
-	}
-
-	// Without this the caller expects the SAN Istio derives from the
-	// destination's ServiceAccount, which no SPIRE-issued identity matches, and
-	// the tool-gateway's handshake fails with a 503.
-	host, hostErr := srv.endpointHost()
-	if hostErr != nil {
-		return mcpPolicyResult{}, hostErr
-	}
-	rule := srv.destinationRule(port, host)
-	if err := controllerutil.SetControllerReference(srv, rule, r.Scheme); err != nil {
-		return mcpPolicyResult{}, fmt.Errorf("own destination rule for %q: %w", srv.Name, err)
-	}
-	if err := r.apply(ctx, rule); err != nil {
-		return mcpPolicyResult{}, err
-	}
-
 	return mcpPolicyResult{applies: true, pods: len(pods.Items)}, nil
 }
 

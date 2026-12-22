@@ -1,4 +1,4 @@
-// Package envoyconfig builds the standalone sidecar bootstrap for an admitted pod.
+// Package envoyconfig builds the sidecar bootstrap for an admitted pod.
 package envoyconfig
 
 import (

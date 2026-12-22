@@ -10,8 +10,6 @@ set -euo pipefail
 
 : "${TAG:?}" "${VERSION:?}" "${REGISTRY:?}" "${IMAGE_NAMESPACE:?}"
 
-.github/scripts/build-chart-deps.sh
-
 for chart in kora kora-crds; do
   yq -i ".version = \"${VERSION}\" | .appVersion = \"${TAG}\"" "charts/${chart}/Chart.yaml"
 done

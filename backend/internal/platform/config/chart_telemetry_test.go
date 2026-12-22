@@ -10,7 +10,7 @@ import (
 )
 
 // Deployments that run no kora service binary and export no telemetry.
-var noTelemetryDeployments = map[string]bool{"kora-frontend": true, "kora-gateway": true, "kora-opa-gateway": true}
+var noTelemetryDeployments = map[string]bool{"kora-workload-identity": true, "kora-frontend": true, "kora-gateway": true, "kora-opa-gateway": true}
 
 // renderedWorkloads returns the chart's Deployments and Services.
 func renderedWorkloads(t *testing.T, rendered string) ([]appsv1.Deployment, []corev1.Service) {

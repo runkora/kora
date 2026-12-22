@@ -88,14 +88,12 @@ func ExpandRequires(scopes []string, vocab []*vocabulary.ScopeEntry) []string {
 
 // Config holds settings for compiling and serving policy bundles.
 type Config struct {
-	// Standalone and TrustDomain restrict cross-tenant downloads at the server.
-	Standalone  bool
 	TrustDomain string
 	JWKSURL     string
 	Issuer      string
 	Audience    string
 	// FrontendHost is the hostname (without port) of the frontend service as
-	// seen by the Istio IngressGateway `:authority` header. Used only by the
+	// seen by the ingress gateway `:authority` header. Used only by the
 	// gateway bundle to bypass OPA enforcement for browser UI traffic.
 	FrontendHost string
 	// TelemetryCollector is the platform collector's host:port. Tenant pods may

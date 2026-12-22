@@ -61,13 +61,7 @@ var (
 	errIdentityChanged = errors.New("the pod's SPIFFE ID changed after the bind")
 )
 
-// istioReadyURL is the Istio pilot-agent health endpoint that returns 200
-// only after Envoy has received all xDS configuration (listeners, clusters,
-// certificates). We must wait for this before making any outbound calls,
-// otherwise Envoy will RST connections because it has no mTLS client cert yet.
-// Port 15021 is Istio's fixed health port — it is a platform constant, not an
-// operator tunable.
-const istioReadyURL = "http://localhost:15021/healthz/ready"
+const envoyReadyURL = "http://localhost:15021/healthz/ready"
 
 // Processor implements ExternalProcessorServer.
 // It injects the cached platform JWT as an Authorization header on every
@@ -293,35 +287,9 @@ func NewServer(
 	}
 }
 
-// Start performs the startup sequence:
-//
-//  1. Starts the HTTP health server on port 9090 immediately. Every path but
-//     /tokenz returns 200 so Istio's PostStart hook succeeds and iptables intercept is configured
-//     before we attempt the exchange call. Istio probes this via
-//     /app-health/identity-proxy/readyz → localhost:9090/healthz. /tokenz
-//     returns 200 only while the cache holds a token.
-//
-//  2. Binds the Unix domain socket and starts the gRPC ext_proc server in
-//     the background. The socket must exist before step 3 so the
-//     identity-proxy's own outbound exchange call can pass through the
-//     EnvoyFilter without "connection refused" (circular startup dependency).
-//
-//  3. Waits for Envoy to become ready by polling localhost:15021/healthz/ready.
-//     Envoy serves this only after it has received xDS configuration including
-//     its mTLS client certificate from SPIRE. Without this step, any outbound
-//     HTTP call would be RST by Envoy because it has no cert to present.
-//
-//  4. Obtains the initial platform token (exponential backoff up to ReadyTimeout).
-//     A pool pod first marks gRPC health SERVING and waits for its agent SVID.
-//
-//  5. Marks gRPC health SERVING.
-//
-//  6. Starts the background token-refresh goroutine.
-//
-// Start blocks until ctx is canceled or a fatal error occurs.
+// Start binds the processor socket before exchanging the workload identity.
+// An unbound pool pod waits for an agent certificate before obtaining a token.
 func (s *Server) Start(ctx context.Context) error {
-	// Step 1: HTTP health server — must start before everything else so Istio's
-	// readiness probe succeeds while the gRPC socket and token are being set up.
 	httpSrv := &http.Server{
 		Addr:              s.cfg.HealthAddr,
 		Handler:           s.healthMux(),
@@ -348,7 +316,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// Derive the socket directory from cfg.SocketPath so this stays in sync
 	// if the configured path ever changes (e.g. in tests or alternate deploys).
 	socketDir := filepath.Dir(s.cfg.SocketPath)
-	// 0o755: the directory must be world-traversable so that istio-proxy
+	// 0o755: the directory must be world-traversable so that Envoy
 	// (UID 1337) can reach the socket file inside it. 0o750 would deny
 	// access to any process outside the socket owner's group.
 	if err := os.MkdirAll(socketDir, 0o755); err != nil { //nolint:gosec // G301: world-traversable required; Envoy (UID 1337) must enter the dir to connect to the socket.
@@ -383,11 +351,7 @@ func (s *Server) Start(ctx context.Context) error {
 		s.grpc.GracefulStop()
 	}()
 
-	// Step 3: wait for Envoy to be fully configured before making any outbound
-	// calls. Envoy returns 200 on localhost:15021/healthz/ready only after it
-	// has received all xDS configuration (listeners, clusters, and its SPIRE-
-	// issued mTLS certificate). Without this, the exchange call to kora-identity
-	// is RST by Envoy because it has no client cert to present for mTLS.
+	// Wait for Envoy to load the workload certificate before token exchange.
 	if err = s.waitForEnvoy(ctx); err != nil {
 		s.grpc.GracefulStop()
 		return fmt.Errorf("waiting for Envoy: %w", err)
@@ -466,7 +430,7 @@ func (s *Server) waitForEnvoy(ctx context.Context) error {
 
 	s.logger.Info(ctx, "waiting for Envoy to become ready")
 	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, istioReadyURL, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, envoyReadyURL, nil)
 		if err != nil {
 			observability.RecordFailure(span, err, errBuildRequest)
 			return fmt.Errorf("build request: %w", err)
@@ -517,13 +481,7 @@ func (s *Server) handleTokenz(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleHealthz serves the HTTP health endpoint on port 9090.
-// Always returns 200 — the process is alive and the ext_proc gRPC server is
-// listening. Istio's PostStart hook probes this to determine when it is safe
-// to configure iptables intercept. If we returned 503 until the first token
-// is cached, Envoy would never finish its PostStart hook and the identity-proxy
-// could never reach kora-identity to exchange the token (circular deadlock).
-// The ext_proc Processor already handles an empty cache gracefully by passing
-// requests through without an Authorization header.
+// The liveness endpoint remains available while the token cache warms.
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	api.JSON(r.Context(), w, s.logger, http.StatusOK, map[string]string{"status": "ok"})
 }

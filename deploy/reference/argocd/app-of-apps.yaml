@@ -5,166 +5,6 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: spire-crds
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-spec:
-  project: default
-  source:
-    repoURL: https://spiffe.github.io/helm-charts-hardened
-    chart: spire-crds
-    targetRevision: 0.6.1
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: spire-system
-  syncPolicy:
-    automated: { prune: true, selfHeal: true }
-    syncOptions: [CreateNamespace=true, ServerSideApply=true]
----
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: spire
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "2"
-spec:
-  project: default
-  source:
-    repoURL: https://spiffe.github.io/helm-charts-hardened
-    chart: spire
-    targetRevision: 0.30.2
-    helm:
-      values: |
-        global:
-          spire:
-            trustDomain: example.com
-            clusterName: kora
-        spire-server:
-          # Bound pool pods get their agent SVID about 2s after the bind with
-          # this reload and the agent's 1s sync (docs/adr/2026-11-22-agent-cold-tier.md).
-          experimental:
-            enabled: true
-            cacheReloadInterval: 1s
-            eventsBasedCache: true
-          controllerManager:
-            identities:
-              clusterSPIFFEIDs:
-                # The chart's catch-all registration would race kora's own.
-                default:
-                  enabled: false
-          nodeAttestor:
-            k8sPSAT:
-              enabled: true
-              clusters:
-                kora:
-                  service_account_allow_list:
-                    - spire-system:spire-agent
-        spire-agent:
-          experimental:
-            enabled: true
-            syncInterval: 1s
-          tolerations:
-            - operator: Exists
-          sds:
-            enabled: true
-            defaultSVIDName: default
-            defaultBundleName: ROOTCA
-            defaultAllBundlesName: ALL
-          nodeAttestor:
-            k8sPSAT:
-              enabled: true
-          workloadAttestors:
-            k8s:
-              enabled: true
-              disableContainerSelectors: true
-              useNewContainerLocator: false
-        spiffe-csi-driver:
-          enabled: true
-          tolerations:
-            - operator: Exists
-        spire-controller-manager:
-          enabled: true
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: spire-system
-  syncPolicy:
-    automated: { prune: true, selfHeal: true }
-    syncOptions: [CreateNamespace=true, ServerSideApply=true]
----
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: istio-base
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-spec:
-  project: default
-  source:
-    repoURL: ghcr.io/istio/release/charts
-    chart: base
-    targetRevision: 1.31.1
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: istio-system
-  syncPolicy:
-    automated: { prune: true, selfHeal: true }
-    syncOptions: [CreateNamespace=true, ServerSideApply=true]
----
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: istio-cni
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-spec:
-  project: default
-  source:
-    repoURL: ghcr.io/istio/release/charts
-    chart: cni
-    targetRevision: 1.31.1
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: istio-system
-  syncPolicy:
-    automated: { prune: true, selfHeal: true }
-    syncOptions: [ServerSideApply=true]
----
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: istiod
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "2"
-spec:
-  project: default
-  source:
-    repoURL: ghcr.io/istio/release/charts
-    chart: istiod
-    targetRevision: 1.31.1
-    helm:
-      values: |
-        meshConfig:
-          trustDomain: example.com
-          defaultConfig:
-            discoveryAddress: istiod.istio-system.svc:15012
-        pilot:
-          cni:
-            enabled: true
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: istio-system
-  syncPolicy:
-    automated: { prune: true, selfHeal: true }
-    syncOptions: [ServerSideApply=true]
----
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
   name: kora-crds
   namespace: argocd
   annotations:
@@ -179,9 +19,7 @@ spec:
     server: https://kubernetes.default.svc
     namespace: kora-system
   syncPolicy:
-    # Unlike spire-crds, these back tenant-authored CRs (KoraTenant,
-    # Connection, OAuthClient, MCPServer) with no way to regenerate them;
-    # a prune here cascade-deletes every tenant's data cluster-wide.
+    # Pruning a CRD also deletes all tenant resources of that kind.
     automated: { prune: false, selfHeal: true }
     syncOptions: [CreateNamespace=true, ServerSideApply=true]
 ---
@@ -191,7 +29,7 @@ metadata:
   name: kora
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   project: default
   # kora's values are environment-specific: database, redis, hosts.
@@ -212,7 +50,6 @@ spec:
   syncPolicy:
     managedNamespaceMetadata:
       labels:
-        istio-injection: enabled
         pod-security.kubernetes.io/enforce: restricted
         pod-security.kubernetes.io/warn: restricted
         pod-security.kubernetes.io/audit: restricted

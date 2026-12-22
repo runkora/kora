@@ -334,7 +334,7 @@ jobs:
 
       - name: Use the Envoy binary pinned in the chart for peer identity tests
         run: |
-          image=$(yq '.standalone.envoy.image | .registry + "/" + .repository + "@" + .digest' charts/kora/values.yaml)
+          image=$(yq '.envoy.image | .registry + "/" + .repository + "@" + .digest' charts/kora/values.yaml)
           container=$(docker create "$image" || docker create "${image/#docker.io/mirror.gcr.io}")
           trap 'docker rm "$container" >/dev/null' EXIT
           docker cp "$container:/usr/local/bin/envoy" "$RUNNER_TEMP/envoy"

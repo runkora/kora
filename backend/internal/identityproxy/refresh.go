@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -15,21 +15,8 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
-// Refresher manages proactive token renewal.
-//
-// It runs two concurrent strategies:
-//  1. A background poll goroutine that wakes every Config.PollInterval and
-//     re-exchanges if the token is within Config.RefreshThreshold of expiry.
-//  2. A go-spiffe X509Context callback that fires on every SVID rotation,
-//     triggering a re-exchange that atomically replaces the cached token.
-//
-// Both strategies write to the shared TokenCache via the tokenExchanger.
-//
-// Neither strategy will make any exchange calls until envoyReady is closed.
-// The Server sets this field before calling Start, and closes it after
-// waitForEnvoy succeeds. This prevents exchange attempts before Envoy has
-// received its mTLS configuration from SPIRE (which would result in
-// connection refused on the outbound exchange call).
+// Refresher exchanges the workload identity on certificate rotation and
+// before the cached token expires. Both paths wait for Envoy to be ready.
 type Refresher struct {
 	cache      *TokenCache
 	exchanger  tokenExchanger
@@ -42,36 +29,26 @@ type Refresher struct {
 
 // svidState records the pod's SVIDs. A pool pod holds a pool SVID until
 // kora-agents binds it to an agent (docs/adr/2026-11-22-agent-cold-tier.md).
-// go-spiffe calls the watcher from one goroutine, so observe runs serially.
+// WatchCertificate delivers rotations serially.
 type svidState struct {
 	once, boundOnce, changeOnce sync.Once
 	seen                        chan struct{} // closed on the first SVID
 	bound                       chan struct{} // closed on the first SVID that is not a pool SVID
 	changed                     chan struct{} // closed when the SPIFFE ID differs from the bound one
 	pool                        bool          // the first SVID was a pool SVID, written before seen closes
-	boundID                     string        // the first SPIFFE ID that is not a pool ID
+	boundID                     spiffeid.ID   // the first SPIFFE ID that is not a pool ID
 }
 
 // observe records an SVID. pool reports a pool SVID. changed reports a SPIFFE ID
 // other than the one the pod was bound to: a pod never serves a second agent.
-func (s *svidState) observe(c *workloadapi.X509Context) (pool, changed bool) {
-	id := ""
-	if c != nil && len(c.SVIDs) > 0 {
-		id = c.DefaultSVID().ID.String()
-		_, pool = token.PoolNamespace(id)
-	}
+func (s *svidState) observe(id spiffeid.ID) (pool, changed bool) {
+	_, pool = token.PoolNamespace(id.String())
 	s.once.Do(func() {
 		s.pool = pool
 		close(s.seen)
 	})
-	isBound := false
-	select {
-	case <-s.bound:
-		isBound = true
-	default:
-	}
 	switch {
-	case isBound && id != s.boundID:
+	case closedChan(s.bound) && id != s.boundID:
 		changed = true
 		s.changeOnce.Do(func() { close(s.changed) })
 	case !pool:
@@ -150,14 +127,6 @@ func (r *Refresher) Run(ctx context.Context) {
 	}
 }
 
-// OnSVIDRotation returns a go-spiffe X509ContextWatcher that triggers a
-// re-exchange whenever the SPIRE Agent delivers a new SVID. The watcher's
-// callbacks must return promptly — heavy work is done in a new goroutine so the
-// go-spiffe callback goroutine is not blocked.
-func (r *Refresher) OnSVIDRotation(ctx context.Context) workloadapi.X509ContextWatcher {
-	return &svidWatcher{refresher: r, ctx: ctx}
-}
-
 // exchangeWithBackoff performs an exchange call with exponential backoff.
 //
 // If envoyReady is non-nil (set by Server.NewServer), it blocks until that
@@ -223,53 +192,19 @@ func (r *Refresher) exchangeWithBackoff(ctx context.Context) {
 	}
 }
 
-// svidWatcher implements workloadapi.X509ContextWatcher so we can register it
-// with the go-spiffe WatchX509Context call at startup.
-type svidWatcher struct {
-	refresher *Refresher
-	ctx       context.Context //nolint:containedctx // held for goroutine lifetime
-}
-
-// OnX509ContextUpdate is called by go-spiffe whenever a new SVID arrives.
-// We re-exchange in the background so the callback returns promptly; the new
-// token atomically replaces the cached one via cache.Set when it arrives.
-//
-// We deliberately do NOT invalidate the cache first. SVID rotation is periodic
-// key rotation of the same workload identity — not an identity change or
-// revocation — and the platform JWT carries its own independent expiry, so the
-// currently cached token stays valid across a rotation (and if it has in fact
-// expired, cache.Get already reports the cache empty). Clearing it eagerly opened
-// a brief window where the cache was empty; handleRequestHeaders then forwarded
-// requests with NO Authorization header (ext_proc is failure_mode_allow), OPA
-// fail-closed denied them for lack of an egress scope, and the sandbox Envoy
-// reset the connection — surfacing to agents as intermittent "Connection reset
-// by peer" on git clone and other egress. Keep the valid token until the swap.
-//
-// A pool SVID gets no exchange: kora-identity refuses the pool ID, and a pool
-// pod holds no token until the bind.
-//
-// A SPIFFE ID other than the bound one drops the cached token at once, and
-// Server.Start then stops identity-proxy so the container restarts.
-func (w *svidWatcher) OnX509ContextUpdate(c *workloadapi.X509Context) {
-	pool, changed := w.refresher.svid.observe(c)
+// OnSVIDRotation keeps the current token until its replacement arrives.
+// A change of identity after binding revokes the token immediately.
+func (r *Refresher) OnSVIDRotation(ctx context.Context, id spiffeid.ID) {
+	pool, changed := r.svid.observe(id)
 	if changed {
-		w.refresher.cache.Revoke()
-		w.refresher.logger.Error(w.ctx, "SPIFFE ID changed after the bind, dropping the token and stopping")
+		r.cache.Revoke()
+		r.logger.Error(ctx, "SPIFFE ID changed after the bind, dropping the token and stopping")
 		return
 	}
 	if pool {
-		w.refresher.logger.Info(w.ctx, "pool SVID received, no token until the pod is bound to an agent")
+		r.logger.Info(ctx, "pool SVID received, no token until the pod is bound to an agent")
 		return
 	}
-	w.refresher.logger.Info(w.ctx, "SVID rotated — re-exchanging platform token (serving current token until replaced)")
-	go w.refresher.exchangeWithBackoff(w.ctx)
-}
-
-// OnX509ContextWatchError is called by go-spiffe when the Workload API watch
-// stream encounters an error (e.g. temporary disconnect from the SPIRE Agent).
-// We log and continue — go-spiffe will reconnect automatically.
-func (w *svidWatcher) OnX509ContextWatchError(err error) {
-	w.refresher.logger.Warn(w.ctx, "SVID watch error",
-		logging.Field{Key: "error", Value: err.Error()},
-	)
+	r.logger.Info(ctx, "SVID rotated — re-exchanging platform token (serving current token until replaced)")
+	go r.exchangeWithBackoff(ctx)
 }

@@ -25,7 +25,7 @@ Namespace kora runs in: global.systemNamespace when set, else the release namesp
 {{- end }}
 
 {{- define "kora.trustDomain" -}}
-{{- required "global.trustDomain must be set: the SPIFFE trust domain shared by SPIRE, Istio and kora" .Values.global.trustDomain }}
+{{- required "global.trustDomain must name the SPIFFE trust domain" .Values.global.trustDomain }}
 {{- end }}
 
 {{/*
@@ -61,18 +61,6 @@ In-cluster URL of a kora service by its Service name.
 */}}
 {{- define "kora.serviceURL" -}}
 http://{{ .name }}.{{ include "kora.systemNamespace" .root }}.svc.cluster.local
-{{- end }}
-
-{{/*
-Istio Gateway reference every VirtualService binds to: kora's own gateway when
-gateway.create is true, otherwise gateway.name.
-*/}}
-{{- define "kora.gatewayRef" -}}
-{{- if .Values.gateway.create -}}
-{{ include "kora.systemNamespace" . }}/{{ .Values.gateway.name }}
-{{- else -}}
-{{ .Values.gateway.name }}
-{{- end -}}
 {{- end }}
 
 {{/*
@@ -122,6 +110,7 @@ Scheduling for a component: component value when set, else the global default.
 */}}
 {{- define "kora.scheduling" -}}
 {{- $c := index .root.Values .name -}}
+{{- if .component }}{{ $c = index $c .component }}{{ end -}}
 {{- $g := .root.Values.global -}}
 {{- with ($c.nodeSelector | default $g.nodeSelector) }}
 nodeSelector:
@@ -228,11 +217,6 @@ topologySpreadConstraints:
 {{- end }}
 {{- end }}
 
-{{/*
-Pod-level security context for the restricted Pod Security Standard. The
-seccomp profile is inherited by istio-proxy and istio-validation, neither of
-which sets its own. Takes (dict "uid" <int>).
-*/}}
 {{- define "kora.podSecurityContext" -}}
 runAsNonRoot: true
 runAsUser: {{ .uid }}
@@ -249,58 +233,15 @@ capabilities:
   drop: [ALL]
 {{- end }}
 
-{{/*
-Standalone pods request CNI capture and disable Istio injection.
-With Istio, annotations route the sidecar's certificate through SPIRE and
-mount the SPIFFE workload socket. Annotation-driven so it works on any
-conforming Istio, with no custom injection template. IN_MESH keeps Istio's
-peer-metadata headers off calls that leave the mesh, so they cannot expose pod
-details to third parties. An optional Istio drainSecs keeps the sidecar serving that
-long after SIGTERM so in-flight streams finish. Takes (dict "root" $ "drainSecs" <int>).
-*/}}
-{{- define "kora.spireProxyAnnotations" -}}
-{{- if .root.Values.standalone.enabled }}
-runkora.io/capture: service
+{{/* A second transparent proxy would intercept kora's traffic. */}}
+{{- define "kora.meshOptOut" -}}
 sidecar.istio.io/inject: "false"
-{{- else }}
-proxy.istio.io/config: |
-  holdApplicationUntilProxyStarts: true
-  proxyMetadata:
-    PILOT_CERT_PROVIDER: spire
-    SPIFFE_ENDPOINT_SOCKET: unix:///var/run/secrets/workload-spiffe-uds/socket
-  proxyHeaders:
-    metadataExchangeHeaders:
-      mode: IN_MESH
-  {{- with .drainSecs }}
-  terminationDrainDuration: {{ . }}s
-  {{- end }}
-{{- end }}
+istio.io/dataplane-mode: none
 {{- end }}
 
-{{/*
-Standalone mounts the projected proof, public trust bundle and private proxy volumes.
-With SPIRE, workload-socket shadows Istio's
-own emptyDir of that name; the injector keeps the pod's definition, so the
-CSI socket lands at the path the proxy checks for an external SDS socket.
-*/}}
-{{- define "kora.spireVolumes" -}}
-{{- if .Values.standalone.enabled }}
+{{- define "kora.sidecarVolumes" -}}
 {{ include "kora.workloadIdentity.volumes" . }}
 {{ include "kora.envoy.volumes" . }}
-{{- else }}
-- name: workload-socket
-  csi:
-    driver: csi.spiffe.io
-    readOnly: true
-{{- end }}
-{{- end }}
-
-{{- define "kora.spireVolumeMount" -}}
-{{- if not .Values.standalone.enabled }}
-- name: workload-socket
-  mountPath: /run/secrets/workload-spiffe-uds
-  readOnly: true
-{{- end }}
 {{- end }}
 
 {{/*
@@ -351,6 +292,7 @@ Takes (dict "root" $ "name" "<values key>"), with "extraEnv" false for a workloa
 */}}
 {{- define "kora.goMemLimitEnv" -}}
 {{- $values := index .root.Values .name }}
+{{- if .component }}{{ $values = index $values .component }}{{ end }}
 {{- $limit := dig "resources" "limits" "memory" "" $values }}
 {{- $overridden := false }}
 {{- if ne .extraEnv false }}
@@ -555,9 +497,7 @@ Config modules of the shared platform packages. Take the root context.
 internal/platform/observability:
   logFormat: {{ .Values.global.logFormat | toJson }}
   tenantOtlpEndpoint: {{ $obs.otlpEndpoint | toJson }}
-  {{- if .Values.standalone.enabled }}
   tenantOtlpDisabled: true
-  {{- end }}
   {{- if ne (toString $obs.samplingRate) "" }}
   samplingRate: {{ $obs.samplingRate | float64 }}
   {{- end }}
@@ -678,16 +618,22 @@ Takes (dict "root" $ "name" "<values key>").
 */}}
 {{- define "kora.podAnnotations" -}}
 {{- with (index .root.Values .name).podAnnotations }}
-{{- /* The chart owns the sidecar's proxy config: SPIRE certificates and IN_MESH peer metadata. */}}
-{{- if hasKey . "proxy.istio.io/config" }}
-{{- fail (printf "%s.podAnnotations cannot set proxy.istio.io/config: the chart owns the sidecar proxy config" $.name) }}
+{{- $annotations := . }}
+{{- range $key := list "runkora.io/capture" "proxy.istio.io/config" "sidecar.istio.io/inject" }}
+{{- if hasKey $annotations $key }}
+{{- fail (printf "%s.podAnnotations cannot set %s" $.name $key) }}
+{{- end }}
 {{- end }}
 {{- toYaml . }}
 {{- end }}
 {{- end }}
 
 {{- define "kora.podLabels" -}}
+{{ include "kora.meshOptOut" . }}
 {{- with (index .root.Values .name).podLabels }}
+{{- if or (hasKey . "sidecar.istio.io/inject") (hasKey . "istio.io/dataplane-mode") }}
+{{- fail (printf "%s.podLabels cannot override traffic capture" $.name) }}
+{{- end }}
 {{- toYaml . }}
 {{- end }}
 {{- end }}
@@ -864,43 +810,8 @@ app.kubernetes.io/component: sandbox-mount
 app: kora-sandbox-mount
 {{- end }}
 
-{{/*
-Request headers for each kora-api VirtualService route. Drops client trace
-context so the first kora service span starts a new root under the configured
-sampler (ADR 2026-10-31, Amendment 1).
-Forces x-forwarded-proto: https behind a TLS-terminating Ingress, where the
-gateway would otherwise stamp http and OAuth metadata would reflect it.
-*/}}
-{{- define "kora.edgeHeaders" -}}
-headers:
-  request:
-    remove:
-      - traceparent
-      - tracestate
-{{- if and .Values.gateway.create .Values.gateway.ingress.enabled }}
-    set:
-      x-forwarded-proto: https
-{{- end }}
-{{- end }}
-
-{{/*
-Where the Istio ingress gateway pods run and how to select them: kora's own
-(gateway.create) in the system namespace, or an existing one per gateway.byo.
-*/}}
-{{- define "kora.gatewayWorkloadNamespace" -}}
-{{- if or .Values.gateway.create .Values.standalone.enabled -}}
-{{ include "kora.systemNamespace" . }}
-{{- else -}}
-{{ .Values.gateway.byo.namespace | default .Values.istio.namespace }}
-{{- end -}}
-{{- end }}
-
 {{- define "kora.gatewayWorkloadSelector" -}}
-{{- if or .Values.gateway.create .Values.standalone.enabled -}}
-app: {{ .Values.ingressGateway.name }}
-{{- else -}}
-{{ toYaml .Values.gateway.byo.selector }}
-{{- end -}}
+app: {{ .Values.gateway.name }}
 {{- end }}
 
 {{/*
@@ -953,7 +864,7 @@ app.kubernetes.io/component: events
 app: kora-events
 {{- end }}
 
-{{/* Standalone service capture reserves 8080 for authenticated application traffic. */}}
+{{/* Service capture reserves 8080 for authenticated application traffic. */}}
 {{- define "kora.operator.metricsPort" -}}
-{{ ternary 9465 8080 .Values.standalone.enabled }}
+9465
 {{- end }}

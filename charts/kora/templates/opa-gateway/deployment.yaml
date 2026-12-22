@@ -18,7 +18,7 @@ spec:
         spiffe.io/component: opa-gateway
         {{- include "kora.podLabels" (dict "root" $ "name" "opaGateway") | nindent 8 }}
       annotations:
-        {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
+        runkora.io/capture: service
         checksum/config: {{ include (print $.Template.BasePath "/opa-gateway/configmap.yaml") . | sha256sum }}
         {{- include "kora.podAnnotations" (dict "root" $ "name" "opaGateway") | nindent 8 }}
     spec:
@@ -28,11 +28,11 @@ spec:
       securityContext:
         {{- include "kora.podSecurityContext" (dict "uid" 1000) | nindent 8 }}
       volumes:
-        {{- include "kora.spireVolumes" . | nindent 8 }}
+        {{- include "kora.sidecarVolumes" . | nindent 8 }}
         - name: opa-config
           configMap:
             name: kora-opa-gateway-config
-      {{- include "kora.standalone.initSpec" . }}
+      {{- include "kora.sidecars.initSpec" . | nindent 6 }}
       containers:
         - name: opa
           image: {{ include "kora.image" (dict "root" $ "name" "opaGateway") | quote }}

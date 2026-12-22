@@ -8,7 +8,6 @@ Local-only tenant resources applied after the platform installation. Platform se
 deploy/local/
 ├── connections/   # Connection resources for the example tenant (Kubernetes)
 ├── declarative/   # One of each declarative resource kind for the example tenant
-├── fixtures/      # Example tenant workload
 ├── integrations/  # Integration resources for the example tenant (GitHub)
 ├── marketplace/   # SkillMarketplace for the example tenant
 ├── observability/ # LGTM stack the platform exports telemetry to
@@ -41,10 +40,6 @@ A resource without its credential is skipped, not failed.
 ## Declarative Resources
 
 `declarative/` holds one example of each declarative kind for the example tenant, applied by hand as described in [declarative/README.md](declarative/README.md).
-
-## Fixtures
-
-`fixtures/kora-tenant-example.yaml` is the example tenant's workload: a self-contained `Deployment` and `Service` for local testing.
 
 ## Skill Marketplaces
 

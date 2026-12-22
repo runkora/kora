@@ -29,7 +29,7 @@ type IdentitySource = token.IdentitySource
 const (
 	// IdentitySourceFederated — OIDC/SAML via an external provider (Entra, Okta, …).
 	IdentitySourceFederated = token.IdentitySourceFederated
-	// IdentitySourceAttested — SPIFFE/SPIRE workload attestation.
+	// IdentitySourceAttested — SPIFFE workload attestation.
 	IdentitySourceAttested = token.IdentitySourceAttested
 	// IdentitySourcePlatform — internally issued (SYSTEM principals).
 	IdentitySourcePlatform = token.IdentitySourcePlatform

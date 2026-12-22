@@ -27,14 +27,14 @@ This will:
 
 ## After cluster creation
 
-Install SPIRE, Istio and kora from the reference Helmfile:
+Install kora from the reference Helmfile:
 
 ```bash
 make cluster-platform   # build + push missing images; secrets and TLS;
                         # helmfile -e local apply from deploy/reference/
 
 make cluster-deploy     # build + push tenant images; apply KoraTenant
-                        # resources and workload fixtures in deploy/local/
+                        # resources in deploy/local/
 ```
 
 See [docs/contributing/local-development.md](../../docs/contributing/local-development.md) for the full annotated install sequence.
@@ -47,7 +47,6 @@ See [docs/contributing/local-development.md](../../docs/contributing/local-devel
 | Create / delete k3d cluster | `infrastructure/bootstrap/` (here) |
 | Helmfile, values and environments | `deploy/reference/` |
 | Tenant, connection and integration resources | `deploy/local/tenants/`, `deploy/local/connections/`, `deploy/local/integrations/` |
-| Non-Helm fixtures (example tenant) | `deploy/local/fixtures/` |
 
 ## Tear down
 

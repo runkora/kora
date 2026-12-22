@@ -31,8 +31,7 @@ spec:
     metadata:
       labels:
         app: kora-agent-wake-reserve
-      annotations:
-        sidecar.istio.io/inject: "false"
+        {{- include "kora.meshOptOut" . | nindent 8 }}
     spec:
       priorityClassName: kora-agent-wake-reserve
       {{- include "kora.imagePullSecrets" . | nindent 6 }}

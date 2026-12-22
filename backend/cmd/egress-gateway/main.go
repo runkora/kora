@@ -5,26 +5,24 @@
 //
 // Topology: two listeners on two ports.
 //
-//	tool (transparent CONNECT via sandbox Envoy)
-//	  CONNECT host:443 →  egress-gateway :8085 (CONNECT port)
-//	                        ConnectHandler (CONNECT only; other verbs rejected)
-//	                          terminate TLS via per-tenant CA leaf
-//	                          ProxyHandler → Broker.Authorize
-//	                            policy.Check connection:<name>:<action>
-//	                            adapter.Resolve (mint)
-//	                          inject minted credential, forward upstream
+//		tool (transparent CONNECT via sandbox Envoy)
+//		  CONNECT host:443 →  egress-gateway :8085 (CONNECT port)
+//		                        ConnectHandler (CONNECT only; other verbs rejected)
+//		                          terminate TLS via per-tenant CA leaf
+//		                          ProxyHandler → Broker.Authorize
+//		                            policy.Check connection:<name>:<action>
+//		                            adapter.Resolve (mint)
+//		                          inject minted credential, forward upstream
 //
-//	frontend BFF
-//	  GET /api/v1/connections → egress-gateway :8086 (admin HTTP port)
-//	                              platform API server (health + read-only
-//	                              connections catalog). Plain HTTP, so istio
-//	                              treats it like any service port (no CONNECT
-//	                              filter chains), unlike the CONNECT port.
+//		frontend BFF
+//		  GET /api/v1/connections → egress-gateway :8086 (admin HTTP port)
+//		                              platform API server (health + read-only
+//	                               connections catalog).
 //
-//	tool-gateway, kora-triggers
-//	  POST /api/v1/internal/connections/{name}/token → egress-gateway :8086
-//	                              mints a token from an integration's
-//	                              connection. No other caller may call it.
+//		tool-gateway, kora-triggers
+//		  POST /api/v1/internal/connections/{name}/token → egress-gateway :8086
+//		                              mints a token from an integration's
+//		                              connection. No other caller may call it.
 //
 // Connections are GitOps CRs (Amendment 3): the operator aggregates each
 // tenant's Connection CRs into the kora-tenant-connections ConfigMap, which
@@ -166,12 +164,7 @@ func realMain() error {
 	registerScopes := initScopeRegistration(logger, selfToken, connRegistry, registry)
 
 	// ── Admin/read HTTP server (health + read-only connections) ──────────────
-	// Served on its OWN plain-HTTP port (AdminHTTPPort), separate from the
-	// CONNECT port. The CONNECT port carries istio CONNECT-specific config
-	// (EnvoyFilter + "http-connect" Service port + mTLS-from-sandbox filter
-	// chains), so a plain HTTP GET there fails to match the CONNECT filter
-	// chains. This listener has no CONNECT config, so istio handles it like any
-	// service port and the frontend BFF can issue a normal HTTP GET.
+	// The admin listener serves ordinary HTTP separately from CONNECT traffic.
 	//
 	// The only controller is the read-only connections catalog. Its own
 	// Middleware() enforces auth on its routes, and GET /connections/{name}/resources

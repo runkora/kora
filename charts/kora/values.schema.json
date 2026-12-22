@@ -180,22 +180,21 @@
         }
       }
     },
-    "istio": {
+    "workloadIdentity": {
       "type": "object",
+      "required": ["provider"],
       "properties": {
-        "outboundTrafficPolicy": {
-          "enum": [
-            "ALLOW_ANY",
-            "REGISTRY_ONLY"
-          ]
+        "provider": {
+          "enum": ["kora"]
         }
       }
     },
     "gateway": {
       "type": "object",
       "properties": {
-        "create": {
-          "type": "boolean"
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
         },
         "name": {
           "type": "string",

@@ -27,7 +27,6 @@ func testSandboxSpec() SandboxSpec {
 
 func TestSandboxPod_Standalone(t *testing.T) {
 	p := podSecurityProvisioner()
-	p.cfg.Standalone = true
 	pod := buildTestSandboxPod(p, Run{ID: "run-1"}, "coder", "kora-tenant-acme", testSandboxSpec(), "token")
 	_, proxy := pod.Annotations["proxy.istio.io/config"]
 	_, exclude := pod.Annotations["traffic.sidecar.istio.io/excludeInboundPorts"]

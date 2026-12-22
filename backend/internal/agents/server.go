@@ -158,7 +158,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/runs/{id}/grades", c.handleRunGrades)
 	mux.Handle("GET /api/v1/runs/{id}/link-chain", c.handleLinkChain)
 
-	// Internal — session-manager callbacks (Istio AuthorizationPolicy restricts these)
+	// Internal — session-manager callbacks (Envoy restricts these)
 	mux.Handle("POST /internal/runs/{id}/state", c.handleRunStateCallback)
 	mux.Handle("POST /internal/runs/{id}/events", c.handlePushEvent)
 	mux.Handle("POST /internal/runs/{id}/summary", c.handleSetRunSummary)
@@ -1205,7 +1205,7 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 	}
 
 	// exec_token goes only to the session-manager that owns the run: the route is
-	// restricted to the agent pod by AuthorizationPolicy, and authorizeCallback
+	// restricted to the agent pod by Envoy, and authorizeCallback
 	// has already bound the caller to this run.
 	api.JSON(ctx, w, c.logger, http.StatusOK, sandbox)
 }

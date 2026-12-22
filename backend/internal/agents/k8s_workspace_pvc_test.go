@@ -45,10 +45,7 @@ func TestDeprovisionAgentType_DeletesWorkspacePVCs(t *testing.T) {
 
 	typed := fake.NewSimpleClientset(ss, pvc0, pvc1, other)
 	scheme := runtime.NewScheme()
-	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
-		authorizationPolicyGVR: "AuthorizationPolicyList",
-		destinationRuleGVR:     "DestinationRuleList",
-	})
+	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{})
 
 	p := &K8sProvisioner{
 		client:        typed,
@@ -77,10 +74,7 @@ func TestDeprovisionAgentType_NoPVCsIsNotAnError(t *testing.T) {
 
 	typed := fake.NewSimpleClientset()
 	scheme := runtime.NewScheme()
-	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
-		authorizationPolicyGVR: "AuthorizationPolicyList",
-		destinationRuleGVR:     "DestinationRuleList",
-	})
+	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{})
 
 	p := &K8sProvisioner{
 		client:        typed,

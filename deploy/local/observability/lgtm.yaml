@@ -60,7 +60,7 @@ metadata:
 spec:
   selector:
     app: lgtm
-  # Port names and appProtocol mark OTLP as gRPC for the mesh.
+  # Port names and appProtocol mark OTLP as gRPC.
   ports:
     - name: grpc-otlp
       port: 4317

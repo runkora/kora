@@ -1,7 +1,7 @@
 # OPA configuration for the gateway enforcement point (ADR-0044).
 #
 # The OPA Envoy plugin listens on :9191 for gRPC ext_authz CheckRequests from
-# the Istio IngressGateway. It fetches the cross-tenant bundle from the policy
+# the gateway. It fetches the cross-tenant bundle from the policy
 # service at startup and polls for updates (opaGateway.bundlePolling).
 #
 # decision_logs.console: true emits per-request log lines that include the
