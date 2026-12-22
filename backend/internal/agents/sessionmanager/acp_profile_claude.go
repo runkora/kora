@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -237,11 +238,12 @@ func (p *claudeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	return v
 }
 
-// claudeBudgetDenied reports a budget denial: an error result that says so, or
-// a provider retry that hit the budget without the turn ending normally. A
-// successful answer that mentions the budget is not a denial.
+// claudeBudgetDenied reports a budget denial: the gateway's 403 refusal as an
+// error result, or a provider retry that hit the budget without the turn
+// ending normally. A successful answer, or another error, that mentions the
+// budget is not a denial.
 func claudeBudgetDenied(result *claudeOutputWrapper, budgetHit bool) bool {
-	if result.IsError && isBudgetExceededMessage(result.Result) {
+	if result.IsError && result.APIErrorStatus == http.StatusForbidden && isBudgetExceededMessage(result.Result) {
 		return true
 	}
 	return budgetHit && result.StopReason != "end_turn"
@@ -336,6 +338,8 @@ type claudeOutputWrapper struct {
 	StopReason string `json:"stop_reason"`
 	Result     string `json:"result"`   // error message when Subtype == "error"
 	IsError    bool   `json:"is_error"` // a result that reports an API error
+	// APIErrorStatus is the HTTP status of the API error an error result reports.
+	APIErrorStatus int `json:"api_error_status"`
 
 	// system/api_retry
 	Attempt      int             `json:"attempt"`
