@@ -230,3 +230,25 @@ func TestUnavailableIssuer(t *testing.T) {
 		})
 	}
 }
+
+func TestIssuerReadyUntil(t *testing.T) {
+	now := time.Now()
+	ca := &x509.Certificate{NotAfter: now.Add(time.Hour)}
+	server := &x509.Certificate{NotAfter: ca.NotAfter}
+	check := func(want time.Time) {
+		t.Helper()
+		got, err := issuerReadyUntil(ca, server, 15*time.Minute)
+		if (err != nil) != want.IsZero() || !got.Equal(want) {
+			t.Fatalf("ready until %v, error %v, want %v", got, err, want)
+		}
+	}
+	check(now.Add(45 * time.Minute))
+	ca.NotAfter = now.Add(14 * time.Minute)
+	check(time.Time{})
+	ca.NotAfter = now.Add(2 * time.Hour)
+	check(server.NotAfter)
+	server.NotBefore = now.Add(time.Minute)
+	check(time.Time{})
+	server.NotBefore, server.NotAfter = time.Time{}, now
+	check(time.Time{})
+}

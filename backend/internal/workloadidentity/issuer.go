@@ -29,6 +29,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/ports"
+	"github.com/runkora/kora/backend/internal/platform/probes"
 )
 
 const (
@@ -62,12 +63,6 @@ func Serve(ctx context.Context, domain spiffeid.TrustDomain, system, gateway str
 		return fmt.Errorf("create attestation client: %w", err)
 	}
 	i := &issuer{attestor: attestor{api: api, domain: domain, system: system, gateway: gateway}, lifetime: lifetime, log: log, authority: loadAuthority}
-	if _, err = loadAuthority(); err != nil {
-		return err
-	}
-	if _, err = loadServerCertificate(nil); err != nil {
-		return err
-	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: loadServerCertificate, SessionTicketsDisabled: true}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsCfg)), grpc.MaxRecvMsgSize(8192), grpc.MaxConcurrentStreams(32))
 	i.register(server)
@@ -76,9 +71,41 @@ func Serve(ctx context.Context, domain spiffeid.TrustDomain, system, gateway str
 	if err != nil {
 		return fmt.Errorf("issuer listen: %w", err)
 	}
-	stop := context.AfterFunc(ctx, server.GracefulStop)
-	defer stop()
-	return server.Serve(listener)
+	defer listener.Close()
+	return probes.WithReadiness(ctx, log, 5*time.Second, i.ready, func(ctx context.Context) error {
+		stop := context.AfterFunc(ctx, server.GracefulStop)
+		defer stop()
+		return server.Serve(listener)
+	})
+}
+
+// Reload projected credentials so readiness follows rotation without a restart.
+func (i *issuer) ready(context.Context) (time.Time, error) {
+	ca, err := i.authority()
+	if err != nil {
+		return time.Time{}, err
+	}
+	server, err := loadServerCertificate(nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return issuerReadyUntil(ca.Leaf, server.Leaf, i.lifetime)
+}
+
+func issuerReadyUntil(ca, server *x509.Certificate, lifetime time.Duration) (time.Time, error) {
+	now := time.Now()
+	if server == nil || now.Before(server.NotBefore) || !now.Before(server.NotAfter) {
+		return time.Time{}, errors.New("issuer TLS certificate outside its validity period")
+	}
+	// Every leaf must fit entirely within the authority's validity period.
+	until := ca.NotAfter.Add(-lifetime)
+	if !now.Before(until) {
+		return time.Time{}, errors.New("workload CA due for rotation")
+	}
+	if server.NotAfter.Before(until) {
+		return server.NotAfter, nil
+	}
+	return until, nil
 }
 
 func (i *issuer) register(server *grpc.Server) {
