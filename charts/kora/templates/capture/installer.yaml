@@ -15,10 +15,7 @@ annotations:
   securityContext:
     runAsNonRoot: true
     runAsUser: 1370
-    readOnlyRootFilesystem: true
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop: ["ALL"]
+    {{- include "kora.containerSecurityContext" (dict) | nindent 4 }}
     seccompProfile:
       type: RuntimeDefault
 {{- end }}

@@ -53,13 +53,13 @@ ingressGateway: {replicaCount: 2}
 		if name == "kora-operator" && field(template, "metadata", "annotations", "prometheus.io/port") != strconv.Itoa(ports.StandaloneOperatorMetrics) {
 			t.Error("operator scrape annotation differs from the metrics listener")
 		}
-		if name == "kora-cni" {
+		if name == "kora-cni" || name == "kora-workload-identity" {
 			if ts, _ := field(template, "spec", "tolerations").([]any); len(ts) != 1 || field(ts[0], "key") != "workloads" {
-				t.Error("installer ignores global tolerations")
+				t.Errorf("%s ignores global tolerations", name)
 			}
 			containers, _ := field(template, "spec", "containers").([]any)
 			if len(containers) != 1 {
-				t.Fatal("expected one capture installer")
+				t.Fatalf("expected one container for %s", name)
 			}
 			checkHTTPProbe(t, containers[0], "readinessProbe")
 		}

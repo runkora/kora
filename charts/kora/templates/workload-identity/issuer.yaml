@@ -113,10 +113,7 @@ spec:
             - name: SYSTEM_NAMESPACE
               value: {{ $ns | quote }}
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
+            {{- include "kora.containerSecurityContext" (dict) | nindent 12 }}
           resources:
             {{- toYaml .Values.standalone.identity.resources | nindent 12 }}
           volumeMounts:
@@ -124,8 +121,11 @@ spec:
               mountPath: /var/run/kora/issuer
               readOnly: true
           readinessProbe:
-            tcpSocket:
-              port: 8443
+            httpGet:
+              path: /readyz
+              port: 15022
+            periodSeconds: 5
+            failureThreshold: 1
 {{- if gt (int .Values.standalone.identity.replicas) 1 }}
 ---
 apiVersion: policy/v1

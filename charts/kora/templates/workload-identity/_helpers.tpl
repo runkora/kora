@@ -34,10 +34,7 @@
     runAsUser: 1350
     runAsGroup: 1350
     runAsNonRoot: true
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop: ["ALL"]
+    {{- include "kora.containerSecurityContext" (dict) | nindent 4 }}
     seccompProfile:
       type: RuntimeDefault
   resources:
@@ -69,12 +66,6 @@
       mountPath: /var/run/kora/sds
     - name: kora-svid
       mountPath: /var/run/kora/svid
-{{- end -}}
-
-{{- define "kora.workloadIdentity.mounts" -}}
-- name: kora-sds
-  mountPath: /var/run/kora/sds
-  readOnly: true
 {{- end -}}
 
 {{- define "kora.workloadIdentity.proxyMounts" -}}

@@ -16,10 +16,7 @@
 runAsUser: 1200
 runAsGroup: 1200
 runAsNonRoot: true
-readOnlyRootFilesystem: true
-allowPrivilegeEscalation: false
-capabilities:
-  drop: ["ALL"]
+{{ include "kora.containerSecurityContext" (dict) }}
 seccompProfile:
   type: RuntimeDefault
 {{- end -}}
@@ -116,7 +113,9 @@ seccompProfile:
     {{- if .edge }}{{ $resources = $r.Values.ingressGateway.resources | default $resources }}{{ end }}
     {{- toYaml $resources | nindent 4 }}
   volumeMounts:
-    {{- include "kora.workloadIdentity.mounts" $r | nindent 4 }}
+    - name: kora-sds
+      mountPath: /var/run/kora/sds
+      readOnly: true
     - name: kora-envoy-config
       mountPath: /etc/kora/envoy
       readOnly: true
