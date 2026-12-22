@@ -256,8 +256,8 @@ func (r *registration) update(ctx context.Context, add bool) error {
 		}
 		if bytes.Equal(old, detached) {
 			r.before = old
-			r.installed = data
 		}
+		r.installed = data
 	}
 	return replaceProvider(path, old, data, info.Mode().Perm())
 }

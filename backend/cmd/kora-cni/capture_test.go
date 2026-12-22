@@ -168,7 +168,18 @@ func installedProvider(t *testing.T) (registration, []byte, func([]byte)) {
 }
 
 func TestAdoptedRegistrationRecovery(t *testing.T) {
+	t.Run("unchanged", func(t *testing.T) { checkAdoption(t, false) })
+	t.Run("reordered", func(t *testing.T) { checkAdoption(t, true) })
+}
+
+func checkAdoption(t *testing.T, reordered bool) {
+	t.Helper()
 	r, data, put := installedProvider(t)
+	if reordered {
+		// A provider appended another plugin after the previous installer ran.
+		put([]byte(`{"name":"primary","cniVersion":"0.4.0","plugins":[{"type":"flannel"},{"type":"kora-cni"},{"type":"portmap"}]}`))
+		data = []byte(`{"name":"primary","cniVersion":"0.4.0","plugins":[{"type":"flannel"},{"type":"portmap"}]}`)
+	}
 	r = registration{path: r.path}
 	if err := r.update(t.Context(), true); err != nil {
 		t.Fatal(err)
