@@ -332,34 +332,22 @@ func probeDefaults(p *corev1.Probe) *corev1.Probe {
 
 // Normalize only defaults the API server adds after mutation.
 func sameEnvironment(got, want []corev1.EnvVar) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		item := got[i].DeepCopy()
+	return slices.EqualFunc(got, want, func(item, expected corev1.EnvVar) bool {
 		if item.ValueFrom != nil && item.ValueFrom.FieldRef != nil && item.ValueFrom.FieldRef.APIVersion == "v1" {
+			item.ValueFrom = item.ValueFrom.DeepCopy()
 			item.ValueFrom.FieldRef.APIVersion = ""
 		}
-		if !reflect.DeepEqual(*item, want[i]) {
-			return false
-		}
-	}
-	return true
+		return reflect.DeepEqual(item, expected)
+	})
 }
 
 func sameMounts(got, want []corev1.VolumeMount) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i, m := range got {
+	return slices.EqualFunc(got, want, func(m, expected corev1.VolumeMount) bool {
 		if m.MountPropagation != nil && *m.MountPropagation == corev1.MountPropagationNone {
 			m.MountPropagation = nil
 		}
-		if !reflect.DeepEqual(m, want[i]) {
-			return false
-		}
-	}
-	return true
+		return reflect.DeepEqual(m, expected)
+	})
 }
 
 func volumesMatch(volumes, expected []corev1.Volume) bool {
