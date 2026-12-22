@@ -13,8 +13,6 @@ import (
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	ext_procv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
-	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 )
@@ -305,23 +303,21 @@ func TestDelegationManager_SandboxMode_AttachesOnAllPaths(t *testing.T) {
 	}
 }
 
-func TestDelegationSVIDWatcher_ExtractsSandboxRunID(t *testing.T) {
+func TestDelegationObserveSVID_ExtractsSandboxRunID(t *testing.T) {
 	m, _ := newTestManager(&stubFetcher{})
-	watcher := m.SVIDWatcher(context.Background())
 
 	id := spiffeid.RequireFromString("spiffe://runkora.test/tenant/kora-tenant-t1/agent/coder/sandbox/run-9")
-	watcher.OnX509ContextUpdate(&workloadapi.X509Context{SVIDs: []*x509svid.SVID{{ID: id}}})
+	m.ObserveSVID(t.Context(), id)
 	if got := m.SandboxRunID(); got != "run-9" {
 		t.Fatalf("SandboxRunID = %q, want run-9", got)
 	}
 }
 
-func TestDelegationSVIDWatcher_SharedPodSVIDIgnored(t *testing.T) {
+func TestDelegationObserveSVID_SharedPodSVIDIgnored(t *testing.T) {
 	m, _ := newTestManager(&stubFetcher{})
-	watcher := m.SVIDWatcher(context.Background())
 
 	id := spiffeid.RequireFromString("spiffe://runkora.test/tenant/kora-tenant-t1/agent/coder")
-	watcher.OnX509ContextUpdate(&workloadapi.X509Context{SVIDs: []*x509svid.SVID{{ID: id}}})
+	m.ObserveSVID(t.Context(), id)
 	if got := m.SandboxRunID(); got != "" {
 		t.Fatalf("SandboxRunID = %q, want empty for a shared-pod SVID", got)
 	}

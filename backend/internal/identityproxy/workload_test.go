@@ -14,19 +14,20 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 )
-
-type leafCounter struct{ updates int }
-
-func (w *leafCounter) OnX509ContextUpdate(*workloadapi.X509Context) { w.updates++ }
-func (*leafCounter) OnX509ContextWatchError(error)                  {}
 
 func TestWatchCertificate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "leaf")
-		w := &leafCounter{}
-		if err := WatchCertificate(t.Context(), path, w); err == nil {
+		updates := 0
+		notify := func(id spiffeid.ID) {
+			if id.String() != "spiffe://demo.test/system/api" {
+				t.Errorf("unexpected identity %v", id)
+			}
+			updates++
+		}
+		if err := WatchCertificate(t.Context(), path, notify); err == nil {
 			t.Fatal("accepted absent initial leaf")
 		}
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -46,11 +47,11 @@ func TestWatchCertificate(t *testing.T) {
 		tick := func() { time.Sleep(time.Second); synctest.Wait() }
 		publish(1)
 		done := make(chan error, 1)
-		go func() { done <- WatchCertificate(t.Context(), path, w) }()
+		go func() { done <- WatchCertificate(t.Context(), path, notify) }()
 		synctest.Wait()
 		tick()
-		if w.updates != 1 {
-			t.Fatalf("identical leaf updates = %d", w.updates)
+		if updates != 1 {
+			t.Fatalf("identical leaf updates = %d", updates)
 		}
 		if err = os.Remove(path); err != nil {
 			t.Fatal(err)
@@ -58,8 +59,8 @@ func TestWatchCertificate(t *testing.T) {
 		tick()
 		publish(2)
 		tick()
-		if w.updates != 2 {
-			t.Fatalf("rotation updates = %d", w.updates)
+		if updates != 2 {
+			t.Fatalf("rotation updates = %d", updates)
 		}
 		if err = os.Remove(path); err != nil {
 			t.Fatal(err)

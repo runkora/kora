@@ -303,7 +303,7 @@ func TestRefresher_Run_StopsOnCtxCancel(t *testing.T) {
 	}
 }
 
-// ── svidWatcher ───────────────────────────────────────────────────────────────
+// ── SVID rotation ───────────────────────────────────────────────────────────────
 
 // gatedExchanger blocks inside Exchange until release is closed, signalling on
 // entered when the call is reached. It lets a test observe the cache state while
@@ -320,13 +320,7 @@ func (g *gatedExchanger) Exchange(_ context.Context) (string, time.Time, error) 
 	return g.token, time.Now().Add(5 * time.Minute), nil
 }
 
-// TestSVIDWatcher_OnX509ContextUpdate_KeepsValidTokenUntilSwap guards the
-// regression fixed here: on SVID rotation the cache must keep serving the still
-// valid token until the re-exchange atomically replaces it. Any empty window
-// would let handleRequestHeaders forward requests with no Authorization header,
-// which OPA fail-closed denies — surfacing to agents as intermittent
-// "Connection reset by peer" on git clone and other egress.
-func TestSVIDWatcher_OnX509ContextUpdate_KeepsValidTokenUntilSwap(t *testing.T) {
+func TestSVIDRotation_KeepsValidTokenUntilSwap(t *testing.T) {
 	cache := NewTokenCache()
 	cache.Set("old-token", time.Now().Add(5*time.Minute))
 
@@ -336,10 +330,7 @@ func TestSVIDWatcher_OnX509ContextUpdate_KeepsValidTokenUntilSwap(t *testing.T) 
 		token:   "new-token",
 	}
 	r := NewRefresher(cache, exc, discardLogger(), testConfig())
-	watcher := r.OnSVIDRotation(context.Background())
-
-	// Simulate a SVID rotation. A nil X509Context counts as an agent SVID.
-	watcher.OnX509ContextUpdate(nil)
+	r.OnSVIDRotation(t.Context(), agentID)
 
 	// Wait until the background re-exchange is in flight (blocked in Exchange).
 	select {
@@ -365,14 +356,4 @@ func TestSVIDWatcher_OnX509ContextUpdate_KeepsValidTokenUntilSwap(t *testing.T) 
 	}
 	tok, _, ok := cache.Get()
 	t.Fatalf("cache not repopulated after SVID rotation: tok=%q ok=%v", tok, ok)
-}
-
-func TestSVIDWatcher_OnX509ContextWatchError_DoesNotPanic(t *testing.T) {
-	cache := NewTokenCache()
-	exc := &stubExchanger{}
-	r := NewRefresher(cache, exc, discardLogger(), testConfig())
-	watcher := r.OnSVIDRotation(context.Background())
-
-	// Must not panic or return an error.
-	watcher.OnX509ContextWatchError(errors.New("simulated watch error"))
 }

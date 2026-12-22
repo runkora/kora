@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -307,59 +307,9 @@ func (m *DelegationManager) recordFetchLocked(runID string, e *delegationEntry, 
 	}
 }
 
-// ── SVID watcher (sandbox mode) ───────────────────────────────────────────────
-
-// SVIDWatcher returns a workloadapi.X509ContextWatcher that learns the pod's
-// own run identity from per-run sandbox SVIDs. Register it alongside the
-// Refresher's watcher via NewMultiWatcher.
-func (m *DelegationManager) SVIDWatcher(ctx context.Context) workloadapi.X509ContextWatcher {
-	return &delegationSVIDWatcher{mgr: m, ctx: ctx}
-}
-
-type delegationSVIDWatcher struct {
-	mgr *DelegationManager
-	ctx context.Context //nolint:containedctx // held for goroutine lifetime, mirrors svidWatcher
-}
-
-// OnX509ContextUpdate inspects the pod's own SVID path; a sandbox SVID
-// (…/agent/{slug}/sandbox/{run-id}) switches the manager into sandbox mode.
-func (w *delegationSVIDWatcher) OnX509ContextUpdate(c *workloadapi.X509Context) {
-	if c == nil || len(c.SVIDs) == 0 {
-		return
-	}
-	svid := c.DefaultSVID()
-	if svid == nil {
-		return
-	}
-	matches := sandboxSVIDPattern.FindStringSubmatch(svid.ID.Path())
-	if matches == nil {
-		return // shared agent pod — path mode stays in effect
-	}
-	w.mgr.SetSandboxRunID(w.ctx, matches[1])
-}
-
-// OnX509ContextWatchError is handled (logged) by the Refresher's watcher; this
-// watcher stays quiet to avoid double logging.
-func (w *delegationSVIDWatcher) OnX509ContextWatchError(error) {}
-
-// NewMultiWatcher fans one Workload API stream out to several watchers —
-// go-spiffe's WatchX509Context accepts exactly one.
-func NewMultiWatcher(watchers ...workloadapi.X509ContextWatcher) workloadapi.X509ContextWatcher {
-	return &multiWatcher{watchers: watchers}
-}
-
-type multiWatcher struct {
-	watchers []workloadapi.X509ContextWatcher
-}
-
-func (m *multiWatcher) OnX509ContextUpdate(c *workloadapi.X509Context) {
-	for _, w := range m.watchers {
-		w.OnX509ContextUpdate(c)
-	}
-}
-
-func (m *multiWatcher) OnX509ContextWatchError(err error) {
-	for _, w := range m.watchers {
-		w.OnX509ContextWatchError(err)
+// ObserveSVID pins a sandbox to its attested run. Shared agents use the request path.
+func (m *DelegationManager) ObserveSVID(ctx context.Context, id spiffeid.ID) {
+	if matches := sandboxSVIDPattern.FindStringSubmatch(id.Path()); matches != nil {
+		m.SetSandboxRunID(ctx, matches[1])
 	}
 }

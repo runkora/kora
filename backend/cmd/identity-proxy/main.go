@@ -6,11 +6,8 @@
 // platform Bearer token into the Authorization header so downstream kora
 // services can verify the caller without knowing about SPIRE.
 //
-// Secrets and deployment-specific values are supplied via environment variables:
-//
-//		KORA_IDENTITY_SERVICE_URL  Full base URL of the identity service
-//		                            e.g. http://kora-identity.kora-system.svc.cluster.local
-//	 KORA_SVID_FILE             Public certificate path from the identity helper.
+// KORA_IDENTITY_SERVICE_URL points to the identity exchange endpoint.
+// KORA_SVID_FILE points to the public leaf published by the identity helper.
 //
 // All other tunables (socket path, timeouts, backoff values, service name) are
 // configured in cmd/identity-proxy/config/{base,local,development,production}.yaml.
@@ -25,6 +22,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 
 	identityProxyConfig "github.com/runkora/kora/backend/cmd/identity-proxy/config"
 	"github.com/runkora/kora/backend/internal/identityproxy"
@@ -127,11 +126,11 @@ func run(ctx context.Context, cfg *identityProxyConfig.Config, logger logging.Lo
 
 	// The public leaf identifies the bound agent and the sandbox run.
 	go func() {
-		watcher := identityproxy.NewMultiWatcher(
-			refresher.OnSVIDRotation(ctx),
-			delegations.SVIDWatcher(ctx),
-		)
-		if err := identityproxy.WatchCertificate(ctx, publicLeaf, watcher); err != nil {
+		err := identityproxy.WatchCertificate(ctx, publicLeaf, func(id spiffeid.ID) {
+			refresher.OnSVIDRotation(ctx, id)
+			delegations.ObserveSVID(ctx, id)
+		})
+		if err != nil {
 			cache.Revoke()
 			logger.Error(ctx, "workload certificate unavailable", logging.Field{Key: "error", Value: err.Error()})
 			cancel()
