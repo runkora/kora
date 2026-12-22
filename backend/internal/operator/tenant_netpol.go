@@ -150,7 +150,9 @@ func sandboxEgressPolicy(ns, tenantName string) *networkingv1.NetworkPolicy {
 			},
 		},
 	}
-	np.Spec.Egress = append(np.Spec.Egress, bootstrapEgress())
+	if !spireIdentity {
+		np.Spec.Egress = append(np.Spec.Egress, bootstrapEgress())
+	}
 	return np
 }
 

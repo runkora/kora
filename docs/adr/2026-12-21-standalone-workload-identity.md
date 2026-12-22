@@ -7,7 +7,7 @@
 
 ## Context
 
-A session manager starts in a tenant pool and receives its agent assignment in a later pod update. Each sandbox runs for one run and refers to the session manager pod by UID. The [workload identity checks](../../backend/internal/workloadidentity/attest.go) distinguish system components, tenant services, pools, agents and sandboxes.
+A session manager starts in a tenant pool and receives its agent assignment in a later pod update. Each sandbox runs for one run and refers to the session manager pod by UID. The [workload assignment checks](../../backend/internal/platform/workloadassignment/assignment.go) distinguish system components, tenant services, pools, agents and sandboxes.
 
 ### Goals
 

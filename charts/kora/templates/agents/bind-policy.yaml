@@ -37,7 +37,7 @@ spec:
       expression: "oldObject != null && has(oldObject.metadata.labels) && 'runkora.io/pool' in oldObject.metadata.labels"
     - name: newPool
       expression: "has(object.metadata.labels) && 'runkora.io/pool' in object.metadata.labels"
-    # The other labels that select a SPIFFE ID.
+    # The other labels that select a SPIFFE ID in clusterspiffeids.yaml.
     - name: frozen
       expression: "['spiffe.io/service', 'spiffe.io/component', 'runkora.io/role', 'runkora.io/agent-slug', 'runkora.io/run-id']"
     # The scheduler and egress policies select bound pods by these labels.

@@ -1,3 +1,4 @@
+{{- if eq .Values.workloadIdentity.provider "kora" }}
 {{- $ns := include "kora.systemNamespace" . }}
 {{- $image := include "kora.imageRef" (dict "root" $ "image" .Values.workloadIdentity.image) }}
 apiVersion: v1
@@ -140,4 +141,5 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: kora-workload-identity
+{{- end }}
 {{- end }}

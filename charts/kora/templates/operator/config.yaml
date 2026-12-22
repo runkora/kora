@@ -19,6 +19,10 @@ cmd/operator:
   operator:
     leaderElection: {{ .Values.operator.leaderElection }}
   install:
+    {{- if eq .Values.workloadIdentity.provider "spire" }}
+    spire: true
+    spireClassName: {{ .Values.workloadIdentity.spire.className | toJson }}
+    {{- end }}
     captureNamespace: {{ .Values.cni.namespace | quote }}
     envoyImage: {{ include "kora.imageRef" (dict "root" $ "image" .Values.envoy.image) | quote }}
     podInjection: {{ include "kora.sidecars.injection" . | quote }}

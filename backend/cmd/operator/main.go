@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
@@ -33,10 +34,12 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/ports"
+	"github.com/runkora/kora/backend/internal/platform/workloadassignment"
 )
 
 const (
 	webhookServiceName = "kora-operator-webhook"
+	spiffeSocket       = "unix:///run/secrets/workload-spiffe-uds/socket"
 )
 
 func main() {
@@ -54,6 +57,7 @@ func main() {
 		platformMCP = append(platformMCP, operator.PlatformMCPServer(p))
 	}
 	operator.Apply(operator.Settings{
+		SPIRE:              oc.Current.Install.SPIRE,
 		SystemNamespace:    oc.Current.Install.SystemNamespace,
 		TrustDomain:        oc.Current.Install.TrustDomain,
 		PlatformMCPServers: platformMCP,
@@ -180,8 +184,12 @@ func runPreflightOnce(ctx context.Context, restCfg *rest.Config, logger logging.
 func preflightConfig() preflight.Config {
 	install := oc.Current.Install
 	return preflight.Config{
+		SPIRE:            install.SPIRE,
 		CaptureNamespace: install.CaptureNamespace,
+		TrustDomain:      install.TrustDomain,
 		SystemNamespace:  install.SystemNamespace,
+		SPIREClassName:   install.SPIREClassName,
+		SPIFFESocket:     spiffeSocket,
 		WebhookNames:     []string{webhookcert.Webhooks.Mutating, webhookcert.Webhooks.Validating},
 	}
 }
@@ -298,6 +306,13 @@ func initWebhooks(mgr ctrl.Manager) error {
 		},
 	})
 	validator := &operator.PodValidator{Config: injection, Client: mgr.GetClient(), Decoder: decoder}
+	if install.SPIRE {
+		domain, err := spiffeid.TrustDomainFromString(install.TrustDomain)
+		if err != nil {
+			return fmt.Errorf("parse SPIFFE trust domain: %w", err)
+		}
+		validator.Assignments = &workloadassignment.Resolver{Reader: mgr.GetAPIReader(), Domain: domain}
+	}
 	mgr.GetWebhookServer().Register("/validate-pod", &webhook.Admission{Handler: validator})
 	mgr.GetWebhookServer().Register("/validate-connection", &webhook.Admission{
 		Handler: &operator.ConnectionValidator{

@@ -7,8 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+
 	operatorConfig "github.com/runkora/kora/backend/cmd/operator/config"
 	"github.com/runkora/kora/backend/internal/operator"
+	"github.com/runkora/kora/backend/internal/operator/preflight"
 	"github.com/runkora/kora/backend/internal/platform/envoyconfig"
 	"github.com/runkora/kora/backend/internal/platform/ports"
 )
@@ -157,6 +160,91 @@ func TestChartWorkloadCiliumWebhook(t *testing.T) {
 	}
 	if strings.Contains(renderChart(t, ""), "kind: CiliumNetworkPolicy") {
 		t.Error("Cilium policy requires the Cilium API")
+	}
+}
+
+func TestSPIRESystemComponentAdmission(t *testing.T) {
+	docs := renderDocsWithValues(t, "workloadIdentity: {provider: spire}\n", "templates/workload-identity/admission.yaml")
+	admit := admissionPolicyFrom(t, docs, "kora-system-component")
+	component := map[string]any{"spiffe.io/component": "operator"}
+	preflight := func(name string) map[string]any {
+		return map[string]any{
+			"metadata": map[string]any{"name": "kora-preflight-test", "labels": map[string]any{"spiffe.io/component": name}},
+			"spec":     map[string]any{"serviceAccountName": "kora-" + name},
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		request admission
+		want    bool
+	}{
+		{"unlabelled", admission{op: "CREATE"}, true},
+		{"controller", admission{op: "CREATE", user: rsCtrl, new: component, newSpec: "kora-operator"}, true},
+		{"wrong account", admission{op: "CREATE", user: rsCtrl, new: component, newSpec: "default"}, false},
+		{"direct pod", admission{op: "CREATE", user: "installer", new: component, newSpec: "kora-operator"}, false},
+		{"installer", admission{op: "CREATE", user: "installer", obj: preflight("operator")}, true},
+		{"installer claiming identity", admission{op: "CREATE", user: "installer", obj: preflight("identity")}, false},
+		{"unauthorised preflight", admission{op: "CREATE", obj: preflight("operator")}, false},
+		{"relabel", admission{op: "UPDATE", old: component, new: map[string]any{"spiffe.io/component": "identity"}, newSpec: "kora-identity"}, false},
+		{"remove", admission{op: "UPDATE", old: component}, false},
+	} {
+		if got := admit(tc.request); got != tc.want {
+			t.Errorf("%s: admitted = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestChartWorkloadSPIRE(t *testing.T) {
+	const values = "workloadIdentity: {provider: spire}\n"
+	raw := renderChart(t, values)
+	cfg := loadRendered[operatorConfig.Config](t, raw, "cmd/operator")
+	injection, err := operator.ParsePodInjection(cfg.Install.PodInjection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Install.SPIRE || len(injection.Bootstrap) != 2 || injection.Bootstrap[0].Name != "kora-capture-check" {
+		t.Fatal("expected SPIRE and capture with a workload helper")
+	}
+	containers := slices.Concat(injection.Bootstrap, injection.Agent, injection.Service, []corev1.Container{{Name: "identity-proxy", VolumeMounts: injection.ProxyMounts}})
+	mounted := false
+	for _, volume := range injection.Volumes {
+		if volume.CSI == nil || volume.CSI.Driver != "csi.spiffe.io" {
+			continue
+		}
+		for _, c := range containers {
+			for _, m := range c.VolumeMounts {
+				if m.Name != volume.Name {
+					continue
+				}
+				if mounted || c.Name != "workload-identity" || !m.ReadOnly {
+					t.Fatalf("unexpected SPIFFE socket mount in %s", c.Name)
+				}
+				mounted = true
+			}
+		}
+	}
+	if !mounted || strings.Contains(raw, "name: kora-proof") {
+		t.Fatal("expected the SPIFFE socket in place of a projected token")
+	}
+	var registrations []string
+	for _, doc := range renderDocsWithValues(t, values, "templates/platform/clusterspiffeids.yaml") {
+		if doc["kind"] == "ClusterSPIFFEID" {
+			registrations = append(registrations, field(doc, "metadata", "name").(string))
+		}
+	}
+	want := preflight.SPIRERegistrations()
+	slices.Sort(registrations)
+	slices.Sort(want)
+	if !slices.Equal(registrations, want) {
+		t.Errorf("chart registers %v, preflight expects %v", registrations, want)
+	}
+	if !strings.Contains(raw, "name: kora-cni") || !strings.Contains(raw, "policyName: kora-system-component") {
+		t.Fatal("missing workload registrations or capture")
+	}
+	for _, unwanted := range []string{"kora-workload-issuer", "kora-workload-bundle", "runkora.io/workload-identity", "kind: VirtualService", "kind: EnvoyFilter", "name: workload-enrollment"} {
+		if strings.Contains(raw, unwanted) {
+			t.Errorf("unexpected %q", unwanted)
+		}
 	}
 }
 

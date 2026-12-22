@@ -244,6 +244,19 @@ istio.io/dataplane-mode: none
 {{ include "kora.envoy.volumes" . }}
 {{- end }}
 
+{{- define "kora.spireSocket" -}}
+- name: workload-socket
+  csi:
+    driver: csi.spiffe.io
+    readOnly: true
+{{- end }}
+
+{{- define "kora.spireSocketMount" -}}
+- name: workload-socket
+  mountPath: /run/secrets/workload-spiffe-uds
+  readOnly: true
+{{- end }}
+
 {{/*
 Env entries for a workload: a secretKeyRef for each platform Secret key it reads,
 then its extraEnv. A key the extraEnv sets replaces the platform entry.

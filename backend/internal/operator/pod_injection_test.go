@@ -6,14 +6,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/workloadassignment"
 )
 
 func TestWorkloadAdmission(t *testing.T) {
@@ -239,5 +242,44 @@ func TestWorkloadTenantMeshConflict(t *testing.T) {
 	}
 	if err := c.Get(t.Context(), client.ObjectKeyFromObject(ns), ns); err != nil || ns.Labels["istio-injection"] != "enabled" {
 		t.Fatalf("mesh owner changed: %v, %v", ns.Labels, err)
+	}
+}
+
+func TestSPIREAdmissionRequiresLiveSandboxParent(t *testing.T) {
+	tenant := marketTenant("example", true)
+	tenant.UID = "tenant"
+	pod := sandboxLikePod()
+	pod.Labels["runkora.io/agent-slug"] = "example"
+	pod.Labels["runkora.io/run-id"] = "1"
+	pod.Spec.AutomountServiceAccountToken = new(false)
+	pod.Spec.ServiceAccountName = "sandbox"
+	pod.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: "session", UID: "parent"}}
+	parent := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: pod.Namespace, Name: "session", UID: "parent",
+			Labels: map[string]string{"app": "example", "spiffe.io/agent": "example"},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "runkora.io/v1alpha1", Kind: "KoraTenant",
+				Name: tenant.Name, UID: tenant.UID, Controller: new(true),
+			}},
+		},
+		Spec: corev1.PodSpec{ServiceAccountName: "session-manager-pool"},
+	}
+	c := warmerTestClient(t, &tenant, parent)
+	m := testMutator()
+	if err := m.mutate(pod, tenant.Name, ""); err != nil {
+		t.Fatal(err)
+	}
+	v := PodValidator{
+		Config: m.Config, Client: c, Decoder: admission.NewDecoder(NewScheme()),
+		Assignments: &workloadassignment.Resolver{Reader: c, Domain: spiffeid.RequireTrustDomainFromString("example.test")},
+	}
+	const scheduler = "system:serviceaccount:kora-system:kora-agents"
+	if resp := v.Handle(t.Context(), podCreateRequest(t, pod, scheduler)); !resp.Allowed {
+		t.Fatalf("valid sandbox denied: %v", resp.Result)
+	}
+	pod.OwnerReferences[0].UID = "replaced"
+	if resp := v.Handle(t.Context(), podCreateRequest(t, pod, scheduler)); resp.Allowed || resp.Result.Code != 403 {
+		t.Fatalf("expected stale parent denial: %+v", resp.Result)
 	}
 }

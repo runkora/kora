@@ -20,6 +20,9 @@ spec:
   securityContext:
     {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 4 }}
   volumes:
+    {{- if eq .Values.workloadIdentity.provider "spire" }}
+    {{- include "kora.spireSocket" . | nindent 4 }}
+    {{- end }}
     {{- include "kora.configVolume" (dict "root" $ "name" "operator" "configMap" "kora-operator-config" "modules" (include "kora.operator.configModules" . | fromYaml)) | nindent 4 }}
   containers:
     - name: preflight
@@ -30,4 +33,7 @@ spec:
       securityContext:
         {{- include "kora.containerSecurityContext" (dict) | nindent 8 }}
       volumeMounts:
+        {{- if eq .Values.workloadIdentity.provider "spire" }}
+        {{- include "kora.spireSocketMount" . | nindent 8 }}
+        {{- end }}
         {{- include "kora.configVolumeMount" . | nindent 8 }}

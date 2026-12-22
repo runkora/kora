@@ -600,5 +600,6 @@ Kubernetes: `>=1.34.0-0`
 | workloadIdentity.kora.resources.requests.memory | string | `"64Mi"` |  |
 | workloadIdentity.kora.tolerations | list | `[]` |  |
 | workloadIdentity.kora.topologySpreadConstraints | list | `[]` |  |
-| workloadIdentity.provider | string | `"kora"` | Workload certificate issuer. |
+| workloadIdentity.provider | string | `"kora"` | Workload certificate issuer. Use `kora` or `spire`. |
+| workloadIdentity.spire.className | string | `"spire-system-spire"` | Registration class served by the SPIRE controller manager. |
 

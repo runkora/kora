@@ -1,4 +1,7 @@
 {{- define "kora.workloadIdentity.volumes" -}}
+{{- if eq .Values.workloadIdentity.provider "spire" }}
+{{ include "kora.spireSocket" . }}
+{{- else -}}
 - name: kora-proof
   projected:
     sources:
@@ -9,6 +12,7 @@
 - name: kora-bundle
   configMap:
     name: kora-workload-bundle
+{{- end }}
 - name: kora-sds
   emptyDir:
     medium: Memory
@@ -26,8 +30,23 @@
   command: ["/app/kora", "helper"]
   restartPolicy: Always
   env:
+    {{- if eq .Values.workloadIdentity.provider "spire" }}
+    - name: SPIFFE_ENDPOINT_SOCKET
+      value: unix:///run/secrets/workload-spiffe-uds/socket
+    {{- $fields := dict "NAMESPACE" "metadata.namespace" "NAME" "metadata.name"
+          "COMPONENT" "metadata.labels['spiffe.io/component']" "SERVICE" "metadata.labels['spiffe.io/service']"
+          "AGENT" "metadata.labels['spiffe.io/agent']" "POOL" "metadata.labels['runkora.io/pool']"
+          "SLUG" "metadata.labels['runkora.io/agent-slug']" "RUN" "metadata.labels['runkora.io/run-id']" }}
+    {{- range $name, $path := $fields }}
+    - name: POD_{{ $name }}
+      valueFrom:
+        fieldRef:
+          fieldPath: {{ $path | quote }}
+    {{- end }}
+    {{- else }}
     - name: ISSUER_ADDR
       value: "kora-workload-identity.{{ include "kora.systemNamespace" . }}.svc:8443"
+    {{- end }}
     - name: TRUST_DOMAIN
       value: {{ include "kora.trustDomain" . | quote }}
   securityContext:
@@ -56,12 +75,16 @@
     periodSeconds: 10
     failureThreshold: 1
   volumeMounts:
+    {{- if eq .Values.workloadIdentity.provider "spire" }}
+    {{- include "kora.spireSocketMount" . | nindent 4 }}
+    {{- else }}
     - name: kora-proof
       mountPath: /var/run/kora/proof
       readOnly: true
     - name: kora-bundle
       mountPath: /var/run/kora/bundle
       readOnly: true
+    {{- end }}
     - name: kora-sds
       mountPath: /var/run/kora/sds
     - name: kora-svid

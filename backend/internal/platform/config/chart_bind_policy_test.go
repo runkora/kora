@@ -1,11 +1,15 @@
 package config_test
 
 import (
+	"context"
 	"maps"
 	"reflect"
 	"testing"
 
 	"github.com/google/cel-go/cel"
+	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/apiserver/pkg/authorization/authorizer"
+	"k8s.io/apiserver/pkg/cel/library"
 )
 
 // admission is one pod admission request for a rendered policy.
@@ -47,6 +51,8 @@ func admissionPolicyFrom(t *testing.T, docs []map[string]any, name string) func(
 		t.Fatalf("no ValidatingAdmissionPolicy %s", name)
 	}
 	env, err := cel.NewEnv(
+		library.Authz(),
+		cel.Variable("authorizer", library.AuthorizerType),
 		cel.Variable("object", cel.DynType),
 		cel.Variable("oldObject", cel.DynType),
 		cel.Variable("request", cel.DynType),
@@ -103,6 +109,14 @@ func admissionPolicyFrom(t *testing.T, docs []map[string]any, name string) func(
 		}
 		return out.Value() == true
 	}
+	// Model the installer permission used by the Helm preflight.
+	authz := authorizer.AuthorizerFunc(func(_ context.Context, a authorizer.Attributes) (authorizer.Decision, string, error) {
+		if a.GetUser().GetName() == "installer" && a.GetVerb() == "update" && a.GetAPIGroup() == "apps" &&
+			a.GetResource() == "deployments" && a.GetName() == "kora-operator" && a.GetNamespace() == "kora-system" {
+			return authorizer.DecisionAllow, "", nil
+		}
+		return authorizer.DecisionDeny, "", nil
+	})
 	return func(a admission) bool {
 		kind := a.kind
 		if kind == "" {
@@ -111,7 +125,8 @@ func admissionPolicyFrom(t *testing.T, docs []map[string]any, name string) func(
 		in := map[string]any{
 			"object":          pod(a.new, a.newSpec, a.newNote, a.owner, a.notController),
 			"oldObject":       nil,
-			"request":         map[string]any{"operation": a.op, "kind": map[string]any{"kind": kind}, "userInfo": map[string]any{"username": a.user}},
+			"authorizer":      library.NewAuthorizerVal(&user.DefaultInfo{Name: a.user}, authz),
+			"request":         map[string]any{"namespace": "kora-system", "operation": a.op, "kind": map[string]any{"kind": kind}, "userInfo": map[string]any{"username": a.user}},
 			"namespaceObject": map[string]any{"metadata": map[string]any{"labels": map[string]any{"runkora.io/role": a.namespaceRole}}},
 			"variables":       map[string]any{},
 		}

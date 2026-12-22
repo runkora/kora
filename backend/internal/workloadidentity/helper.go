@@ -36,14 +36,19 @@ const (
 	readerMode = 0444
 	sdsDir     = "/var/run/kora/sds/"
 	publicLeaf = "/var/run/kora/svid/leaf.pem"
-	bundlePath = "/var/run/kora/bundle/bundle.pem"
+	bundleFile = "bundle.pem"
+	bundlePath = "/var/run/kora/bundle/" + bundleFile
 	tokenPath  = "/var/run/kora/proof/token"
 	secretType = "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret"
 )
 
 // Ready probes the helper's public certificate without opening a private key.
-func Ready(domain spiffeid.TrustDomain) (time.Time, error) {
-	return readyUntil(domain, publicLeaf, bundlePath)
+func Ready(domain spiffeid.TrustDomain, spire bool) (time.Time, error) {
+	roots := bundlePath
+	if spire {
+		roots = filepath.Join(sdsDir, bundleFile)
+	}
+	return readyUntil(domain, publicLeaf, roots)
 }
 
 func readyUntil(domain spiffeid.TrustDomain, leafPath, rootsPath string) (time.Time, error) {
@@ -144,10 +149,14 @@ func (h *helper) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return h.publish(svid, chain, key)
+}
+
+func (h *helper) publish(svid *x509svid.SVID, chain, key []byte) error {
 	if !validChange(h.previous, svid.ID) {
 		return errors.New("workload changed after bind")
 	}
-	if err = publishLeaf(h.sds, h.leaf, chain, key); err != nil {
+	if err := publishLeaf(h.sds, h.leaf, chain, key); err != nil {
 		return fmt.Errorf("publish leaf: %w", err)
 	}
 	h.previous = svid.ID
@@ -224,7 +233,7 @@ func verify(domain spiffeid.TrustDomain, roots, chain, key []byte) (*x509svid.SV
 func inline(data []byte) map[string]string { return map[string]string{"inline_string": string(data)} }
 
 func publishRoots(dir string, roots []byte) error {
-	if err := atomicfile.Replace(filepath.Join(dir, "bundle.pem"), roots, readerMode); err != nil {
+	if err := atomicfile.Replace(filepath.Join(dir, bundleFile), roots, readerMode); err != nil {
 		return err
 	}
 	return secret(filepath.Join(dir, "validation.json"), "roots", "validation_context", map[string]any{"trusted_ca": inline(roots)})

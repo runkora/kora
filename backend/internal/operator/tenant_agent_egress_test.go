@@ -90,3 +90,17 @@ func TestAgentEgressPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestSPIRENeedsNoIssuerEgress(t *testing.T) {
+	prev := spireIdentity
+	spireIdentity = true
+	t.Cleanup(func() { spireIdentity = prev })
+	for _, p := range []*networkingv1.NetworkPolicy{
+		agentEgressPolicy("kora-tenant-a", "a", AgentCollector{}),
+		sandboxEgressPolicy("kora-tenant-a", "a"),
+	} {
+		if slices.Contains(allowedPorts(p), systemNamespace+"/app.kubernetes.io/name=kora-workload-identity:8443/TCP") {
+			t.Errorf("%s permits issuer egress with SPIRE", p.Name)
+		}
+	}
+}
