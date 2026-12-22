@@ -167,9 +167,11 @@ func TestSPIRESystemComponentAdmission(t *testing.T) {
 	docs := renderDocsWithValues(t, "workloadIdentity: {provider: spire}\n", "templates/workload-identity/admission.yaml")
 	admit := admissionPolicyFrom(t, docs, "kora-system-component")
 	component := map[string]any{"spiffe.io/component": "operator"}
-	preflight := map[string]any{
-		"metadata": map[string]any{"name": "kora-preflight-test", "labels": component},
-		"spec":     map[string]any{"serviceAccountName": "kora-operator"},
+	preflight := func(name string) map[string]any {
+		return map[string]any{
+			"metadata": map[string]any{"name": "kora-preflight-test", "labels": map[string]any{"spiffe.io/component": name}},
+			"spec":     map[string]any{"serviceAccountName": "kora-" + name},
+		}
 	}
 	for _, tc := range []struct {
 		name    string
@@ -180,8 +182,9 @@ func TestSPIRESystemComponentAdmission(t *testing.T) {
 		{"controller", admission{op: "CREATE", user: rsCtrl, new: component, newSpec: "kora-operator"}, true},
 		{"wrong account", admission{op: "CREATE", user: rsCtrl, new: component, newSpec: "default"}, false},
 		{"direct pod", admission{op: "CREATE", user: "installer", new: component, newSpec: "kora-operator"}, false},
-		{"installer", admission{op: "CREATE", user: "installer", obj: preflight}, true},
-		{"unauthorised preflight", admission{op: "CREATE", obj: preflight}, false},
+		{"installer", admission{op: "CREATE", user: "installer", obj: preflight("operator")}, true},
+		{"installer claiming identity", admission{op: "CREATE", user: "installer", obj: preflight("identity")}, false},
+		{"unauthorised preflight", admission{op: "CREATE", obj: preflight("operator")}, false},
 		{"relabel", admission{op: "UPDATE", old: component, new: map[string]any{"spiffe.io/component": "identity"}, newSpec: "kora-identity"}, false},
 		{"remove", admission{op: "UPDATE", old: component}, false},
 	} {
