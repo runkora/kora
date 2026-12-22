@@ -636,7 +636,8 @@ BAKE_PLATFORM_IMAGES := \
 	kora-identity kora-identity-proxy kora-inference-gateway \
 	kora-policy-service kora-egress-gateway \
 	kora-agents kora-frontend kora-mcp kora-slack-mcp kora-tool-gateway kora-triggers kora-events kora-migrate \
-	kora-operator kora-session-manager kora-sandbox-mount kora-sandbox-base
+	kora-operator kora-session-manager kora-sandbox-mount kora-sandbox-base \
+	kora-workload-identity kora-envoy-config kora-cni
 
 .PHONY: redeploy-platform-bake
 redeploy-platform-bake: ## Build + push every platform service in one parallel docker buildx bake graph (the KORA_PARALLEL_BUILDS=1 path)

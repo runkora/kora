@@ -52,6 +52,8 @@ target "backend-images" {
     item = [
       { service = "identity" },
       { service = "identity-proxy" },
+      { service = "workload-identity" },
+      { service = "envoy-config" },
       { service = "inference-gateway" },
       { service = "policy-service" },
       { service = "egress-gateway" },
@@ -215,6 +217,20 @@ target "kora-session-manager" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/kora-session-manager:${IMAGE_TAG}"]
 }
 
+target "kora-cni" {
+  context    = "."
+  dockerfile = "Dockerfile.cni"
+  pull       = true
+  labels = {
+    "org.opencontainers.image.title" = "kora-cni"
+    "org.opencontainers.image.description" = "Chained CNI plugin and installer for workload traffic capture"
+    "org.opencontainers.image.source" = REPOSITORY_URL
+    "org.opencontainers.image.url" = REPOSITORY_URL
+    "org.opencontainers.image.licenses" = "Apache-2.0"
+  }
+  tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/kora-cni:${IMAGE_TAG}"]
+}
+
 target "kora-sandbox-mount" {
   context    = "./backend"
   dockerfile = "Dockerfile.sandbox-mount"
@@ -369,6 +385,7 @@ group "default" {
     "kora-runtime-mcp",
     "kora-session-manager",
     "kora-sandbox-mount",
+    "kora-cni",
     "kora-sandbox-base",
     "kora-sandbox-go",
     "kora-sandbox-python",

@@ -26,6 +26,24 @@ target "kora-identity" {
     "localhost:5001/kora-identity:${GIT_SHA}",
   ]
 }
+target "kora-workload-identity" {
+  tags = [
+    "localhost:5001/kora-workload-identity:latest",
+    "localhost:5001/kora-workload-identity:${GIT_SHA}",
+  ]
+}
+target "kora-envoy-config" {
+  tags = [
+    "localhost:5001/kora-envoy-config:latest",
+    "localhost:5001/kora-envoy-config:${GIT_SHA}",
+  ]
+}
+target "kora-cni" {
+  tags = [
+    "localhost:5001/kora-cni:latest",
+    "localhost:5001/kora-cni:${GIT_SHA}",
+  ]
+}
 target "kora-identity-proxy" {
   tags = [
     "localhost:5001/kora-identity-proxy:latest",
@@ -181,6 +199,9 @@ target "kora-operator" {
 group "local-platform" {
   targets = [
     "kora-identity",
+    "kora-workload-identity",
+    "kora-envoy-config",
+    "kora-cni",
     "kora-identity-proxy",
     "kora-inference-gateway",
     "kora-policy-service",

@@ -28,6 +28,9 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `session-manager` | Per-tenant pool of pods, each bound to one agent, that runs each run's agent harness (Claude Code, Codex or OpenCode) over ACP; workspace + idle lifecycle | `8090`; metrics `9464` (Go-side only, no chart wiring: there is no `charts/kora/templates/session-manager/`, so no Service port, scrape annotation, or NetworkPolicy allowance) | none |
 | `operator` | Kubernetes operator: reconciles Tenant/Platform CRDs, renders Helm/Istio, mutating pod webhook (injects the identity-proxy sidecar), projects declared resources into their owning services, projects each `Integration` into its trigger source, connection and MCP server | health `8081`, webhook `9443` | none |
 | `identity-proxy` | Envoy `ext_proc` gRPC sidecar: injects platform Bearer tokens into agent outbound calls (SPIFFE→JWT exchange) | unix socket; health `9090` | none |
+| `workload-identity` | Workload issuer and pod helper for SPIFFE certificate enrollment and rotation | issuer `8443`, helper readiness `15022` | none |
+| `envoy-config` | Renders the standalone proxy bootstrap before Envoy starts | none | none |
+| `kora-cni` | Installs the chained plugin and verifies pod network capture | Unix socket, installer readiness `15022` | none |
 | `sandbox-exec` | gRPC exec server inside a sandbox pod: streams stdout/stderr/exit for commands | gRPC `50051` | none |
 | `kora-runtime-mcp` | MCP server (stdio) spawned by the agent CLI: exposes the `list_environments`, `provision_sandbox` and `replace_environment` tools | stdio | none |
 | `kora-shell` | `$SHELL` shim in the agent container: streams `-c` commands to the sandbox pod and refuses them when the run has no sandbox | none | none |

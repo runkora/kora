@@ -86,13 +86,14 @@ func ExpandRequires(scopes []string, vocab []*vocabulary.ScopeEntry) []string {
 	return requiresFromVocab(vocab).Expand(scopes)
 }
 
-// Config holds cluster-specific values that are compiled into every bundle's
-// data/config/data.json document so that authz.rego can read them without
-// being cluster-specific itself.
+// Config holds settings for compiling and serving policy bundles.
 type Config struct {
-	JWKSURL  string
-	Issuer   string
-	Audience string
+	// Standalone and TrustDomain restrict cross-tenant downloads at the server.
+	Standalone  bool
+	TrustDomain string
+	JWKSURL     string
+	Issuer      string
+	Audience    string
 	// FrontendHost is the hostname (without port) of the frontend service as
 	// seen by the Istio IngressGateway `:authority` header. Used only by the
 	// gateway bundle to bypass OPA enforcement for browser UI traffic.

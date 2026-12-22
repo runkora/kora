@@ -11,6 +11,8 @@
 //	KORA_IDENTITY_SERVICE_URL  Full base URL of the identity service
 //	                            e.g. http://kora-identity.kora-system.svc.cluster.local
 //	                            Plain HTTP — Istio handles mTLS transparently.
+//	KORA_SVID_FILE             Public certificate path from the standalone helper.
+//	                           When set it takes precedence over the SPIRE socket.
 //	SPIFFE_ENDPOINT_SOCKET      Path to SPIRE Agent workload API socket (optional;
 //	                            defaults to the value in config/base.yaml)
 //
@@ -104,9 +106,14 @@ func run(ctx context.Context, cfg *identityProxyConfig.Config, logger logging.Lo
 		spiffeSocket = cfg.Proxy.SpiffeSocketDefault
 	}
 
-	logger.Info(ctx, "connecting to SPIRE workload API",
-		logging.Field{Key: "socket", Value: spiffeSocket},
-	)
+	publicLeaf := os.Getenv("KORA_SVID_FILE")
+	if publicLeaf == "" {
+		logger.Info(ctx, "connecting to SPIRE workload API",
+			logging.Field{Key: "socket", Value: spiffeSocket},
+		)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	// Translate YAML config into the identityproxy package's Config type.
 	proxyCfg := identityproxy.Config{
@@ -147,6 +154,14 @@ func run(ctx context.Context, cfg *identityProxyConfig.Config, logger logging.Lo
 			refresher.OnSVIDRotation(ctx),
 			delegations.SVIDWatcher(ctx),
 		)
+		if publicLeaf != "" {
+			if err := identityproxy.WatchCertificate(ctx, publicLeaf, watcher); err != nil {
+				cache.Revoke()
+				logger.Error(ctx, "workload certificate unavailable", logging.Field{Key: "error", Value: err.Error()})
+				cancel()
+			}
+			return
+		}
 		if err := workloadapi.WatchX509Context(ctx, watcher,
 			workloadapi.WithAddr(spiffeSocket),
 		); err != nil && ctx.Err() == nil {
