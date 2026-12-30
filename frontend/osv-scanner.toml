@@ -17,3 +17,35 @@ reason = "deepmerge has no fixed release. It is reached only through Storybook's
 [[IgnoredVulns]]
 id = "GHSA-c6wh-w8c3-cv3g"
 reason = "glob 7.2.3 has no fixed release in the 7.x line. It is reached only through Storybook and rimraf, devDependencies that are not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-64vc-xmc6-68xc"
+reason = "html-minifier-terser has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-8hjf-fpv2-qp3w"
+reason = "html-minifier-terser has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-8qm5-hj8f-2jcg"
+reason = "html-minifier-terser has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-fqqw-8w82-9whr"
+reason = "html-minifier-terser has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-rhj3-8v7v-9x9v"
+reason = "html-minifier-terser has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-w94h-pxwq-2r67"
+reason = "html-minifier-terser has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-xj2w-hgmw-33h3"
+reason = "html-minifier-terser has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-xwg2-h89f-j6f4"
+reason = "html-minifier-terser has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
