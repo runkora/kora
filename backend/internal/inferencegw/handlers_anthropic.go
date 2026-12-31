@@ -51,9 +51,20 @@ func (e *messagesEnvelope) UnmarshalJSON(b []byte) error {
 	if bytes.Contains(b, []byte(`"tool_use"`)) {
 		restoreToolInputs(b, e.Params.Messages)
 	}
+	fixSchemaOrder(e.Params.Tools)
 	e.Params.Messages = dropUnsignedThinking(e.Params.Messages)
 	e.Stream = raw.Stream
 	return nil
+}
+
+// fixSchemaOrder gives every custom tool a schema that always encodes to the
+// same bytes, so that providers can cache the prompt.
+func fixSchemaOrder(tools []anthropic.ToolUnionParam) {
+	for _, t := range tools {
+		if t.OfTool != nil {
+			t.OfTool.InputSchema = FixedOrderSchema(t.OfTool.InputSchema)
+		}
+	}
 }
 
 // dropUnsignedThinking removes thinking blocks with an empty signature. Only a

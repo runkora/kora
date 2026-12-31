@@ -3,7 +3,6 @@ package bridge
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"strings"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
@@ -12,6 +11,7 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
 
+	"github.com/runkora/kora/backend/internal/inferencegw"
 	"github.com/runkora/kora/backend/internal/inferencegw/providers/convert"
 )
 
@@ -49,15 +49,7 @@ func imageURL(img *anthropic.ImageBlockParam) (string, error) {
 }
 
 func function(t *anthropic.ToolParam) shared.FunctionDefinitionParam {
-	schema := object{"type": "object"}
-	maps.Copy(schema, t.InputSchema.ExtraFields)
-	if t.InputSchema.Properties != nil {
-		schema["properties"] = t.InputSchema.Properties
-	}
-	if t.InputSchema.Required != nil {
-		schema["required"] = t.InputSchema.Required
-	}
-	f := shared.FunctionDefinitionParam{Name: t.Name, Parameters: schema}
+	f := shared.FunctionDefinitionParam{Name: t.Name, Parameters: inferencegw.SchemaFields(t.InputSchema)}
 	if t.Description.Valid() {
 		f.Description = openai.String(t.Description.Value)
 	}

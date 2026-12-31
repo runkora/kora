@@ -298,7 +298,7 @@ func openAISchemaToAnthropic(params map[string]any) anthropic.ToolInputSchemaPar
 		schema.ExtraFields[k] = v
 	}
 
-	return schema
+	return inferencegw.FixedOrderSchema(schema)
 }
 
 // convertToolChoice translates an OpenAI tool_choice to Anthropic ToolChoiceUnionParam.
