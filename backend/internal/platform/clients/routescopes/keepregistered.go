@@ -17,7 +17,16 @@ const (
 	// startupBackoffCap bounds the doubling, so retry latency stays bounded
 	// while the policy service comes up.
 	startupBackoffCap = 30 * time.Second
+	// registerTimeout bounds one registration. A register that reads or writes Postgres could otherwise block on
+	// a connection whose server is gone, and the registration would expire.
+	registerTimeout = time.Minute
 )
+
+func registerOnce(ctx context.Context, register func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, registerTimeout)
+	defer cancel()
+	return register(ctx)
+}
 
 // RenewalInterval is the steady-state cadence, the same for every binary.
 // It renews the registration well inside the policy service's registration expiry.
@@ -41,7 +50,7 @@ func KeepRegistered(ctx context.Context, logger logging.Logger, service string, 
 	// never better than trying again.
 	backoff := startupBackoffBase
 	for {
-		if err := register(ctx); err == nil {
+		if err := registerOnce(ctx, register); err == nil {
 			logger.Info(ctx, "route scope vocabulary registered with policy service",
 				logging.Field{Key: "service", Value: service})
 			break
@@ -72,7 +81,7 @@ func KeepRegistered(ctx context.Context, logger logging.Logger, service string, 
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := register(ctx); err != nil {
+			if err := registerOnce(ctx, register); err != nil {
 				logger.Warn(ctx, "periodic route scope re-registration failed",
 					logging.Field{Key: "service", Value: service},
 					logging.Field{Key: "error", Value: err.Error()})
@@ -111,7 +120,7 @@ func RepublishOnEvent(logger logging.Logger, service string, register func(conte
 	return func() {
 		go func() {
 			ctx := context.Background()
-			if err := register(ctx); err != nil {
+			if err := registerOnce(ctx, register); err != nil {
 				logger.Error(ctx, "route scope republish after change failed",
 					logging.Field{Key: "service", Value: service},
 					logging.Field{Key: "error", Value: err.Error()},

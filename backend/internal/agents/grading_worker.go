@@ -12,6 +12,7 @@ import (
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	inference "github.com/runkora/kora/backend/internal/platform/clients/inference"
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // The grading worker (docs/adr/2026-11-19-graders.md, Decisions 3 to 6 and 9).
@@ -128,7 +129,9 @@ func (w *GradeWorker) Start(ctx context.Context) {
 			continue
 		}
 		// A claim that commits must be read, or its jobs wait out the lease.
-		jobs, err := w.store.claimGradeJobs(context.WithoutCancel(ctx), free, w.now(), gradeLease)
+		claimCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storage.QueryTimeout)
+		jobs, err := w.store.claimGradeJobs(claimCtx, free, w.now(), gradeLease)
+		cancel()
 		if err != nil {
 			w.logger.Error(ctx, "claim grade jobs failed", logging.Field{Key: "error", Value: err.Error()})
 			continue
@@ -137,7 +140,10 @@ func (w *GradeWorker) Start(ctx context.Context) {
 			slots <- struct{}{}
 			inFlight.Go(func() {
 				defer func() { <-slots }()
-				w.process(context.WithoutCancel(ctx), job)
+				// Past the lease another worker takes the job.
+				jobCtx, done := context.WithTimeout(context.WithoutCancel(ctx), gradeLease)
+				defer done()
+				w.process(jobCtx, job)
 			})
 		}
 	}

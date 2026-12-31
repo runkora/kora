@@ -23,6 +23,9 @@ const (
 	sourceTokenTTL = 2 * time.Minute
 	// dispatchTimeout bounds the detached background dispatch of a delivery.
 	dispatchTimeout = 60 * time.Second
+	// dispatchWriteTimeout bounds the writes that record a dispatch. With the 600 s cap on timeout_seconds a
+	// dispatch still ends inside StaleClaimWindow.
+	dispatchWriteTimeout = 30 * time.Second
 	// payloadExcerptBytes caps the stored payload excerpt for debugging.
 	payloadExcerptBytes = 512
 )

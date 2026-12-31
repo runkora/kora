@@ -137,6 +137,9 @@ func (s *Service) isDeclaredRole(ctx context.Context, tenantID, role string) (bo
 // budgetSyncInterval is how often the registry's tenant budgets are compared with the projected rows.
 const budgetSyncInterval = 30 * time.Second
 
+// tenantBudgetSyncTimeout bounds one sync of the declared tenant budgets.
+const tenantBudgetSyncTimeout = time.Minute
+
 // budgetRegistry is the part of the tenant registry budget projection reads.
 type budgetRegistry interface {
 	TenantIDs() []string
@@ -168,6 +171,8 @@ func (s *Service) syncTenantBudgets(ctx context.Context, registry budgetRegistry
 	if err := registry.Err(); err != nil {
 		return fmt.Errorf("read tenant registry: %w", err)
 	}
+	ctx, cancel := context.WithTimeout(ctx, tenantBudgetSyncTimeout)
+	defer cancel()
 	tenantIDs := registry.TenantIDs()
 	// An empty or missing registry is more likely a lost mount than every tenant gone.
 	if len(tenantIDs) == 0 {

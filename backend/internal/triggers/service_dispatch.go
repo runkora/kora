@@ -2,11 +2,13 @@ package triggers
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // ─── Admission-controlled dispatch ───────────────────────────────────────────
@@ -76,10 +78,21 @@ func admissionReason(r AdmissionResult) string {
 // stale configuration is exactly what an admin turning something off is trying
 // to prevent.
 //
-// held reports a fire put back in the queue to wait for a starting run; the
-// worker leaves it claimable rather than releasing it.
+// held reports a fire that stays in the queue: it waits for a starting run, or
+// its trigger could not be read. The worker does not release it.
 func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held bool) {
-	t, err := s.repo.GetTrigger(ctx, p.TenantID, p.TriggerID)
+	readCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer cancel()
+	t, err := s.repo.GetTrigger(readCtx, p.TenantID, p.TriggerID)
+	if err != nil && !errors.Is(err, ErrTriggerNotFound) {
+		// The trigger may still exist. The row keeps its claim, and the worker reclaims it after StaleClaimWindow.
+		s.logger.Error(ctx, "pending dispatch: could not read the trigger, the fire will be retried",
+			logging.Field{Key: "trigger_id", Value: p.TriggerID},
+			logging.Field{Key: "delivery_id", Value: p.DeliveryID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return true
+	}
 	if err != nil {
 		s.logger.Error(ctx, "pending dispatch: trigger no longer readable",
 			logging.Field{Key: "trigger_id", Value: p.TriggerID},
@@ -93,6 +106,9 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 		})
 		return false
 	}
+	// The writes around the start request get their own time on top of the trigger's.
+	ctx, done := context.WithTimeout(ctx, t.dispatchTimeout()+dispatchWriteTimeout)
+	defer done()
 	// The worker's dispatch span only knows the id; the name comes with the read.
 	trace.SpanFromContext(ctx).SetAttributes(observability.TriggerNameKey.String(t.Name))
 	if !t.Enabled {
@@ -116,8 +132,8 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 
 	// The timeout bounds the start request, which returns once kora-agents has
 	// queued the run. A run that later fails to start does not reach this outcome.
-	dispatchCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
-	defer cancel()
+	dispatchCtx, dispatched := context.WithTimeout(ctx, t.dispatchTimeout())
+	defer dispatched()
 
 	if t.TargetKind == TargetKindRouted {
 		return s.dispatchRouted(ctx, dispatchCtx, *t, p)

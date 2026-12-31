@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // pricingSnapshot is the immutable in-memory projection of model_pricing.
@@ -102,6 +103,8 @@ func (c *DatabasePricingCache) warnFallbackPrice(provider ProviderName, modelID 
 // Refresh reloads the pricing catalog from the database and atomically replaces
 // the in-memory snapshot. If the load fails the previous snapshot is retained.
 func (c *DatabasePricingCache) Refresh(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer cancel()
 	catalog, err := c.catalog.LoadAll(ctx)
 	if err != nil {
 		return err

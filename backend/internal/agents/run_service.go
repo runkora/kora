@@ -1523,46 +1523,60 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			return
 		case <-ticker.C:
 			s.EndStatefulSetRuns(ctx)
-			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence)
-			if err != nil {
-				s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
-				continue
-			}
-			if len(reaped) == 0 {
-				continue
-			}
-			var failedIDs, completedIDs []string
-			for _, run := range reaped {
-				if run.State == RunStateFailed {
-					failedIDs = append(failedIDs, run.ID)
-				} else {
-					completedIDs = append(completedIDs, run.ID)
-				}
-			}
-			s.logger.Info(ctx, "reaped stale runs",
-				logging.Field{Key: "failed_count", Value: len(failedIDs)},
-				logging.Field{Key: "completed_count", Value: len(completedIDs)},
-				logging.Field{Key: "failed_ids", Value: failedIDs},
-				logging.Field{Key: "completed_ids", Value: completedIDs},
-			)
-			// Emit a run_state event for each terminal transition (failed for
-			// active/starting, completed for idle). The reaper bypasses Transition()
-			// because ReapStaleRuns already committed the DB state atomically, but it
-			// still persists+publishes the event so both live subscribers and SSE
-			// replay observe the terminal state. (A bespoke "run_failed" type was not
-			// handled by the frontend, leaving reaped runs stuck "busy".)
-			for _, run := range reaped {
-				if run.State == RunStateFailed {
-					s.publishReapedError(ctx, run.ID, min(silence, staleDuration))
-				}
-				s.publishReapedState(ctx, run.ID, run.State)
-				// Reaped runs reached a terminal state outside Transition —
-				// tombstone their delegation issuances here too.
-				s.revokeRunDelegation(ctx, &run)
-				s.deprovisionSandbox(ctx, &run)
-			}
+			s.reapStale(ctx, staleDuration, silence)
 		}
 	}
+}
+
+// reapStale ends the stale runs and cleans up after each.
+func (s *RunService) reapStale(ctx context.Context, staleDuration, silence time.Duration) {
+	reapCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancel()
+	reaped, err := s.repo.ReapStaleRuns(withFailureCode(reapCtx, events.RunErrorStalled), staleDuration, silence)
+	if err != nil {
+		s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	if len(reaped) == 0 {
+		return
+	}
+	var failedIDs, completedIDs []string
+	for _, run := range reaped {
+		if run.State == RunStateFailed {
+			failedIDs = append(failedIDs, run.ID)
+		} else {
+			completedIDs = append(completedIDs, run.ID)
+		}
+	}
+	s.logger.Info(ctx, "reaped stale runs",
+		logging.Field{Key: "failed_count", Value: len(failedIDs)},
+		logging.Field{Key: "completed_count", Value: len(completedIDs)},
+		logging.Field{Key: "failed_ids", Value: failedIDs},
+		logging.Field{Key: "completed_ids", Value: completedIDs},
+	)
+	// Emit a run_state event for each terminal transition (failed for
+	// active/starting, completed for idle). The reaper bypasses Transition()
+	// because ReapStaleRuns already committed the DB state atomically, but it
+	// still persists+publishes the event so both live subscribers and SSE
+	// replay observe the terminal state. (A bespoke "run_failed" type was not
+	// handled by the frontend, leaving reaped runs stuck "busy".)
+	for _, run := range reaped {
+		s.settleReaped(ctx, run, min(silence, staleDuration))
+	}
+}
+
+// settleReaped publishes a reaped run's end, revokes its delegation and deletes its sandbox.
+func (s *RunService) settleReaped(ctx context.Context, run Run, silence time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancel()
+	if run.State == RunStateFailed {
+		s.publishReapedError(ctx, run.ID, silence)
+	}
+	s.publishReapedState(ctx, run.ID, run.State)
+	// Reaped runs reached a terminal state outside Transition —
+	// tombstone their delegation issuances here too.
+	s.revokeRunDelegation(ctx, &run)
+	s.deprovisionSandbox(ctx, &run)
 }
 
 // publishReapedError records the run_error of a run the reaper failed. Every

@@ -10,6 +10,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 var triggersTracer = otel.Tracer("github.com/runkora/kora/backend/internal/triggers")
@@ -116,14 +117,18 @@ func (w *Worker) sweep(ctx context.Context) {
 // ever would: claiming requires an enabled trigger, and the stale-claim reaper
 // only touches rows a worker already holds, so such a fire waits forever.
 func (w *Worker) collectOrphaned(ctx context.Context) {
-	orphans, err := w.repo.DrainOrphanedPending(ctx, w.batch)
+	drainCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer cancel()
+	orphans, err := w.repo.DrainOrphanedPending(drainCtx, w.batch)
 	if err != nil {
 		w.logger.Error(ctx, "failed to collect orphaned pending deliveries",
 			logging.Field{Key: "error", Value: err.Error()})
 		return
 	}
 	for _, o := range orphans {
-		w.svc.RecordOrphanedPending(ctx, o)
+		recordCtx, recorded := context.WithTimeout(ctx, storage.QueryTimeout)
+		w.svc.RecordOrphanedPending(recordCtx, o)
+		recorded()
 	}
 	if len(orphans) > 0 {
 		w.logger.Info(ctx, "dropped fires whose trigger can no longer run them",
@@ -137,7 +142,9 @@ func (w *Worker) collectOrphaned(ctx context.Context) {
 // died holding acknowledged work, which is worth knowing about even though the
 // queue recovers by itself.
 func (w *Worker) reclaimStale(ctx context.Context) {
-	reclaimed, err := w.repo.ReclaimStalePending(ctx, StaleClaimWindow)
+	reclaimCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer cancel()
+	reclaimed, err := w.repo.ReclaimStalePending(reclaimCtx, StaleClaimWindow)
 	if err != nil {
 		w.logger.Error(ctx, "failed to reclaim stale pending deliveries",
 			logging.Field{Key: "error", Value: err.Error()})
@@ -165,7 +172,10 @@ func (w *Worker) drain(ctx context.Context) {
 		w.sweep(ctx)
 	}
 
-	claimed, err := w.repo.ClaimPending(ctx, w.batch)
+	// A claim that commits after the deadline leaves its rows claimed until StaleClaimWindow.
+	claimCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	claimed, err := w.repo.ClaimPending(claimCtx, w.batch)
+	cancel()
 	if err != nil {
 		w.logger.Error(ctx, "failed to claim pending deliveries",
 			logging.Field{Key: "error", Value: err.Error()})
@@ -184,8 +194,8 @@ func (w *Worker) drain(ctx context.Context) {
 		// from shutdown cancellation, the same way ingest detaches its fan-out.
 		// Cutting it after StartRun had landed would leave the outcome unwritten
 		// and the row still claimed, and a later reaper would start the same
-		// fire a second time. DispatchPending bounds its own StartRun, so this
-		// cannot hang indefinitely.
+		// fire a second time. DispatchPending bounds its own StartRun and
+		// writes, so this cannot hang indefinitely.
 		dctx := context.WithoutCancel(ctx)
 		// Re-stamp this row AND the rows still waiting behind it. The batch was
 		// claimed in one statement and dispatched serially, so a row waiting
@@ -214,23 +224,30 @@ func (w *Worker) dispatch(ctx context.Context, p PendingDelivery, remaining []st
 	defer span.End()
 	span.SetAttributes(sourceSpanAttributes(sourcesFromFields(p.Fields))...)
 
-	if err := w.repo.TouchPendingClaims(ctx, remaining); err != nil {
+	touchCtx, touched := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer touched()
+	if err := w.repo.TouchPendingClaims(touchCtx, remaining); err != nil {
 		observability.RecordFailure(span, err, errClaimMaintenance)
 		w.logger.Error(ctx, "failed to re-stamp claims before dispatch",
 			logging.Field{Key: "pending_id", Value: p.ID},
 			logging.Field{Key: "error", Value: err.Error()})
 	}
 	if held := w.svc.DispatchPending(ctx, p); held {
-		// Back in the queue to wait for a starting run; it is not released.
+		// Held for a starting run, or its trigger could not be read. It is not released.
 		return
 	}
-	if err := w.repo.ReleasePending(ctx, p.ID); err != nil {
+	releaseCtx, released := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer released()
+	if err := w.repo.ReleasePending(releaseCtx, p.ID); err != nil {
 		observability.RecordFailure(span, err, errClaimMaintenance)
 		w.logger.Error(ctx, "failed to release claimed delivery",
 			logging.Field{Key: "pending_id", Value: p.ID},
 			logging.Field{Key: "error", Value: err.Error()})
 	}
 }
+
+// purgeTimeout bounds one purge. It is long because the first purge after a shortened window may update many rows.
+const purgeTimeout = 30 * time.Minute
 
 // RetentionJob purges delivery payloads past each tenant's retention window.
 //
@@ -287,6 +304,8 @@ func (j *RetentionJob) purge(ctx context.Context) {
 	// job of its own: it is the same kind of promise (data the platform holds
 	// about inbound deliveries has a lifetime), on the same cadence, and a
 	// second timer for one DELETE would be ceremony.
+	ctx, cancel := context.WithTimeout(ctx, purgeTimeout)
+	defer cancel()
 	if _, err := j.repo.PruneReplayKeys(ctx, replayWindow); err != nil {
 		j.logger.Error(ctx, "replay-key prune failed",
 			logging.Field{Key: "error", Value: err.Error()})

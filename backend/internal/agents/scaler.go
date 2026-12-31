@@ -14,6 +14,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // scalerInterval is how often the scaler checks each agent, independent of the claim tick.
@@ -21,6 +22,9 @@ const scalerInterval = 5 * time.Second
 
 // scalerLockTimeout bounds the scaler's wait for the agent lock. An agent it times out on is skipped for the pass.
 const scalerLockTimeout = 2 * time.Second
+
+// scaleAgentTimeout bounds one agent's check, its Kubernetes calls included, so one agent cannot hold the pass.
+const scaleAgentTimeout = 2 * time.Minute
 
 // errScaleAgent is the span status of a scaler pass that failed for one agent.
 var errScaleAgent = errors.New("scale agent")
@@ -133,7 +137,9 @@ func (s *Scaler) Start(ctx context.Context) {
 // pass checks every active agent, up to cfg.Concurrency at once, and returns when all are checked.
 // Start runs one pass at a time.
 func (s *Scaler) pass(ctx context.Context) {
-	ats, err := s.store.ListActiveAgentTypes(ctx)
+	listCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	ats, err := s.store.ListActiveAgentTypes(listCtx)
+	cancel()
 	if err != nil {
 		s.logger.Error(ctx, "list agents to scale failed", logging.Field{Key: "error", Value: err.Error()})
 		return
@@ -195,7 +201,9 @@ func (s *Scaler) scaleAgent(ctx context.Context, at AgentType) {
 		trace.WithAttributes(observability.AgentIDKey.String(at.ID)))
 	defer span.End()
 
-	err := s.scale(ctx, at)
+	scaleCtx, cancel := context.WithTimeout(ctx, scaleAgentTimeout)
+	defer cancel()
+	err := s.scale(scaleCtx, at)
 	switch {
 	case err == nil:
 	case errors.Is(err, errNoPoolPod):

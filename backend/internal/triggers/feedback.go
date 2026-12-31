@@ -13,6 +13,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // Integration feedback: a delivery keeps its origin and a view of its runs from
@@ -233,7 +234,9 @@ func (f *Feedback) Sweep(ctx context.Context) {
 }
 
 func (f *Feedback) sweepOnce(ctx context.Context) {
-	due, err := f.repo.DueFeedback(ctx, feedbackBatch)
+	dueCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer cancel()
+	due, err := f.repo.DueFeedback(dueCtx, feedbackBatch)
 	if err != nil {
 		f.logFailure(ctx, "read due feedback", "", err)
 		return
@@ -243,7 +246,10 @@ func (f *Feedback) sweepOnce(ctx context.Context) {
 			return
 		}
 		// The record outlives a lost lock: the provider already holds what the render wrote.
-		f.logFailure(ctx, "record a feedback write", o.DeliveryID, f.repo.RecordFeedback(context.WithoutCancel(ctx), f.render(ctx, o)))
+		rec := f.render(ctx, o)
+		recordCtx, recorded := context.WithTimeout(context.WithoutCancel(ctx), storage.QueryTimeout)
+		f.logFailure(ctx, "record a feedback write", o.DeliveryID, f.repo.RecordFeedback(recordCtx, rec))
+		recorded()
 	}
 }
 

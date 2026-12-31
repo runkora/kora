@@ -14,6 +14,9 @@ var errPricingSync = errors.New("pricing sync failed")
 // DefaultSyncInterval is the default pricing sync frequency.
 const DefaultSyncInterval = 24 * time.Hour
 
+// pricingWriteTimeout bounds the write of one sync's prices.
+const pricingWriteTimeout = time.Minute
+
 // PricingSyncWorker fetches model pricing from a PricingSource on a fixed
 // schedule and writes the results to the PricingCatalogRepository. It never
 // modifies override columns.
@@ -67,7 +70,9 @@ func (w *PricingSyncWorker) sync(ctx context.Context) {
 		return
 	}
 
-	if err := w.catalog.UpsertSynced(ctx, entries); err != nil {
+	writeCtx, cancel := context.WithTimeout(ctx, pricingWriteTimeout)
+	defer cancel()
+	if err := w.catalog.UpsertSynced(writeCtx, entries); err != nil {
 		observability.RecordFailure(span, err, errPricingSync)
 		w.logger.Error(ctx, "pricing.sync.failed",
 			logging.Field{Key: "error", Value: err.Error()},
