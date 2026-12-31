@@ -38,7 +38,11 @@ func WithTransaction(ctx context.Context, db Beginner, fn TxFunc) error {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	// Rollback after a commit is a no-op, so it also covers a panic in fn.
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancel()
+		_ = tx.Rollback(rollbackCtx)
+	}()
 
 	if err := fn(context.WithValue(ctx, txContextKey{}, tx), tx); err != nil {
 		return err

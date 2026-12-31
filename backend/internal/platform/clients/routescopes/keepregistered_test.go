@@ -247,3 +247,24 @@ func TestRepublishOnEventFailureIsContained(t *testing.T) {
 	// Give the goroutine a moment to finish handling the error.
 	time.Sleep(50 * time.Millisecond)
 }
+
+// A registration that blocks, as an in-process one on a dead Postgres connection does, is cut off and retried.
+func TestKeepRegistered_RetriesAfterBlockedRegister(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		calls := 0
+		go KeepRegistered(ctx, logging.NewLogger(), "test-service", func(ctx context.Context) error {
+			calls++
+			if calls == 1 {
+				<-ctx.Done()
+			}
+			return ctx.Err()
+		})
+		time.Sleep(2 * registerTimeout)
+		cancel()
+		synctest.Wait()
+		if calls < 2 {
+			t.Errorf("calls = %d, want a retry", calls)
+		}
+	})
+}

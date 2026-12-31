@@ -20,6 +20,9 @@ type retentionSource interface {
 	Err() error
 }
 
+// sweepBatchTimeout bounds one batch. Finding a batch may scan a large event log.
+const sweepBatchTimeout = 10 * time.Minute
+
 // Retention deletes events older than their tenant's retention.
 type Retention struct {
 	store       sweepStore
@@ -74,7 +77,9 @@ func (r *Retention) Sweep(ctx context.Context) error {
 func (r *Retention) sweep(ctx context.Context, scope SweepScope, days int) (bool, error) {
 	cutoff := r.now().Add(-time.Duration(days) * 24 * time.Hour)
 	for {
-		deleted, locked, err := r.store.SweepBatch(ctx, scope, cutoff)
+		batchCtx, cancel := context.WithTimeout(ctx, sweepBatchTimeout)
+		deleted, locked, err := r.store.SweepBatch(batchCtx, scope, cutoff)
+		cancel()
 		if err != nil || !locked {
 			return false, err
 		}

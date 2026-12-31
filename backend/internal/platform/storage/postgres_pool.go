@@ -29,6 +29,7 @@ func (c *PostgresConfig) BuildPoolConfig() (*pgxpool.Config, error) {
 	poolConfig.MaxConnLifetime = time.Duration(c.MaxConnLifetimeMinutes) * time.Minute
 	poolConfig.MaxConnIdleTime = time.Duration(c.MaxConnIdleTimeMinutes) * time.Minute
 	poolConfig.HealthCheckPeriod = time.Duration(c.HealthCheckPeriodSeconds) * time.Second
+	poolConfig.PingTimeout = poolPingTimeout
 
 	if c.ConnectTimeoutSeconds > 0 {
 		poolConfig.ConnConfig.ConnectTimeout = time.Duration(c.ConnectTimeoutSeconds) * time.Second

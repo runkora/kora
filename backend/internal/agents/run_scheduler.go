@@ -16,6 +16,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 const (
@@ -30,7 +31,9 @@ const (
 	// initialMessageWindow bounds the delivery of a run's first message once its session exists. It runs past
 	// startAttemptTimeout, so a session that took long to create does not use up the time to deliver the task.
 	initialMessageWindow = 60 * time.Second
-	// staleRunClaimWindow outlasts an attempt, so only a dead worker's claim goes stale.
+	// cleanupTimeout bounds one reaper pass, and the writes and cleanup that end one run.
+	cleanupTimeout = time.Minute
+	// staleRunClaimWindow outlasts a claim (storage.QueryTimeout) and the attempt after it, so only a dead worker's claim goes stale.
 	staleRunClaimWindow = 2 * startAttemptTimeout
 	// reclaimEvery is how many polls pass between stale-claim sweeps.
 	reclaimEvery = 10
@@ -97,8 +100,10 @@ func (s *RunService) pollQueue(ctx context.Context, slots chan struct{}) {
 		return
 	}
 	now := time.Now()
-	// A claim that commits must be read, or its runs wait out the stale window.
-	runs, err := s.queue.ClaimPendingRuns(context.WithoutCancel(ctx), free, now)
+	// A claim that commits must be read, or its runs wait out the stale window. Shutdown does not cut it short.
+	claimCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storage.QueryTimeout)
+	defer cancel()
+	runs, err := s.queue.ClaimPendingRuns(claimCtx, free, now)
 	if err != nil {
 		s.logger.Error(ctx, "claim pending runs failed", logging.Field{Key: "error", Value: err.Error()})
 		return
@@ -117,7 +122,9 @@ func (s *RunService) pollQueue(ctx context.Context, slots chan struct{}) {
 
 // reclaimStale releases claims that a dead worker left on pending runs.
 func (s *RunService) reclaimStale(ctx context.Context) {
-	ids, err := s.queue.ReclaimStaleRunClaims(ctx, time.Now().Add(-staleRunClaimWindow))
+	reclaimCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer cancel()
+	ids, err := s.queue.ReclaimStaleRunClaims(reclaimCtx, time.Now().Add(-staleRunClaimWindow))
 	if err != nil {
 		s.logger.Error(ctx, "reclaim stale run claims failed", logging.Field{Key: "error", Value: err.Error()})
 		return
@@ -196,7 +203,9 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		return
 	}
 	// The session exists now, so the attempt timeout must not strand the run in starting.
-	if err = s.Transition(context.WithoutCancel(ctx), run.ID, RunStateStarting, RunStateActive); err != nil && !s.runIsActive(ctx, run.ID) {
+	activeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storage.QueryTimeout)
+	defer cancel()
+	if err = s.Transition(activeCtx, run.ID, RunStateStarting, RunStateActive); err != nil && !s.runIsActive(ctx, run.ID) {
 		closed := s.closeSession(ctx, target, run.ID)
 		switch {
 		case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
@@ -517,6 +526,8 @@ const statefulSetRunReason = "The agent moved to pool pods."
 // drain. kora-agents runs it at startup and on each reaper tick, which ends the runs an earlier replica
 // places during the rolling update.
 func (s *RunService) EndStatefulSetRuns(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancel()
 	runs, err := s.repo.ListStatefulSetRuns(ctx)
 	if err != nil {
 		s.logger.Error(ctx, "list runs on agent StatefulSet pods failed", logging.Field{Key: "error", Value: err.Error()})
@@ -765,7 +776,8 @@ func hasRoom(m sessionmanager.Memory, starting int, allowance int64, watermark f
 // releaseStart returns a claimed run to the queue after a transient failure.
 func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
 	observability.RecordFailure(span, cause, errStartReleased)
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storage.QueryTimeout)
+	defer cancel()
 	if err := s.queue.ReleaseRunClaim(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
 		s.logger.Warn(ctx, "release run claim failed",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
@@ -778,7 +790,8 @@ func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID st
 // failStart records why a run could not start and fails it.
 func (s *RunService) failStart(ctx context.Context, span trace.Span, err error, runID string, from RunState, reason string) {
 	observability.RecordFailure(span, err, errStartFailed)
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
 	// A run terminated meanwhile fails the transition and gets no error event.
 	// The run_error follows the transition, so the failed event takes its code from ctx.
 	if err := s.Transition(withFailureCode(ctx, events.RunErrorStartFailed), runID, from, RunStateFailed); err != nil {
@@ -807,7 +820,9 @@ func (s *RunService) closeSession(ctx context.Context, target sessionmanager.Pod
 
 // recordAgentConfig stores the digest and skills of the confirmed session. The session exists, so a failed write does not stop the start.
 func (s *RunService) recordAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) {
-	if err := s.repo.SetRunAgentConfig(context.WithoutCancel(ctx), runID, digest, skills); err != nil {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storage.QueryTimeout)
+	defer cancel()
+	if err := s.repo.SetRunAgentConfig(ctx, runID, digest, skills); err != nil {
 		s.logger.Warn(ctx, "set run agent config failed",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 	}
@@ -815,6 +830,8 @@ func (s *RunService) recordAgentConfig(ctx context.Context, runID, digest string
 
 // runIsActive reports whether a run is active. A transition can commit and still return an error.
 func (s *RunService) runIsActive(ctx context.Context, runID string) bool {
-	run, err := s.repo.GetRun(context.WithoutCancel(ctx), runID)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storage.QueryTimeout)
+	defer cancel()
+	run, err := s.repo.GetRun(ctx, runID)
 	return err == nil && run.State == RunStateActive
 }

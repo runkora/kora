@@ -8,6 +8,7 @@ import (
 
 	eventsclient "github.com/runkora/kora/backend/internal/platform/clients/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // consumerLockKey names the advisory lock that admits one consumer at a time.
@@ -111,16 +112,23 @@ func (c *EventConsumer) consumeWhileHeld(ctx context.Context) {
 	}
 }
 
+// handleEventTimeout bounds one event, its calls to other services included. An event cut off is read again.
+const handleEventTimeout = 2 * time.Minute
+
 // consume reads the stream from the cursor and advances it after each event's deliveries are recorded.
 func (c *EventConsumer) consume(ctx context.Context) error {
-	after, err := c.cursor.EventCursor(ctx)
+	cursorCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	after, err := c.cursor.EventCursor(cursorCtx)
+	cancel()
 	if err != nil {
 		return err
 	}
 	return c.stream.Stream(ctx, eventsclient.Query{After: after}, func(rec eventsclient.Record) error {
-		if err := c.handler.HandleEvent(ctx, rec.Event); err != nil {
+		eventCtx, handled := context.WithTimeout(ctx, handleEventTimeout)
+		defer handled()
+		if err := c.handler.HandleEvent(eventCtx, rec.Event); err != nil {
 			return fmt.Errorf("handle event %d: %w", rec.Seq, err)
 		}
-		return c.cursor.AdvanceEventCursor(ctx, rec.Seq)
+		return c.cursor.AdvanceEventCursor(eventCtx, rec.Seq)
 	})
 }

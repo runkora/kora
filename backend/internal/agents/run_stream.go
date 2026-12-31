@@ -16,6 +16,7 @@ import (
 	eventsclient "github.com/runkora/kora/backend/internal/platform/clients/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
@@ -142,7 +143,9 @@ func (f *RunFeed) handle(ctx context.Context, rec eventsclient.Record) error {
 	if !f.watched(env.Tenant, rec.Seq) {
 		return nil
 	}
-	rows, err := f.loadRows(ctx, env.Tenant, []string{env.Run})
+	loadCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer cancel()
+	rows, err := f.loadRows(loadCtx, env.Tenant, []string{env.Run})
 	if err != nil {
 		// Closing the tenant's streams moves the feed on for every other tenant. Their clients resume and are reset.
 		f.logger.Error(ctx, "run feed could not load a run", logging.Field{Key: "error", Value: err.Error()})

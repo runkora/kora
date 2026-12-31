@@ -279,7 +279,9 @@ func (s *DraftService) StartReaper(ctx context.Context) {
 			return
 		case <-ticker.C:
 			cutoff := time.Now().UTC().Add(-retention)
-			deleted, err := s.repo.DeleteDraftsOlderThan(ctx, cutoff)
+			reapCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+			deleted, err := s.repo.DeleteDraftsOlderThan(reapCtx, cutoff)
+			cancel()
 			if err != nil {
 				s.logger.Error(ctx, "draft reaper failed", logging.Field{Key: "error", Value: err.Error()})
 				continue

@@ -27,11 +27,13 @@ func NewSessionLocker(p *pgxpool.Pool) *SessionLocker {
 // connection fails, since the lock went with it. release unlocks and returns
 // the connection.
 func (l *SessionLocker) TryLock(ctx context.Context, key string) (held context.Context, release func(), ok bool, err error) {
-	conn, err := l.pool.Acquire(ctx)
+	tryCtx, tried := context.WithTimeout(ctx, sessionLockTimeout)
+	defer tried()
+	conn, err := l.pool.Acquire(tryCtx)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("acquire lock connection: %w", err)
 	}
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtext($1))`, key).Scan(&ok); err != nil {
+	if err := conn.QueryRow(tryCtx, `SELECT pg_try_advisory_lock(hashtext($1))`, key).Scan(&ok); err != nil {
 		conn.Release()
 		return nil, nil, false, fmt.Errorf("try advisory lock: %w", err)
 	}
@@ -51,7 +53,10 @@ func (l *SessionLocker) TryLock(ctx context.Context, key string) (held context.C
 			case <-held.Done():
 				return
 			case <-ticker.C:
-				if conn.Ping(held) != nil {
+				pingCtx, pinged := context.WithTimeout(held, sessionLockTimeout)
+				err := conn.Ping(pingCtx)
+				pinged()
+				if err != nil {
 					cancel()
 					return
 				}

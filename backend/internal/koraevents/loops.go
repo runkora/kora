@@ -14,6 +14,8 @@ import (
 const (
 	// tick runs the relay and the stream fan-out when no notification arrives.
 	tick = time.Second
+	// relayBatchTimeout bounds one relay batch.
+	relayBatchTimeout = time.Minute
 	// retentionInterval is how often the retention sweep runs.
 	retentionInterval = time.Hour
 	// reconnectDelay paces reconnecting a lost LISTEN connection.
@@ -97,7 +99,9 @@ type relayStore interface {
 func RunRelay(ctx context.Context, store relayStore, l *Listener, deadLettered metric.Int64Counter, logger logging.Logger) {
 	every(ctx, l.outbox, tick, func() {
 		for {
-			result, err := store.RelayBatch(ctx)
+			batchCtx, cancel := context.WithTimeout(ctx, relayBatchTimeout)
+			result, err := store.RelayBatch(batchCtx)
+			cancel()
 			if err != nil {
 				if ctx.Err() == nil {
 					logger.Error(ctx, "event relay batch failed", logging.Field{Key: "error", Value: err.Error()})

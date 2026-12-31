@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // subscriberBuffer is how many batches a stream may fall behind before the
@@ -70,7 +71,9 @@ func (h *Hub) fetch(ctx context.Context) {
 		h.mu.Lock()
 		cursor := h.cursor
 		h.mu.Unlock()
-		batch, err := h.store.After(ctx, Filter{}, cursor)
+		readCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+		batch, err := h.store.After(readCtx, Filter{}, cursor)
+		cancel()
 		if err != nil {
 			if ctx.Err() == nil {
 				h.logger.Error(ctx, "event fan-out read failed", logging.Field{Key: "error", Value: err.Error()})

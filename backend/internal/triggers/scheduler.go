@@ -8,6 +8,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // scheduleStore is the storage the cron loop touches: the schedules to evaluate,
@@ -148,7 +149,9 @@ func (s *Scheduler) tick(ctx context.Context) {
 	// Auto-paused schedules are evaluated too. Their tick reaches admission,
 	// which records 'paused' rather than starting a run, so a paused schedule
 	// shows the fires it refused instead of going silent.
-	triggers, err := s.repo.ListMatchableScheduledTriggers(ctx)
+	listCtx, cancel := context.WithTimeout(ctx, storage.QueryTimeout)
+	defer cancel()
+	triggers, err := s.repo.ListMatchableScheduledTriggers(listCtx)
 	if err != nil {
 		s.logger.Error(ctx, "scheduler: failed to list scheduled triggers",
 			logging.Field{Key: "error", Value: err.Error()},
